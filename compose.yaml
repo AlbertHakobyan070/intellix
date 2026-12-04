@@ -96,6 +96,13 @@ services:
       # M4a §8, §9: sandboxd's address (its token comes from .env.orchestrator) and the owner's chat id for the host-state notice
       DSA_SANDBOXD_URL: http://sandboxd:8791
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
+      DS_WEBAPP_PUBLIC_URL: "${DS_WEBAPP_PUBLIC_URL:-}"   # M7 §32.5 (UX-2): the cards it builds are plain when the console is set
+      # M8 §5.5, §9.5: each empty = that feature off (an empty DSA_GIT_SHA refuses every test-split bench run, §7.5)
+      DSA_OTEL_TRACES_URL: "${DSA_OTEL_TRACES_URL:-}"
+      DSA_MLFLOW_URL: "${DSA_MLFLOW_URL:-}"
+      DSA_BENCH_JUDGE_PROFILE: "${DSA_BENCH_JUDGE_PROFILE:-}"
+      DSA_BENCH_JUDGE2_PROFILE: "${DSA_BENCH_JUDGE2_PROFILE:-}"
+      DSA_GIT_SHA: "${DSA_GIT_SHA:-}"
     volumes:
       - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
       - ./cookbooks:/srv/dsa/cookbooks:ro
@@ -106,6 +113,9 @@ services:
       # the host-state probe reads sandboxd's health (ADR-0008 A3 withdrawn)
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace:/srv/dsa/workspace
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/images:/srv/dsa/images:ro
+      # M8 §5.5, M8-D43: the checkout's suites, gates, tasks and replays ro; results, reports and the private folder rw
+      - ./bench:/srv/dsa/app-bench:ro
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/bench:/srv/dsa/bench
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: {postgres: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "dsa", "healthcheck", "orchestrator"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
@@ -264,6 +274,221 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # M10-1 (ADR-0019 C1; docs/runbooks/restore.md): the backup, the restore drill and the real restore. Each service sits behind
+  # its own profile and is started only by `docker compose -p dsagents --profile <profile> run --rm <service>`; none waits for or
+  # restarts a live service. Backups land under DS_AGENTS_HOME/backups: pg/<stamp>/ and the append-only CAS mirror cas/.
+  # In the scripts `$$` is compose's escape for the shell's `$`. The pg-image clients run as uid 10001, dsa/core's user, so the
+  # backup service can rename what backup-dump wrote on a Linux host (Docker Desktop's bind mounts ignore the uid).
+  # backup-dump only reads the live database, over dsa_core as dsa_admin: one REPEATABLE READ, READ ONLY snapshot gives the stamp
+  # (the database clock), the row counts (ds_agents.ops.backup.COUNTS_SQL), the migrations rows, the role names and, through
+  # pg_dump --snapshot, the custom-format dump, all staged in backups/pg/.incoming; dump.ok only when pg_dump exited 0.
+  backup-dump:
+    profiles: [backup]
+    image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+    user: "10001:10001"
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        in=/srv/dsa/backups/pg/.incoming
+        rm -rf "$$in"
+        mkdir -p "$$in"
+        echo "backup-dump: reading $$PGUSER@$$PGHOST/$$PGDATABASE into $$in"
+        psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+        \pset format unaligned
+        \pset tuples_only on
+        \pset fieldsep '\t'
+        BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;
+        SELECT pg_export_snapshot() AS snapshot, to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD"T"HH24MISS"Z"') AS stamp \gset
+        \setenv DSA_SNAPSHOT :snapshot
+        \o /srv/dsa/backups/pg/.incoming/stamp.txt
+        \qecho :stamp
+        \o /srv/dsa/backups/pg/.incoming/counts.tsv
+        SELECT schemaname || '.' || tablename, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1;
+        \o /srv/dsa/backups/pg/.incoming/migrations.tsv
+        SELECT version, name, sha256 FROM core.schema_migrations ORDER BY version;
+        \o /srv/dsa/backups/pg/.incoming/roles.sql
+        SELECT format('SELECT %L WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = %L) \gexec', format('CREATE ROLE %I NOLOGIN', rolname), rolname) FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY rolname;
+        \o
+        \! pg_dump --format=custom --snapshot="$$DSA_SNAPSHOT" --file=/srv/dsa/backups/pg/.incoming/dsa.dump && echo ok > /srv/dsa/backups/pg/.incoming/dump.ok
+        COMMIT;
+        SQL
+        test -f "$$in/dump.ok" || { echo "backup-dump: pg_dump failed; $$in is incomplete and will not be sealed" >&2; exit 1; }
+        echo "backup-dump: staged; next: run the backup service"
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: dsa_admin
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-backup
+    volumes:
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups
+    networks: [dsa_core]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # backup seals the staged dump (`dsa db backup-verify`): mirrors the live CAS, read-only here, hashing every blob it copies,
+  # writes manifest.json, renames the folder to its stamp and keeps the newest 14 (the TRD's nightly count). Files only.
+  backup:
+    profiles: [backup]
+    image: dsa/core:${DSA_VERSION:-dev}
+    pull_policy: never                 # the image the stack runs; it must hold `dsa db backup-verify`
+    command: ["dsa", "db", "backup-verify", "--keep", "14"]
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+    volumes:
+      - dsa_cas:/srv/dsa/cas:ro
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups
+    networks: [dsa_core]                # it connects to nothing; dsa_core because M7 §8.2 freezes the networks
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # The drill: a throwaway server on its own volume, no published port. It shares dsa_core (M7 §8.2 freezes the networks), so its
+  # clients name drill-db; drill-restore and restore-db share one script, which refuses a database that already holds
+  # core.schema_migrations (the live one always does), creates the backup's roles (NOLOGIN), then runs pg_restore in one
+  # transaction.
+  drill-db:
+    profiles: [restore-drill]
+    image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+    restart: "no"
+    mem_limit: 1g
+    environment:
+      POSTGRES_DB: dsa
+      POSTGRES_USER: dsa_drill
+      POSTGRES_PASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+    volumes: [dsa_drill_pg:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dsa_drill -d dsa"], interval: 5s, retries: 60}
+    networks: [dsa_core]
+  drill-restore:
+    profiles: [restore-drill]
+    image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+    user: "10001:10001"
+    entrypoint: &restore_entrypoint
+      - sh
+      - -ec
+      - |
+        stamp=$${1:-latest}
+        if [ "$$stamp" = latest ]; then
+          stamp=$$(ls -1 /srv/dsa/backups/pg | grep -Ex '[0-9]{8}T[0-9]{6}Z' | sort | tail -n 1)
+        fi
+        d=/srv/dsa/backups/pg/$$stamp
+        if ! printf '%s' "$$stamp" | grep -Eqx '[0-9]{8}T[0-9]{6}Z' || [ ! -f "$$d/manifest.json" ]; then
+          echo "restore: no sealed backup '$$stamp' under /srv/dsa/backups/pg" >&2
+          exit 2
+        fi
+        echo "restore: backup $$stamp into $$PGUSER@$$PGHOST/$$PGDATABASE"
+        empty=$$(psql -X -A -t -q -c "SELECT to_regclass('core.schema_migrations') IS NULL")
+        if [ "$$empty" != t ]; then
+          echo "restore: $$PGHOST/$$PGDATABASE already holds core.schema_migrations; restore only into a fresh database" >&2
+          exit 1
+        fi
+        psql -X -q -v ON_ERROR_STOP=1 -f "$$d/roles.sql"
+        pg_restore --exit-on-error --single-transaction --dbname="$$PGDATABASE" "$$d/dsa.dump"
+        echo "restore: pg_restore exit 0"
+      - restore
+    command: ["latest"]
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      PGHOST: drill-db
+      PGPORT: "5432"
+      PGUSER: dsa_drill
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-drill-restore
+    volumes:
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups:ro
+    depends_on: {drill-db: {condition: service_healthy}}
+    networks: [dsa_core]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # `dsa db restore-verify`: the restored database against the manifest, then the manifest's blobs copied from the mirror into a
+  # fresh CAS volume and every file there hashed against its name.
+  drill-verify:
+    profiles: [restore-drill]
+    image: dsa/core:${DSA_VERSION:-dev}
+    pull_policy: never
+    entrypoint: ["dsa", "db", "restore-verify"]
+    command: ["latest"]
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      PGHOST: drill-db
+      PGPORT: "5432"
+      PGUSER: dsa_drill
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-drill-verify
+    volumes:
+      - dsa_drill_cas:/srv/dsa/cas
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups:ro
+    depends_on: {drill-db: {condition: service_healthy}}
+    networks: [dsa_core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # The real restore, after a lost volume, into a fresh live postgres: the drill's script over dsa_core, then restore-verify with
+  # the live CAS volume writable. The only M10-1 services that write live data, and only by the runbook's steps.
+  restore-db:
+    profiles: [restore]
+    image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+    user: "10001:10001"
+    entrypoint: *restore_entrypoint
+    command: ["latest"]
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: dsa_admin
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-restore
+    volumes:
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups:ro
+    networks: [dsa_core]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  restore-cas:
+    profiles: [restore]
+    image: dsa/core:${DSA_VERSION:-dev}
+    pull_policy: never
+    entrypoint: ["dsa", "db", "restore-verify"]
+    command: ["latest"]
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: dsa_admin
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-restore-verify
+    volumes:
+      - dsa_cas:/srv/dsa/cas
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/backups:/srv/dsa/backups:ro
+    networks: [dsa_core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   dsa_pg:
   dsa_cas:
@@ -275,6 +500,9 @@ volumes:
     external: true
   dsa_egress_grants:
   dsa_egress_log:
+  # M10-1's drill: throwaway, the project's own; remove them by name after a drill (docs/runbooks/restore.md), never `down -v`
+  dsa_drill_pg:
+  dsa_drill_cas:
 networks:
   dsa_core:
   dsa_edge:

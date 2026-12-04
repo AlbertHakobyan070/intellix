@@ -1,0 +1,123 @@
+{
+  "agreement": {
+    "method": {
+      "agreement": {
+        "ac1": 0.9661,
+        "kappa": 0.0,
+        "n": 30,
+        "p_e": 0.9833,
+        "p_o": 0.9833
+      },
+      "verdict": "prevalence"
+    }
+  },
+  "agreement_unavailable": false,
+  "b": 2000,
+  "banners": [
+    {
+      "name": "judge_budget",
+      "text": "Some tasks were not judged (judge_budget)"
+    }
+  ],
+  "bench_run_ids": [
+    "bench_01JD00000000000000000000AA"
+  ],
+  "eta": {
+    "coverage_80": 0.8,
+    "n": 40
+  },
+  "holm": {
+    "workflow": {
+      "p_adj": 1.0,
+      "reject": false
+    }
+  },
+  "improved_overall": false,
+  "ledger_openings": 0,
+  "seed": 123456789,
+  "suites": [
+    {
+      "baseline_latency_p50": 28.0,
+      "budget_usd": 2.0,
+      "cold": 0,
+      "cost": {
+        "median": 0.1,
+        "n": 10,
+        "q1": 0.05,
+        "q3": 0.2
+      },
+      "cost_usd": 1.0,
+      "diag": [],
+      "grounding": {
+        "citations": 20,
+        "resolved": 20,
+        "supported": 19
+      },
+      "grounding_precision": 0.95,
+      "judged": 9,
+      "k": 1,
+      "latency": {
+        "median": 30.0,
+        "n": 10,
+        "q1": 20.0,
+        "q3": 40.0
+      },
+      "n": 10,
+      "no_baseline": false,
+      "paired": {
+        "baseline_run_ids": [
+          "bench_01JD00000000000000000000CC"
+        ],
+        "delta": {
+          "base_only": [],
+          "cand_only": [],
+          "interval": {
+            "b": 2000,
+            "hi": 0.1,
+            "level": 0.95,
+            "lo": -0.1,
+            "mean": 0.0,
+            "n": 10,
+            "se": 0.1,
+            "seed": 123456789
+          },
+          "n": 10
+        },
+        "k_base": 3,
+        "k_cand": 1,
+        "mcnemar_b": 1,
+        "mcnemar_basis": "rep1",
+        "mcnemar_c": 1,
+        "mcnemar_p": 1.0,
+        "noise_margin": 0.36,
+        "se": 0.1
+      },
+      "pass_at_1": {
+        "b": 2000,
+        "hi": 1.0,
+        "level": 0.95,
+        "lo": 0.6,
+        "mean": 0.8,
+        "n": 10,
+        "se": 0.1,
+        "seed": 123456789
+      },
+      "pass_at_3": null,
+      "rows": 10,
+      "rubric_mean": 0.75,
+      "same_family": false,
+      "skipped_budget": 0,
+      "skipped_setup": 0,
+      "skipped_tasks": [],
+      "splits": [
+        "dev"
+      ],
+      "suite": "workflow",
+      "trap_recall": null,
+      "unjudged": 1,
+      "unjudged_reasons": {
+        "judge_budget": 1
+      }
+    }
+  ]
+}

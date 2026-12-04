@@ -8,6 +8,7 @@ through `page.route`, each fixture validated by its model; S3's scene is the fak
 from __future__ import annotations
 
 import json
+import math
 from collections import deque
 from typing import Any
 
@@ -16,6 +17,8 @@ import pytest
 pytest.importorskip("playwright")
 
 from ds_agents.api.models import EventView, ProjectCard, StepRow  # noqa: E402
+from ds_agents.api.policy import plan_ir_view  # noqa: E402
+from ds_agents.policy.data_policy import column_alias  # noqa: E402
 from tests.ui import test_home as harness  # noqa: E402
 
 pytestmark = pytest.mark.ui
@@ -360,3 +363,208 @@ def test_every_state_of_run(lab, case):
         assert page.get_attribute(".run-mini [data-panel=problem]", "data-code") == "not_found"
         assert "passed 3" in view.text(".run-facts")
         view.clean("/api/studio")
+
+
+# --- Run's tables (F7, the owner's session of 2026-11-26) ---------------------------------------------------------------------
+
+SHA = "ab" * 32
+SALES = {"name": "sales", "kind": "dataset.tabular", "sha256": SHA, "alias": f"art://demo-proj/{RUN}/_run/sales"}
+NOTES = {"name": "notes", "kind": "file.blob", "sha256": SHA, "alias": f"art://demo-proj/{RUN}/_run/notes"}
+
+
+def out(step_id: str, name: str, kind: str, sha256: str | None = SHA) -> dict[str, Any]:
+    return {"name": name, "ref": f"demo-proj/{RUN}/{step_id}/{name}", "kind": kind, "sha256": sha256}
+
+
+def produced(sha256: str | None = SHA) -> list[dict[str, Any]]:
+    """A step that wrote a table and a figure, and one still running whose table is not bound yet."""
+    return [step("data.clean", "Clean the data", "succeeded", outputs=[out("data.clean", "clean", "dataset.tabular", sha256),
+                                                                        out("data.clean", "chart", "figure.png", sha256)]),
+            step("stats.t1", "Test", "running", depth=1, outputs=[out("stats.t1", "table", "table.parquet", None)])]
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_run_overview_links_each_table_input_and_output_to_its_table_view(lab, tmp_path, size, theme):
+    """F7: the overview's Tables lists each tabular run input (GET /api/runs/{run}/plan's ir.inputs, by its identity
+    {project}/sha256/{hex}) and each bound tabular step output (OutputRef.ref), each a link to #/artifact/<ref> through
+    routeHref; a figure, a blob and an output not bound yet are not listed. No horizontal scroll at 360 px."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(steps=produced())
+    api.plans[RUN] = harness.plan_view(NOTES, SALES)
+    view = lab(api, f"/run/{RUN}", size=size, theme=theme)
+    shown(view, ".run-tables a")
+    page = view.page
+    links = page.locator(".run-tables a")
+    assert [one.get_attribute("href") for one in links.all()] == [f"#/artifact/demo-proj/sha256/{SHA}",
+                                                                  f"#/artifact/demo-proj/{RUN}/data.clean/clean"]
+    assert view.texts(".run-tables a") == ["sales", "clean"]
+    assert "input" in view.texts(".run-tables li")[0] and "data.clean" in view.texts(".run-tables li")[1]
+    assert (f"/api/runs/{RUN}/plan", {}) in api.seen
+    assert page.evaluate(harness.UNTITLED) == []
+    scroll, client = view.get(WIDTHS)
+    assert client == size[0] and scroll <= client
+    page.screenshot(path=str(harness.shots(tmp_path) / f"run-tables-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    links.first.click()
+    view.at(f"#/artifact/demo-proj/sha256/{SHA}")
+    view.clean(f"/api/artifacts/demo-proj/sha256/{SHA}")
+
+
+def test_under_redacted_run_links_an_input_by_its_identity_not_its_aliased_alias(lab):
+    """Under redacted, plan_ir_view aliases every whole-word flagged name in every IR string, RunInput.alias included: an
+    input file `email` of project `crm-name` comes back as art://crm-col_.../_run/col_..., a ref no artifact row has. Run
+    links the input by its identity, {RunCard.project_id}/sha256/{RunInput.sha256}, which is never aliased; its label is the
+    name as the server sent it (the alias)."""
+    raw = {"name": "email", "kind": "dataset.tabular", "sha256": SHA, "alias": f"art://crm-name/{RUN}/_run/email"}
+    ir = plan_ir_view({"inputs": [raw]}, "redacted", hidden=frozenset({"email", "name"}))
+    assert ir["inputs"][0]["alias"] != raw["alias"]                     # the finding's premise: the alias was rewritten
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(run=card(data_policy="redacted", project_id="crm-name"))
+    api.plans[RUN] = harness.plan_view(ir=ir)
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    shown(view, ".run-tables a")
+    assert [one.get_attribute("href") for one in view.page.locator(".run-tables a").all()] == [
+        f"#/artifact/crm-name/sha256/{SHA}"]
+    assert view.texts(".run-tables a") == [column_alias("email")]
+    view.page.locator(".run-tables a").first.click()
+    view.at(f"#/artifact/crm-name/sha256/{SHA}")
+    view.clean(f"/api/artifacts/crm-name/sha256/{SHA}")
+
+
+def test_under_local_only_run_links_its_outputs_by_alias_and_names_the_withheld_inputs(lab):
+    """Under local_only the plan's ir is withheld (so no input is linked, M7 §4) and OutputRef.sha256 is withheld: a finished
+    step's table is linked by its alias, which is never withheld; a running step's is not."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(run=card(data_policy="local_only"), steps=produced(None), withheld=["steps[*].outputs[*].sha256"])
+    api.plans[RUN] = harness.plan_view(ir=None, withheld=["digest", "ir", "steps[*].outputs[*].sha256"])
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    shown(view, ".run-tables [data-code=withheld]")
+    assert [one.get_attribute("href") for one in view.page.locator(".run-tables a").all()] == [
+        f"#/artifact/demo-proj/{RUN}/data.clean/clean"]
+    assert "open them on the PC" in view.text(".run-tables [data-code=withheld]")
+    view.clean()
+
+
+@pytest.mark.parametrize("case", ["loading", "empty", "no-plan", "error", "expired"])
+def test_every_state_of_runs_tables(lab, case):
+    """Loading (a skeleton in Tables while the plan is read; the rest of the overview shows), empty ("No tables yet"), no
+    plan yet (no plan read), error (the plan read refused: its problem panel and retry in Tables) and expired."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(current_revision=None) if case == "no-plan" else detail()
+    api.plans[RUN] = {"loading": "hold", "error": (500, "internal", "the plan read hit an error"),
+                      "expired": (401, "expired", "The session has ended.")}.get(case, harness.plan_view())
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    page = view.page
+    if case == "loading":
+        view.until(lambda: page.locator(".run-tables .skel").count() > 0, "the tables' skeleton")
+        assert "passed 3" in view.text(".run-facts")
+        api.take(view, f"/api/runs/{RUN}/plan").fulfill(status=200, content_type="application/json",
+                                                         body=json.dumps(harness.plan_view(SALES)))
+        view.until(lambda: page.locator(".run-tables a").count() == 1, "the input's link")
+        view.clean()
+    elif case in ("empty", "no-plan"):
+        shown(view, ".run-tables .empty")
+        assert view.text(".run-tables .empty") == "No tables yet"
+        assert ((f"/api/runs/{RUN}/plan", {}) in api.seen) == (case == "empty")
+        view.clean()
+    elif case == "error":
+        shown(view, ".run-tables [data-panel=problem]")
+        assert page.get_attribute(".run-tables [data-panel=problem]", "data-code") == "internal"
+        assert "passed 3" in view.text(".run-facts")
+        api.plans[RUN] = harness.plan_view(SALES)
+        page.locator(".run-tables").get_by_role("button", name="Try again").click()
+        view.until(lambda: page.locator(".run-tables a").count() == 1, "the retried read")
+        view.clean(f"/api/runs/{RUN}/plan")
+    else:
+        view.until(lambda: page.locator("[data-panel=expired]").count() == 1, "the expired panel")
+        view.clean(f"/api/runs/{RUN}/plan")
+
+
+def test_runs_stage_takes_no_occlusion_from_home_and_zooms_like_homes(lab, telegram_stub, telegram_init_data):
+    """Section 30.3's 6.5 as amended (the owner's phone, 2026-11-25): the page's one scene keeps the last occlusion, so
+    Run sends its own, setOcclusion(0, 0), after Home sent its sheet's height; the engine then fits the building to the
+    whole mini stage. Run's stage has Home's zoom control (a group "Zoom": Zoom in, Zoom out and Reset zoom, 44 px, top
+    right, the kit's icons) stepping by 1.5 about the centre; a ctrlKey wheel (a trackpad pinch) zooms about the
+    cursor and is prevented, a plain wheel is left to the page (test_a_plain_wheel_over_runs_stage_scrolls_the_page); two
+    fingers zoom about their midpoint and never change the route; above 1x one finger pans. The client's vertical swipes
+    are off while the stage is mounted and on again once it is left."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}), harness.home())
+    api.details[RUN] = detail(run=card(status="completed", status_label="completed"))
+    view = lab(api, "", size=harness.PHONE, sdk=telegram_stub(telegram_init_data, version="7.7"), touch=True)
+    view.ready()
+    page = view.page
+    view.until(lambda: any(bottom > 0 for bottom, _ in view.calls("setOcclusion")), "Home's sheet as the occlusion")
+    view.go(f"/run/{RUN}")
+    shown(view, ".run-page")
+    view.until(lambda: view.calls("setOcclusion")[-1:] == [[0, 0]], "Run's own occlusion: none")
+    swipes = lambda: [c[0] for c in view.get("window.__sdk.calls") if c[0].endswith("VerticalSwipes")]  # noqa: E731
+    assert swipes()[-1:] == ["disableVerticalSwipes"]
+    group = page.get_by_role("group", name="Zoom")
+    view.until(lambda: group.is_visible(), "the zoom control")
+    stage = page.locator(".run-mini .lab-stage").bounding_box()
+    box = page.locator(".run-mini .lab-canvas").bounding_box()
+    buttons = [group.get_by_role("button", name=n, exact=True) for n in ("Zoom in", "Zoom out", "Reset zoom")]
+    boxes = [b.bounding_box() for b in buttons]
+    assert all(b["width"] >= 44 and b["height"] >= 44 for b in boxes), boxes
+    assert all(b["x"] > stage["x"] + stage["width"] / 2 and b["x"] + b["width"] <= stage["x"] + stage["width"] + 0.5
+               and stage["y"] <= b["y"] < stage["y"] + stage["height"] / 2 for b in boxes), (boxes, stage)
+    assert page.locator(".run-mini .zoom-btn svg").count() == 3
+    centre = [pytest.approx(box["width"] / 2), pytest.approx(box["height"] / 2)]
+    buttons[0].click()
+    assert view.calls("setZoom")[-1] == [1.5, *centre]
+    harness.set_scale(view, 3)
+    buttons[1].click()
+    assert view.calls("setZoom")[-1] == [2, *centre]
+    buttons[2].click()
+    assert view.calls("setZoom")[-1] == [1, *centre]
+    harness.set_scale(view, 1)
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.evaluate("() => addEventListener('wheel', (e) => { (window.__wheel ??= []).push(e.defaultPrevented); })")
+    page.mouse.move(x - 50, y + 20)
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, -100)
+    page.keyboard.up("Control")
+    view.until(lambda: view.get("window.__wheel?.length ?? 0") == 1, "the wheel")
+    assert view.calls("setZoom")[-1] == [pytest.approx(math.exp(0.2)), pytest.approx(x - 50 - box["x"], abs=1),
+                                         pytest.approx(y + 20 - box["y"], abs=1)]
+    assert view.get("window.__wheel") == [True]
+    harness.set_scale(view, 1)
+    harness.touch(page, [(x - 40, y), (x + 40, y)], [(x - 80, y), (x + 80, y)])
+    last = view.calls("setZoom")[-1]
+    assert last == [pytest.approx(2, abs=0.01), pytest.approx(x - box["x"], abs=1), pytest.approx(y - box["y"], abs=1)]
+    harness.set_scale(view, 1)
+    harness.touch(page, [(x - 80, y), (x + 80, y)], [(x - 20, y), (x + 20, y)])   # closed at 1x: still no stop up
+    page.wait_for_timeout(150)
+    assert view.hash == f"#/run/{RUN}"
+    harness.set_scale(view, 2)
+    page.evaluate("() => { window.__scene.calls.length = 0; }")
+    harness.touch(page, [(x, y)], [(x, y - 30)])
+    pans = view.calls("panBy")
+    assert pans and sum(dx for dx, _ in pans) == pytest.approx(0) and sum(dy for _, dy in pans) == pytest.approx(-30)
+    harness.set_scale(view, 1)
+    page.evaluate("() => { window.__scene.calls.length = 0; }")
+    harness.touch(page, [(x, y)], [(x, y - 30)])
+    assert view.calls("panBy") == []                                        # at 1x nothing is a pan
+    view.go("/runs")
+    view.until(lambda: swipes()[-1:] == ["enableVerticalSwipes"], "vertical swipes on again")
+    view.clean()
+
+
+def test_a_plain_wheel_over_runs_stage_scrolls_the_page(lab):
+    """Run's mini stage is a band at the top of a page that scrolls: a plain wheel over it is not prevented and scrolls
+    the page, with no zoom; only a ctrlKey wheel zooms there (section 30.3's 6.5 as amended)."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}), harness.home())
+    api.details[RUN] = detail(run=card(status="completed", status_label="completed"))
+    view = lab(api, f"/run/{RUN}", size=(1280, 420))
+    page = view.page
+    shown(view, ".run-page")
+    view.until(lambda: page.get_by_role("group", name="Zoom").is_visible(), "the zoom control")
+    assert view.get("document.documentElement.scrollHeight > innerHeight")
+    box = page.locator(".run-mini .lab-stage").bounding_box()
+    page.evaluate("() => { window.__scene.calls.length = 0; "
+                  "addEventListener('wheel', (e) => { (window.__wheel ??= []).push(e.defaultPrevented); }); }")
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, 120)
+    view.until(lambda: view.get("scrollY") > 0, "the page scrolled")
+    assert view.get("window.__wheel") == [False] and view.calls("setZoom") == []
+    view.clean()

@@ -59,7 +59,7 @@ THREE = re.compile(r"studio/vendor/three@[^/]+/")         # the three bundle's d
 THREE_BUNDLE = re.compile(r"studio/vendor/three@[^/]+/three\.min\.js")
 THREE_ORIGINS = ("http://www.w3.org", "https://jcgt.org")  # in the bundle: the XHTML namespace and a citation (section 30.6)
 VENDORED = ("vendor/", "studio/vendor/")                   # server._VENDOR's two roots
-STUDIO_BUDGET = 90_000                                     # section 30.13 (80_000 in 30.12): studio/** but vendor/, gzip
+STUDIO_BUDGET = 92_000  # section 33.4 (90_000 in 30.13, 80_000 in 30.12): studio/** but vendor/, gzip
 UNSAFE = re.compile(rb"'unsafe-(?:eval|inline)'")          # with its quotes: the bare word is inside 'wasm-unsafe-eval'
 
 
@@ -512,8 +512,9 @@ def test_every_reference_of_the_page_is_a_served_static_file():
 
 # --- the lab shell and its identity (section 30.3's 6.1 and 6.4; CONSOLE_DESIGN.md sections 3.1, 3.2, 5.1) -------------
 
-# Section 30.3's 6.1 (CONSOLE_DESIGN.md section 5.1): the eight secondary screens, in this order
-LIBRARY = [("New", "#/new"), ("Runs", "#/runs"), ("Projects", "#/projects"), ("Cookbooks", "#/cookbooks"),
+# Section 30.3's 6.1 (CONSOLE_DESIGN.md section 5.1): the secondary screens, in this order (Upload: M7 F7, 2026-11-26)
+LIBRARY = [("New", "#/new"), ("Upload", "#/upload"), ("Runs", "#/runs"), ("Projects", "#/projects"),
+           ("Cookbooks", "#/cookbooks"),
            ("Recipes", "#/recipes"), ("Engines", "#/engines"), ("Ops", "#/ops"), ("Settings", "#/settings")]
 TOP_BAR = ("title", "live", "clock", "kpi", "switch", "settings-link", "library-button")
 LAB = ("lab-night", "lab-day")

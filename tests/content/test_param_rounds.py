@@ -69,13 +69,15 @@ def test_the_hypothesis_tests_layout_columns_are_asked_in_the_second_round(first
 
 def test_the_ab_design_asks_metric_type_then_its_scale():
     design = {"mode": "design", "mde": 0.02}
-    assert asks(AB, design, ()) == {"metric_type"}
+    assert asks(AB, design, ()) == {"metric_type", "daily_units"}
+    design["daily_units"] = 1000
     assert asks(AB, {**design, "metric_type": "continuous"}, ()) == {"sd"}
     assert asks(AB, {**design, "metric_type": "binary"}, ()) == {"baseline_rate"}
 
 
 def test_a_baseline_rate_above_one_is_c003():
-    request = make_request(select((AB, {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 1.5}),
+    request = make_request(select((AB, {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 1.5,
+                                        "daily_units": 1000}),
                                   tier="T1"), inputs=())
     result = compile_plan(request, real(), CONTEXT)
     assert isinstance(result, Invalid) and [v.code for v in result.violations] == ["C003"], result

@@ -14,17 +14,29 @@ Contract:
 - A card's buttons carry `gate_cards.chat_tag(chat_key(), payload_sha256)` (docs/contracts/M7.md §16 item 31; C10-1): `chat_key()`
   is k_chat, `tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)`, read from the process environment on first use (never at
   import) and cached for the process life once a read succeeds; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError` on every
-  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate` and
-  `hide_underived` read it, where they build a card with buttons; a run with no chat, `schedule()` and `derived_ids` never do. The
-  cached value is in no log, repr, event or row; only the tests forget it.
+  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate`,
+  `hide_underived` and `reopen_kept` read it, where they build a card with buttons; a run with no chat, `schedule()` and
+  `derived_ids` never do. The cached value is in no log, repr, event or row; only the tests forget it.
   A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
   round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
+- `ArgusPlanBody` (M6 §7.5) is the body of an `argus_plan` gate: ARGUS's plan relayed for the owner, at most 12 sub-questions and
+  20 sources, each url an `HTTP_URL` (the builder drops and counts a source that fails it); `knobs` are shown, never sent back.
+- `PlanBody.notes` (M4b Revision 31 F1, L-164 R1) are platform-written lines, one per card line; an empty `notes` is left out
+  of the serialised payload, so a payload without notes, and its sha, is byte-equal to one built before the field existed.
+  `open_plan_gate(..., manual=True)` (R2) opens the gate for the owner where auto-approval would apply; the review stays.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
   reaches `approved` only through that handler with `decided_by = owner:<id>`: `expire` always rejects, auto-approval skips the
   kind, and the CHECKs of migration 0001 back all three.
 - "Before the first approval" is when no revision of the run has `approved_by` set. Approving then starts the run (`run.started`);
   rejecting then cancels it (`plan_rejected`); an edit then moves the pending approval to the new revision.
 - Blocking is branch-local: no gate sets the run's status once a revision is approved (M3a-D47).
+- Kept cards (M3a-D29; L-154, L-155): a resumable cancel keeps the run's open gates and questions for `/continue`, so
+  `lifecycle.set_status` calls `close_kept` when a run becomes `cancelled` with `resumable` and `reopen_kept` when it goes back
+  to `created`; every other end calls `cancel_all`. `close_kept` edits each open gate whose card was sent, and each batch with
+  an open question, to a closed form with `KEPT_NOTE` and no buttons, keyed `<run_id>:hide:<id>:cancelled:<seq>` (`seq` is the
+  `run.cancelled` event's; `<id>` a gate id or the batch's first question id, as `hide_underived` keys them): at most once per
+  cancel, and a card that is already hidden is left as it is. `reopen_kept` gives back the buttons of exactly the cards whose
+  last hide or unhide edit is such a key, keyed `<run_id>:unhide:<id>:resumed:<seq>` (`run.resumed`'s). Neither changes a row.
 """
 from __future__ import annotations
 
@@ -37,7 +49,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from psycopg.types.json import Jsonb
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, ValidationError, model_serializer, model_validator
 
 from ds_agents import tag_key
 from ds_agents.artifacts import registry as artifacts
@@ -54,6 +66,7 @@ from ds_agents.engine.substrate import SubstrateError
 from ds_agents.events.append import append_event
 from ds_agents.events.models import AttemptError, OutputEntry, PlanDeviationEvent
 from ds_agents.gateway import gate_cards
+from ds_agents.knowledge.evidence import HTTP_URL, TITLE_MAX
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import CommandResult, GateDecisionCommand, RunStatusData, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest
@@ -83,10 +96,12 @@ if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
 
 __all__ = [
-    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "REPLAN_AUTO_GROWTH", "apply_lock_revision",
-    "auto_ok", "cancel_all",
-    "cancel_owned", "chat_key", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
-    "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
+    "ArgusPlanBody", "ArgusSource", "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError",
+    "REPLAN_AUTO_GROWTH", "apply_lock_revision",
+    "KEPT_NOTE", "auto_ok", "cancel_all",
+    "cancel_owned", "chat_key", "close_kept", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived",
+    "open_gate", "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "reopen_kept", "run_gate_step",
+    "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
 AUTO_APPROVER = "auto:gates.auto_approve"
@@ -117,6 +132,14 @@ class PlanBody(Frozen):
     preregistration: Json = None
     cookbooks: tuple[str, ...] = ()                 # the cookbooks an edit may change (added to §8.2)
     critic_status: Literal["pass", "revise", "fail", "unreviewed"] | None = None   # M5a §10.2: the plan pass's status
+    notes: tuple[str, ...] = ()                     # M4b Rev 31 F1 (L-164 R1): platform lines on the card; left out when empty
+
+    @model_serializer(mode="wrap")
+    def _no_empty_notes(self, handler: SerializerFunctionWrapHandler) -> dict:
+        data = handler(self)
+        if not self.notes:
+            data.pop("notes", None)                 # every payload without notes (and its sha) is byte-equal to before
+        return data
 
 
 class L2Body(Frozen):
@@ -189,8 +212,22 @@ class PhaseBody(Frozen):
     next_phase: str
 
 
-Body = Annotated[PlanBody | L2Body | L3Body | L4Body | DeviationBody | ChoiceBody | ReportBody | ReviewBody | PhaseBody,
-                 Field(discriminator="kind")]
+class ArgusSource(Frozen):
+    title: Annotated[str, Field(max_length=TITLE_MAX)]
+    url: Annotated[str, Field(pattern=HTTP_URL)]
+
+
+class ArgusPlanBody(Frozen):                         # M6 §7.5: built from ARGUS's GET /api/runs/{id} snapshot.plan
+    kind: Literal["argus_plan"] = "argus_plan"
+    argus_run_id: Annotated[str, Field(max_length=64)]
+    topic: Annotated[str, Field(max_length=TITLE_MAX)]
+    sub_questions: Annotated[tuple[Annotated[str, Field(max_length=TITLE_MAX)], ...], Field(max_length=12)]
+    sources: Annotated[tuple[ArgusSource, ...], Field(max_length=20)]
+    knobs: dict[str, Json]                          # length, depth, recency
+
+
+Body = Annotated[PlanBody | L2Body | L3Body | L4Body | DeviationBody | ChoiceBody | ReportBody | ReviewBody | PhaseBody
+                 | ArgusPlanBody, Field(discriminator="kind")]
 
 
 class GatePayload(Frozen):                           # gate_payload.v1.json; core.gates.payload
@@ -299,7 +336,8 @@ async def _settled_card(conn: AsyncConnection, row: GateRow, status: str, decide
         cur = await conn.execute("SELECT 1 FROM core.outbox WHERE gate_id = %s AND kind = 'tg.send' LIMIT 1", (row.gate_id,))
         if await cur.fetchone() is None:
             return
-    edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note)
+    edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note,
+                                        console=gate_cards.console_configured())
     await enqueue_tg(conn, edit, dedupe_key=f"{row.run_id}:notice:{seq}", run_id=row.run_id, gate_id=row.gate_id)
 
 
@@ -347,8 +385,10 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
         await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                            data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
     else:
-        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, chat_key=chat_key(), default_action=default_action,
-                                    deadline_at=row.deadline_at, reply_to_message_id=chat.message_id)
+        shown = gate_cards.chat_payload(payload, await questions._policy(conn, run_id))       # M7 §32.15 B.3
+        card = gate_cards.gate_card(chat.chat_id, gate_id, shown, sha, chat_key=chat_key(), default_action=default_action,
+                                    deadline_at=row.deadline_at, reply_to_message_id=chat.message_id,
+                                    console=gate_cards.console_configured())
         await enqueue_tg(conn, card, dedupe_key=f"{run_id}:gate:{seq}", run_id=run_id, gate_id=gate_id)
     return row
 
@@ -529,7 +569,8 @@ def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...
     return tuple(lines)
 
 
-def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None) -> GatePayload:
+def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None,
+                      notes: tuple[str, ...] = ()) -> GatePayload:
     lines = tuple(PlanStepLine(id=s.id, title=s.title, level=s.side_effect_max, usd=s.budget.usd,
                                eta_s=None if s.eta_prior is None else s.eta_prior.p50_s) for s in plan.steps)
     etas = [s.eta_prior.p50_s for s in plan.steps if s.eta_prior is not None]
@@ -540,7 +581,7 @@ def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: C
                     eta_p80_s=sum(eta80s) if eta80s else None, eta_source="prior", diff=plan_diff(parent, plan),
                     preregistration=None if prereg is None else prereg.model_dump(mode="json"),
                     cookbooks=tuple(sorted(plan.params)), critic_status=None if review is None else review.status,
-                    critic_notes=() if review is None else tuple(f.text for f in review.findings))
+                    critic_notes=() if review is None else tuple(f.text for f in review.findings), notes=notes)
     return GatePayload(kind="plan", title=cut_chars(f"Plan: {plan.goal}", 200) if plan.goal else "Plan",
                        prompt=f"Revision {plan.revision} of the plan awaits your approval ({plan.reason}).",
                        run_id=plan.run_id, revision=plan.revision, step_id=None, body=body)
@@ -617,10 +658,13 @@ async def _reject_revision(conn: AsyncConnection, plan: PlanRevision, *, actor: 
 
 
 async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision, *, tier: str,
-                         parent: PlanRevision | None, review: CriticVerdict | None = None) -> Literal["opened", "auto"]:
+                         parent: PlanRevision | None, review: CriticVerdict | None = None, notes: tuple[str, ...] = (),
+                         manual: bool = False) -> Literal["opened", "auto"]:
     """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok(plan, tier)`, `_reviewed` and `_replan_within`; the
     row and both events are still written, no card). `review` is the plan pass's verdict (M5a §10.2): its status and findings are
-    on the card. A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
+    on the card. `notes` are `PlanBody.notes` (one card line each); `manual` skips auto-approval, the review kept (M4b Revision
+    31 F1, L-164 R1 and R2: an escalated run's planner-written claims are approved by the owner).
+    A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
     Before the first approval the run goes `awaiting_gate` (`run.planned`)."""
     if plan.run_id != run_id:
         raise ValueError(f"the plan is of {plan.run_id}, not {run_id}")
@@ -631,14 +675,14 @@ async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision,
     await conn.execute("UPDATE core.plan_revisions SET status = 'gated' WHERE run_id = %s AND revision = %s AND status = 'draft'",
                        (run_id, plan.revision))
     first = await _first_approval_pending(conn, run_id)
-    payload = plan_gate_payload(plan, parent, review)
+    payload = plan_gate_payload(plan, parent, review, notes)
     slot_id = gate_id(run_id, f"{plan.revision}:_run:plan")
     baseline = parent
     if plan.reason.startswith("replan") and parent is not None and parent.reason == LOCK_REASON:
         if parent.parent_revision is None:
             raise ValueError("a 'preregistration locked' revision continues its parent, but its parent_revision is None")
         baseline = await _plan_of(conn, run_id, parent.parent_revision)
-    if auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
+    if not manual and auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
         sha = payload_sha256(payload)
         decision = GateDecision(gate_id=slot_id, action="approve", decided_by=AUTO_APPROVER, payload_sha256=sha)
         cur = await conn.execute(
@@ -946,11 +990,11 @@ def derived_ids(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAUL
             | frozenset(a.question_id for a in actions if isinstance(a, AskOwner)))
 
 
-async def _is_hidden(conn: AsyncConnection, run_id: str, ident: str) -> bool:
-    """Whether the last card edit sent for this gate or question was its "no longer needed" one."""
+async def _is_hidden(conn: AsyncConnection, run_id: str, ident: str, by: str = "") -> bool:
+    """Whether the last card edit sent for this gate or question was a hiding one (with `by`, one whose key goes on with `by`)."""
     hide, unhide = f"{run_id}:hide:{ident}:", f"{run_id}:unhide:{ident}:"
     cur = await conn.execute("SELECT starts_with(dedupe_key, %s) FROM core.outbox WHERE starts_with(dedupe_key, %s) "
-                             "OR starts_with(dedupe_key, %s) ORDER BY id DESC LIMIT 1", (hide, hide, unhide))
+                             "OR starts_with(dedupe_key, %s) ORDER BY id DESC LIMIT 1", (hide + by, hide, unhide))
     row = await cur.fetchone()
     return row is not None and row[0]
 
@@ -972,12 +1016,15 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
         if row.gate_id not in keep:
             hidden.append(row.gate_id)
             if chat is not None:
-                edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "hidden", "")
+                edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "hidden", "",
+                                                    console=gate_cards.console_configured())
                 await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{plan.revision}", run_id=run_id,
                                  gate_id=row.gate_id)
         elif chat is not None and await _is_hidden(conn, run_id, row.gate_id):
-            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
-                                                 default_action=row.default_action, deadline_at=row.deadline_at)
+            shown = gate_cards.chat_payload(row.payload, await questions._policy(conn, run_id))   # M7 §32.15 B.3
+            edit = gate_cards.gate_restored_edit(row.gate_id, shown, row.payload_sha256, chat_key=chat_key(),
+                                                 default_action=row.default_action, deadline_at=row.deadline_at,
+                                                 console=gate_cards.console_configured())
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
                              gate_id=row.gate_id)
     cur = await conn.execute("SELECT id, batch_id, step_id FROM core.questions WHERE run_id = %s AND status = 'open' "
@@ -986,14 +1033,81 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
         if qid not in keep:
             hidden.append(qid)
             if chat is not None:
-                items = [QuestionItem(qid, text) for (text,) in await (await conn.execute(
-                    "SELECT question FROM core.questions WHERE id = %s", (qid,))).fetchall()]
-                edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step)
+                items = [QuestionItem(qid, text, ask=questions.ask_of(ask)) for (text, ask) in await (await conn.execute(
+                    "SELECT question, ask FROM core.questions WHERE id = %s", (qid,))).fetchall()]     # M7 §32.14 2.10
+                edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step,
+                                                       console=gate_cards.console_configured())
                 await enqueue_tg(conn, edit,
                                  dedupe_key=f"{run_id}:hide:{qid}:{plan.revision}", run_id=run_id)
         elif chat is not None and await _is_hidden(conn, run_id, qid):
             await questions.restore_card(conn, run_id, batch, f"{run_id}:unhide:{qid}:{plan.revision}")
     return tuple(hidden)
+
+
+KEPT_NOTE = "Run cancelled; /continue brings this back"
+_KEPT = "cancelled:"
+_KEPT_GATES = (f"SELECT {_COLUMNS} FROM core.gates g WHERE run_id = %s AND status = 'open' AND EXISTS "
+               "(SELECT 1 FROM core.outbox o WHERE o.gate_id = g.id AND o.kind = 'tg.send') ORDER BY id")
+_KEPT_BATCHES = ("SELECT batch_id, id, question, ask, step_id FROM core.questions WHERE batch_id IN "
+                 "(SELECT batch_id FROM core.questions WHERE run_id = %s AND status = 'open') ORDER BY batch_id, id")
+
+
+_Batch = tuple[str, str, str | None, list[QuestionItem]]              # batch id, its first question id, step, items
+
+
+async def _kept(conn: AsyncConnection, run_id: str) -> tuple[list[GateRow], list[_Batch]]:
+    """The run's open gates that have a card, and its batches with an open question: (batch, first question id, step, items)."""
+    gates_ = [_row(values) for values in await (await conn.execute(_KEPT_GATES, (run_id,))).fetchall()]
+    batches: dict[str, _Batch] = {}
+    for batch, qid, text, ask, step_id in await (await conn.execute(_KEPT_BATCHES, (run_id,))).fetchall():
+        batches.setdefault(batch, (batch, qid, step_id, []))[3].append(QuestionItem(qid, text, ask=questions.ask_of(ask)))
+    return gates_, list(batches.values())
+
+
+async def close_kept(conn: AsyncConnection, run_id: str, seq: int) -> int:
+    """A resumable cancel (`seq`: its `run.cancelled`): close the cards of the open gates and questions it keeps; the number."""
+    if await questions.chat_of(conn, run_id) is None:
+        return 0
+    gates_, batches = await _kept(conn, run_id)
+    console = gate_cards.console_configured()
+    count = 0
+    for row in gates_:
+        if not await _is_hidden(conn, run_id, row.gate_id):
+            edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "cancelled", "", note=KEPT_NOTE, console=console)
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{_KEPT}{seq}", run_id=run_id,
+                             gate_id=row.gate_id)
+            count += 1
+    if batches:
+        revision = (await (await conn.execute("SELECT current_revision FROM core.runs WHERE id = %s", (run_id,))).fetchone())[0]
+    for batch, first, step_id, items in batches:
+        if not await _is_hidden(conn, run_id, first):
+            edit = gate_cards.question_hidden_edit(batch, items, note=KEPT_NOTE, run_id=run_id, revision=revision,
+                                                   step_id=step_id, console=console)
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{first}:{_KEPT}{seq}", run_id=run_id)
+            count += 1
+    return count
+
+
+async def reopen_kept(conn: AsyncConnection, run_id: str, seq: int) -> int:
+    """`/continue` (`seq`: its `run.resumed`): give back the buttons of the cards `close_kept` closed; the number."""
+    if await questions.chat_of(conn, run_id) is None:
+        return 0
+    gates_, batches = await _kept(conn, run_id)
+    count = 0
+    for row in gates_:
+        if await _is_hidden(conn, run_id, row.gate_id, _KEPT):
+            shown = gate_cards.chat_payload(row.payload, await questions._policy(conn, run_id))   # M7 §32.15 B.3
+            edit = gate_cards.gate_restored_edit(row.gate_id, shown, row.payload_sha256, chat_key=chat_key(),
+                                                 default_action=row.default_action, deadline_at=row.deadline_at,
+                                                 console=gate_cards.console_configured())
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:resumed:{seq}", run_id=run_id,
+                             gate_id=row.gate_id)
+            count += 1
+    for batch, first, _step, _items in batches:
+        if await _is_hidden(conn, run_id, first, _KEPT):
+            await questions.restore_card(conn, run_id, batch, f"{run_id}:unhide:{first}:resumed:{seq}")
+            count += 1
+    return count
 
 
 register_handler("gate_decision", handle_gate_decision, GateDecisionCommand)

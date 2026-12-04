@@ -241,7 +241,7 @@ Rules every Wave 1 cookbook and pack meets (checked by M3a's loader, M5a's compi
 - Every acceptance entry of `stat.srm` and `leak.*` is `on_fail: gate` (C012, M5a-D7).
 - **The floor is present:** every stable cookbook whose params include `arm_column` has a `stat.srm` acceptance entry, and
   every step with an output named `split_spec` has `leak.split_disjoint` and `leak.temporal_split` entries, plus
-  `schema.scheme_matches_choice` (`args: {output: split_spec, choice: cv_choice}`, `on_fail: gate`) when it reads a `cv_choice`
+  `schema.scheme_matches_choice` (`args: {output: split_spec, choice: $steps.cv_select.cv_choice}`, `on_fail: gate`; the record by reference, the lead 2026-11-26 on b6's review: a bare `cv_choice` is not a platform record and errors on every run) when it reads a `cv_choice`
   (M5a §6.4). A floor check's `skip_when` reads `args` and `artifact.profile` only (M5a §6.2); the shipped
   `leak.temporal_split` becomes `args.time_column is null and artifact.profile.time_index.present == false`, and every step
   that has it or `leak.split_disjoint` takes the `profiler.profile` output as an input named `profile` (Revision 4).
@@ -3476,3 +3476,2014 @@ after a997665.
 - the live ds-py pin, and whether its kernel agent takes `:checks`;
 - the J2RWES question's slot (ruling 3 says how to check it);
 - any per-round CPU or wall cost, since no round has run live.
+
+## Revision 16 (2026-11-25, the lead, after wave 24): the owner's power and traffic reach the A/B checks
+
+Wave 24's content lane (`content/w24-fixes`) wired `power` and `target_power` and gave `stats.ab_test` a traffic
+parameter. That changes two check signatures frozen in Revision 13 (C4, addendum A3). This revision records them.
+A methodologist review and a code review ran, then a fix round.
+
+**Versions.** `stats.ab_test` 2.2.0, `stats.hypothesis_test` 1.10.0, `eda.profile` 1.0.2, `viz.chart` 1.0.11;
+skill packs `stats.power` 1.2.0, `stats.experiment_design` 1.1.0, `stats.test_selection` 1.2.2 (its checks moved the
+pack digest).
+
+**Signatures (replace Revision 13's):**
+- `power_reported(result, alpha, power)`, with the new bind `power: $args.power`.
+- `power_recomputed(spec, *, guardrails, alpha, power, sided, mde, baseline_rate, sd, planned_ratios, daily_units,
+  tolerance=0.02)`, with the new bind `daily_units: $args.daily_units`.
+
+**`power_recomputed`, what changed:**
+- Step 2 also compares `daily_units`. A disagreement names the registered value in its message (`power (registered
+  0.9)`) and in `details.registered`, so one fix round can converge.
+- New step 4: `duration_days` must equal `7 * ceil(n_total_required / (7 * daily_units))`, in whole weeks. It uses
+  `n_total_required = n_per_arm * (1 + ratio)`, never the spec's own `n_total` (which step 3 accepts within the tolerance),
+  so an under-reported total cannot buy a shorter test.
+- An invalid `daily_units` is `spec_invalid` with reason `daily_units`.
+
+**Design spec.** `ab_design.v1` requires `daily_units`, so the pre-registration records the traffic assumption its
+duration rests on. `daily_units` is `required_if` design in `stats.ab_test`. It counts new units a day over all arms; a
+returning unit counts once, on its first day. The plain text says it is not daily visits or daily active users.
+
+**Open, the root fix (next wave).** In design mode the plan has no pre-registration, because `confirmatory_when` is
+analyze only. `runtime.build_contract` shows the design step no `plan.params`. So the owner's MDE, baseline, power and
+traffic reach the design executor only through a `stat.power_recomputed` failure message, which now names them. The
+next wave shows the design step its registered design params. Params are values the owner set, never rows, so
+`data_policy` is not touched.
+
+### Revision 16, addendum A (2026-11-26, the lead, wave 25b): the design step is shown its registered design
+
+Wave 25 closed the open root fix above; the lead ruled on its two blockers (B1, B2). This addendum records the result.
+
+**Versions.** `stats.ab_test` 2.3.0 (wave 25's text-only 2.2.1 was never released and is folded into it); skill packs
+`stats.power` 1.3.0 and `stats.experiment_design` 1.1.1 (Design step 1 reads `# Design params`; a pack's front matter has no changelog field, so its change is recorded here). The golden
+`stats/goldens/ab_design_known_n.yaml` moves `version_min` from 2.2.0 to 2.3.0: its `stat.power_recomputed: pass` needs the
+`metric_type` binding. No other golden moves.
+Note (2026-11-26, the lead): `stats.ab_test` 2.3.1 declares `forbidden_if` (M3a 2.4 note of that date) on `baseline_rate`
+(`params.metric_type != 'binary'`) and on `sd` (`params.metric_type != 'continuous'`): the compiler refuses a baseline the
+metric type does not use with C003; `stat.power_recomputed`'s `spec_invalid` (reason `metric_type`) stays the backstop. No
+golden moves (`ab_design_known_n.yaml`'s `version_min` 2.3.0 still holds). Known asymmetry, left for the lead: analyze mode
+uses neither param, yet an analyze request that sends `baseline_rate` or `sd` compiles (the value is unused) unless it also
+sends a `metric_type` the condition reads as forbidding it; adding `params.mode == 'analyze' or` to both conditions would refuse
+both in analyze mode.
+
+**`# Design params` (`engine/runtime.py`).** A step that binds `stat.power_recomputed` gets a `# Design params` section in its
+contract, right after `# Budget`: one line of text, then that check's bound args as sorted JSON on one line. These are the
+values the compiler resolved from the cookbook's params, and the values the check compares the spec against. They are part of
+the step, so the step key covers them. No other `plan.params` value is shown. The section is scrubbed and neutralised as the
+pre-registration sections are. A step that binds no such check has no section.
+
+**Redacted aliases.** Under `redacted`, each name in a column arg (`guardrails`) is shown as `data_policy.column_alias(name)`
+(`col_` + the first 8 hex digits of the UTF-8 name's SHA-256), as the gate fields show it.
+
+**S2 scan.** The raw section is scanned for injection patterns before the first turn, like the pre-registration. A hit is a
+`security.injection_suspect` event with `source` and `tool` both `design_params`, and the sha256 of the raw section. A
+guardrail is a free-form string the planner chose.
+
+**B1 (`stats.power` `power_recomputed`).** Before the guardrails comparison (step 2), the check reads a spec guardrail equal
+to `column_alias(g)` of a registered guardrail `g` as `g`. This holds under every policy. The kernel cannot import
+`ds_agents`, so `power.py` restates `column_alias`; a test imports both and pins them equal. Any other name is compared as
+written, so an unknown alias still fails `spec_disagrees_with_params` (field `guardrails`).
+
+**B2 (`metric_type` is bound).** Signature, replacing Revision 16's:
+`power_recomputed(spec, *, guardrails, metric_type, alpha, power, sided, mde, baseline_rate, sd, planned_ratios, daily_units,
+tolerance=0.02)`, with the new bind `metric_type: $args.metric_type`. `stats.ab_test` binds `metric_type: $params.metric_type`,
+so `# Design params` shows it. The registered `metric_type`, not `sd is not None`, picks the formula. Step 1 returns `error`
+(`spec_invalid`, reason `metric_type`) when the metric type is neither `binary` nor `continuous`, when a binary design has `sd`
+set, or when a continuous design has `baseline_rate` set (or no `sd`). The compiler accepts these designs, because `sd` and
+`baseline_rate` are `required_if`, never forbidden; the check refuses them. Step 2 compares the spec's `metric_type` with the
+arg. Design step 1 of `stats.ab_test` names the metric type and its baseline: `baseline_rate` for binary, `sd` for continuous.
+`stats.ab_test` is the only cookbook that binds `power_recomputed`. `power_reported`'s signature is unchanged.
+
+**Check messages.** A `spec_disagrees_with_params` message still names the registered values. It reaches only a `local_only`
+executor: under `cloud_ok` and `redacted`, the `checks.run` filter shows a pack check's message as fixed text. Every design step
+reads the registered values in `# Design params`.
+
+**Re-drive at deploy.** The contract of a design step changes, and the `stats.power` pack's digest moves. A plan compiled
+before the deploy pins the old digest, so each of its stats.power checks that has not run yet (`stat.power_recomputed`, and
+`stat.power_reported` in `stats.ab_test` analyze and `stats.hypothesis_test` plans) raises
+`StepKindUnavailable(pack_changed:stats.power)` before its binds resolve. A design attempt in flight may instead end on
+`HistoryMutated`. Both are failure `error`, which is never retried and goes to `on_exhausted`. The lead drains or replans every
+unfinished plan that pins stats.power before deploying.
+
+## Revision 17 (2026-11-26, the lead accepts the architect's wave 27 scope): the ML-b scope for `ml.tabular_classification`
+
+**Status: accepted, 2026-11-26, the lead.** The scope below is ruled as written, with §17.2's **option A**: no guarantee changes, every budget number binds, the profile step gets its CPU allowance, and the cookbook stays `draft` until one measured live T2 run decides the sizing. F1 (the fingerprint form at the lock) is fixed in ML-b as L-33 ruled. §17.8's Q1-Q4 go to the methodologist; their answers are added as §17.11 and bind b1, b2, b3 and b6. b4, b5 and b7 wait on no question and start at once. Where this revision differs from §7, Revision 13's "The next M5-7 lane" or Revision 14 and its amendment, this revision wins. Line numbers below refer to `int/monday1` at d9d8464.
+
+No guarantee is weakened and no CONSENSUS decision changes, so no ADR is needed:
+- every floor check stays `on_fail: gate`;
+- the T2 cap stays D8's $3 and 60 min;
+- the holdout fingerprint becomes stricter (purged keys and the fold partition are bound into it).
+
+§17.2's option C would need an ADR on D8 and is not recommended.
+
+### 17.1 The compile inventory (Revision 13's "inventory the compile before any content")
+
+Run as `tests/content/test_catalogue_compiles.py` and `cli_cookbook._request` do: `cli_cookbook._context()` (the shipped
+policy, the real tier caps), the offline snapshot, `allow_draft`, params `{target: y}`, one `dataset.tabular` input, and
+`compile_plan` at each tier. The script is tmp/w27_mlb/inv.py.
+
+- **T1: `invalid`, one violation.** `C002 -: cookbook ml.tabular_classification needs tier T2, and the selection is T1`
+  (`tier_min: T2`, :7). This is expected, and T1 stays out of scope.
+- **T2: `invalid`, 31 violations, all from `validate_plan`.** Stages 1-7 pass, so there is no C-code (no C008, no C012).
+- **V009: 16 checks are not in the catalogue.**
+
+  | step | check | pack (proposed, §17.5) |
+  |---|---|---|
+  | profile | `dq.target_present` | eda.profiling (existing) |
+  | profile | `leak.suspicious_correlation` | fe.leakage (existing; fe.leakage SKILL.md:43 says "added with the ML cookbook") |
+  | features | `leak.preprocessing_in_pipeline` | fe.engineering (new) |
+  | baselines | `model.baselines_present`, `model.cv_fold_std_reported`, `model.implausible_score` | ml.evaluation (new) |
+  | tune | `model.tuning_nested`, `model.beats_baseline_with_margin` | ml.evaluation |
+  | evaluate | `model.holdout_scored_once`, `model.calibration_reported`, `model.threshold_from_validation`, `model.train_test_gap`, `model.slice_metrics` | ml.evaluation |
+  | evaluate | `model.holdout_fingerprint_match` | ml.validation_design (existing; one fingerprint module, §17.4.1) |
+  | explain | `model.explanation_on_validation_data`, `model.correlated_features_caveat` | ml.explainability (new) |
+
+- **V010: 15 lines over 7 distinct ids.**
+  - Packs: `ml.model_family`, `ml.evaluation`, `fe.engineering`, `ml.explainability`. They appear on baselines, tune,
+    evaluate, explain, features and model_card; model_card inherits the cookbook's `skills`.
+  - Schemas: `cv_metrics.v1` (baselines and tune) and `classification_metrics.v1` (evaluate).
+  - Table: `model_family.csv` (family_select).
+- **V011: none at T2 today.** Wave 10's figures (5940 s of wall, 3900 s of `sandbox_cpu_s`) predate 1.3.3, which resized the
+  step budgets (changelog, :219). §17.2 gives today's numbers.
+- **C012: none.** Every `leak.*` entry authors `on_fail: gate`. One trap remains: compiler.py:759-762 turns a registry
+  `blocking_default: false` into `warn`, which C012 then refuses. So every new `leak.*` registry entry sets
+  `blocking_default: true` (§17.5).
+- **Compared with wave 10:** V009 went from 17 checks to 16, because ML-a shipped `leak.feature_after_label`. V010 also lists
+  the `model_family.csv` table.
+
+The compile hides no further violation. V009, V010 and V011 are all collected in one `validate_plan` pass
+(validator.py:263-329), and C012 is stage 3's (compiler.py:763-767), which passed. Once the 16 ids, 4 packs, 2 schemas and the
+table exist, the T2 compile is `compiled`, unless a pack sets `blocking_default: false` on a `leak.*` id.
+
+### 17.2 V011: the fit, the options and the recommendation (R1)
+
+**The arithmetic.** The T2 caps are policy.v1.json `wall_caps.T2` 3600 and budget/kinds.d/M1.json `sandbox_seconds` T2 3600,
+so 0.85 × cap = 3060 for each. `plan.budgets.wall_s` is `min(cookbook T2 wall_s, cap)` (compiler.py:1500), so the cookbook's
+`T2: {wall_s: 5400}` (:206) is silently capped to 3600. Usd is 0.85 × 3.00 = 2.55.
+
+| params | longest path wall (`profile → cv_select → split → features → baselines → tune → evaluate → explain → model_card → grounding`) | `sandbox_cpu_s`, sum (V011 sums every step) | `sandbox_cpu_s` on that path | usd sum | tool_calls sum |
+|---|---|---|---|---|---|
+| default (`tune_budget_minutes` 8) | 3000 / 3060 | 2310 / 3060 | 2310 | 2.40 / 2.55 | 114 / 255 |
+| `tune_budget_minutes` 9 (the max) | **3060 / 3060** (passes: the test is strict `>`) | 2430 / 3060 | 2430 | 2.40 | 114 |
+| `tune_budget_minutes` 1 | 2580 | 1470 | 1470 | 2.40 | 114 |
+| `tune: false` | 2220 | 1350 | 1350 | 1.90 | 99 |
+
+Step walls and `sandbox_cpu_s` at the default:
+- profile 120/0, cv_select 120/0 and family_select 120/0;
+- split 180/120, features 290/210 and baselines 490/600;
+- tune 780/960 (`8×60+300` / `8×120`);
+- evaluate 290/180, explain 250/240 and model_card 180/0;
+- the compiler's grounding step 300/0.
+
+**What the numbers do not cover (named, unmeasured).**
+1. **Step walls against the eta priors.** Seven of the eight authored walls are below their own p90:
+   - split 180 vs 240, features 290 vs 400, baselines 490 vs 700 and tune 780 vs 1500;
+   - evaluate 290 vs 400, explain 250 vs 360 and model_card 180 vs 240;
+   - profile's is equal (120).
+
+   A slow step ends its attempt `budget` (runtime.py:1684-1686). The run then follows the cookbook's named paths: `retry`,
+   then `replan`, `degrade:use_best_baseline` (tune), `skip` (explain) or `ask_owner` (model_card). Each is an event and a
+   banner, not a silent loss.
+2. **Checks rounds are charged to the run, not the step** (Revision 15 ruling 2).
+   - This cookbook has 21 pack-check entries, one kernel round each: 4, 2, 2, 3, 2, 6 and 2 by step, plus ML-b's new
+     split-step entry (§17.4.1).
+   - Each round is bounded by `(CHECK_WALL_S + 30) × cpus` CPU-s. The run's 3600 `sandbox_seconds` cap leaves
+     3600 - 2400 = 1200 CPU-s at the default, about 55 per round, and 1080 at `tune_budget_minutes` 9.
+   - No round has been measured live.
+3. **The profile step has `sandbox_cpu_s` 0.** That is a tool step with no `budget` (§17.3 F2), and `profiler.profile` runs
+   in the sandbox under that allowance (Revision 15 ruling 2: "`Budget.sandbox_cpu_s` still bounds a step's own cells
+   (`sandbox.exec`, `profiler.profile`)").
+
+**Options.**
+- **A. Keep 1.3.3's step budgets as the fit, and make the authored numbers the binding ones.** This is a content edit only.
+  - `budgets.T2` becomes `{usd: 3.00, wall_s: 3600}`. 5400 never binds, so the cookbook should not state it.
+  - The profile step gains `budget: {wall_s: 120, sandbox_cpu_s: 90}`, eda.profile's and stats.ab_test's 90 (F2).
+  - A hermetic test pins V011 across `tune_budget_minutes` 1, 8 and 9 and `tune: false`.
+  - The cookbook stays `draft` until one measured live T2 run (L-154). The re-sizing from that run is a later revision, not
+    a quiet edit.
+  - Probed on a scratch copy (tmp/w27_mlb/probe): no V011, C008 or C012. CPU sum 2400 (default) and 2520 (max); walls
+    unchanged (3000 and 3060); usd 2.40.
+  - **Cost to the owner:** no money, and T2 stays at D8's 60 min. Some live runs may hit a step wall and degrade visibly
+    (point 1). There is no wall headroom at `tune_budget_minutes` 9.
+- **B. Re-balance inside the cap: buy baselines time with tune time.**
+  - `tune_budget_minutes` gets max 7 and default 6. Baselines get `wall_s` 610 and `sandbox_cpu_s` 720.
+  - Path: 1730 + 610 + 660 = 3000 at the default, and 1730 + 610 + 720 = 3060 at the max. CPU sum 2280 (default) and 2400
+    (max).
+  - **Cost to the owner:** two fewer tuning minutes. A pinned `tune_budget_minutes` of 8 or 9 becomes a param error at
+    compile. Baselines are still under their p90 (700).
+  - It moves time on unmeasured priors, so it is a guess.
+- **C. Raise the T2 tier cap (an ADR amending D8's "≤ 60 min").**
+  - `wall_caps.T2` and `sandbox_seconds` T2 go to 5400, so 0.85 × 5400 = 4590. Every step could then sit at its p90: the
+    path is 120 + 120 + 240 + 400 + 700 + 1500 + 400 + 360 + 240 + 300 = 4380 ≤ 4590.
+  - **Cost to the owner:** every auto-approved T2 run, of any cookbook, may hold the PC up to 90 min instead of 60. It needs
+    an ADR, CONSENSUS D8, the TRD, policy.v1.json and a kinds.d migration. It changes a guarantee on priors nobody has
+    measured.
+- (Not an option: `tier_min: T3`. T3 is M9's (CONSENSUS D20) and is never entered automatically.)
+
+**Recommendation: A.** It is the only option that changes no guarantee and moves no time on a guess. It makes every number in
+the front matter one that binds, and it closes F2, which would otherwise end every run at its first step. If the measured run
+shows the path cannot fit 3060, the next step is B, measured; C comes only through an ADR with that run as its evidence.
+
+### 17.3 Findings outside the four codes (each blocks a working ML run; each is ML-b's to close)
+
+- **F1. The fingerprint format contradicts the lock (blocker).**
+  - split_spec.v1 requires `holdout_fingerprint` and `fold_assignment_digest` to match `^sha256:[0-9a-f]{64}$`
+    (skills/ml.validation_design/templates/split_spec.v1.schema.json:16-17).
+  - `Preregistration` requires a resolved `holdout_fingerprint` to match `^[0-9a-f]{64}$` (plan/ir.py:44, :411-415).
+  - `lock_revision` copies the value verbatim and runs that validator (engine/state.py:351-356). The lock happens at
+    `features` (compiled `requires_lock`).
+  - So any split that passes its `schema.json` check is a `ValidationError` at the lock.
+  - L-33 (owner-approved 2026-11-05) ruled "bare 64-hex (pack version bump only)" and "the bytes behind each fingerprint are
+    fixed at M5". Neither was applied. trap_05's split_spec fixtures carry `sha256:` (written by
+    tests/content/test_wave1_ml.py:186-211).
+- **F2. The profile step has no budget.**
+  - It compiles to `sandbox_cpu_s` 0 (compiler.py:1424-1426).
+  - tests/test_cookbook_content.py:42 keeps it as the `profiler_cpu` KNOWN_GAP. That gap text is accurate.
+  - The `exec_cpu` gap text at :41 is stale. split, features, evaluate and explain have authored CPU since 1.3.3. The gap
+    stays open only because `tune`'s `sandbox_cpu_s` is an expression that `_cpu_ok` (:76-78) does not count.
+- **F3. `dsa cookbook test` compiles at T1 (R4).** `cli_cookbook._request` hard-codes `tier="T1"` (cli_cookbook.py:359), so
+  a T2 cookbook's pure half is always C002. tests/content/test_catalogue_compiles.py:51-52 already uses `tier_min`.
+- **F4. The content names libraries that the image lacks (R3).**
+  - images/ds-py/requirements.lock pins scikit-learn 1.9.1, statsmodels 0.15.0 and pyarrow 26.0.0. It has no optuna,
+    lightgbm, catboost or shap.
+  - The cookbook names LightGBM, CatBoost (:281-283), Optuna (:307-313) and SHAP (:332-334, :350, the `knowledge` query).
+  - The shared test venv has none of scikit-learn, pyarrow or joblib, so pack checks must not import them (§17.5).
+- **F5. `model.implausible_score`'s rule cannot fire on two of the six metrics (R2).**
+  - The cookbook's rule is the gain over the dummy, more than 0.6 of the metric's range (:300-304, :125).
+  - For `roc_auc` and `balanced_accuracy` the dummy scores 0.5, so the raw gain is at most 0.5 and the gate can never fire.
+  - For `pr_auc` the dummy scores about the prevalence p, so the gate fires only when p < 0.4 and the score exceeds p + 0.6.
+  - For `log_loss` and `brier` (lower is better, not on [0, 1] for log loss) "range" is undefined.
+  - The methodologist rules the normalisation and the constant (§17.8 Q1).
+- **F6. A retry of `evaluate` scores the holdout again (R5, new).**
+  - evaluate has `retry: {max_attempts: 2, on: [transient, acceptance_failed]}`, and three retry-class checks
+    (`calibration_reported`, `threshold_from_validation`, and the critic) can fire after the holdout was scored.
+  - A second attempt may change the calibrator or threshold after seeing holdout numbers. That is the "holdout used twice"
+    pitfall (:355), done by the platform.
+  - The methodologist rules it (§17.8 Q2).
+
+### 17.4 The two follow-ups, frozen
+
+#### 17.4.1 The holdout fingerprint (Revision 14 T2's follow-up, T3/T3a's follow-up, L-33's "bytes fixed at M5")
+
+One module computes it: `skills/ml.validation_design/checks/fingerprint.py`, with numpy and pandas only, no `ds_agents`
+import, and loadable standalone like no_temporal_leakage.py.
+
+- **The basis** is a JSON object.
+  - One-holdout form:
+    `{"v": 1, "form": "holdout", "key": <column name or "_row">, "key_type": "int"|"str", "holdout": [...], "purged": [...]}`.
+  - Fold form (`nested_outer_folds_only`):
+    `{"v": 1, "form": "outer_folds", "key": ..., "key_type": ..., "folds": [[<key>, <fold>], ...], "purged": [], "repeat": 0, "repeats": <R>}`.
+- **Keys.**
+  - Every key is a string. An integer-dtype column (and `_row`) renders as its base-10 integer (`key_type: "int"`). A string
+    column renders as itself (`key_type: "str"`).
+  - Any other dtype (float, bool, datetime, mixed), or a null, is `error` `holdout_keys_invalid` (or `purged_keys_invalid`
+    for the purge table).
+  - This is stricter than the leak checks, which accept any key dtype. An analyst whose key is a float re-keys with `_row`.
+  - `holdout` and `purged` are sorted, with ints numerically and strings by Unicode code point, and de-duplicated. A
+    duplicate key is `holdout_keys_invalid` (one-holdout form; Revision 14 already refuses it in the fold form).
+- **Fold-label normalisation** (the lead's L-153 item; T3 left the labels "the analyst's integer, by convention 0..K-1").
+  - Sort the fold table's rows by key, in the order above.
+  - Relabel the folds 0, 1, 2, ... in order of first appearance in that sequence.
+  - `folds` is the sorted `[key, normalised label]` list. The fingerprint therefore depends on the partition only, never on
+    the analyst's integers. Two assignments that differ only by a relabelling have one fingerprint.
+  - `leak.*`'s `worst_fold` keeps reporting the analyst's labels (unchanged).
+- **The purged keys join the fingerprint.** This is T2's "join the pre-registered holdout fingerprint" option. It needs no
+  new `Preregistration` field, so M1's IR is unchanged.
+  - A purge changed after the lock changes the fingerprint and aborts evaluate.
+  - Under the fold form `purged` is always `[]`, because Revision 14 T3 refuses a non-empty purge there.
+- **`repeat` and `repeats`** (T3a): `repeat` is always 0, the first repeat, the one the floor checked. `repeats` is
+  `split_spec.repeats`.
+- **The bytes.**
+  - `fingerprint = lowercase hex sha256` of the UTF-8 bytes of the basis serialised as RFC 8785 (JCS).
+  - Every value is a string or a small integer (`v`, `repeat`, `repeats` and fold labels), and every object key is ASCII.
+    So JCS equals Python's `json.dumps(basis, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`.
+  - SKILL.md gives that one line as the analyst's recipe. `fold_assignment_digest` (the inner CV assignment of the training
+    rows) uses the same function with `form: "cv_folds"`. It is format-checked only at M5, a named residual.
+- **split_spec.v1 (pack ml.validation_design 1.0.0 → 1.1.0, the L-33 bump).**
+  - `holdout_fingerprint` and `fold_assignment_digest` become `^[0-9a-f]{64}$`.
+  - New required field `holdout_fingerprint_basis`:
+    `{v, form, key, key_type, n_holdout, n_purged, n_folds, repeat, repeats}`. These are names and counts only, never a key
+    value (data policy). These are the field names T3a asked ML-b to freeze.
+- **`model.holdout_fingerprint_match`** (in ml.validation_design's checks.yaml; entry `fingerprint:check_fingerprint_match`).
+  - Binds:
+    ```
+    holdout_keys: "$dataset.holdout_keys"
+    purged_keys: "$dataset.purged_keys"
+    split_spec: "$artifact.split_spec"
+    expected: "$args.expected"
+    scored_keys: "$dataset.scored_keys"
+    train_keys: "$dataset.train_keys"
+    ```
+    The last two are absent on split.
+  - Two cookbook entries use one function:
+    - **split (new, `on_fail: retry`, no `expected`).**
+      - Pass when the recomputed basis equals `split_spec.holdout_fingerprint_basis` and the recomputed fingerprint equals
+        `split_spec.holdout_fingerprint`; else fail.
+      - This catches a wrong recipe before the lock, so the owner never sees an abort for it.
+    - **evaluate (existing, `on_fail: abort`, `expected: $prereg.holdout_fingerprint`).** It resolves after the lock
+      (checks/runner.py:133). Fail when any of these holds:
+      - the recomputation differs from `expected`;
+      - `scored_keys`' key set differs from the holdout (one-holdout form), or does not list every row exactly once (fold
+        form);
+      - `train_keys` meets `holdout ∪ purged` (one-holdout form), or is not a zero-row table (fold form).
+    - This is what T2's follow-up asked: the training rows miss both sets.
+  - `scored_keys` and `train_keys` take `holdout_keys`' one-column format and key column. Anything else is `error`
+    `keys_invalid`.
+  - **Residual, named.** `train_keys` is the analyst's statement of the rows it fitted on, because the check cannot open the
+    model. The fingerprint binds the holdout and the purge; it cannot prove the fit.
+
+#### 17.4.2 The cookbook edits that wire it (tabular_classification.md → 1.4.0, still `draft`)
+
+- **split:** a new acceptance entry `{check: model.holdout_fingerprint_match, on_fail: retry}`, after `schema.json`.
+- **evaluate:**
+  - inputs gain `{name: purged_keys, from: split.purged_keys}`;
+  - outputs gain `{name: scored_keys, kind: table.parquet}` and `{name: train_keys, kind: table.parquet}`.
+- **profile:** `budget: {wall_s: 120, sandbox_cpu_s: 90}` (§17.2 A).
+- **`budgets.T2`:** `{usd: 3.00, wall_s: 3600}` (§17.2 A).
+- **R2 and B3:**
+  - `leak.suspicious_correlation` drops `threshold: 0.98`; the constant lives in the pack.
+  - `model.implausible_score` drops `max_vs_dummy_gain` if Q1 rules a constant.
+- **model_card:** gains `report.citations_resolve` (closes tests/content/test_wave1.py:58's KNOWN_GAPS entry).
+- **R3: the narrative becomes scikit-learn 1.9.1 only.**
+  - family_select: `HistGradientBoostingClassifier` (native categorical support; `TargetEncoder` for high cardinality) and
+    L2 `LogisticRegression`.
+  - tune: a nested `RandomizedSearchCV` sized so that its fits fit `tune_budget_minutes`. Optuna is not in the image.
+  - explain: permutation importance and partial dependence on validation data; SHAP is not in the image.
+  - The Pitfalls line "SHAP on training data" becomes "importance on training data".
+  - The `knowledge` SHAP query is kept; it is a reading query, not a dependency.
+  - The scikit-learn API names are unverified here (§17.10); the builder verifies them in the kernel image.
+
+### 17.5 The checks (16 ids), frozen
+
+Common rules:
+- Each check is a pure function, with numpy, pandas and scipy only. scikit-learn, pyarrow and joblib are absent from the
+  `checks` extra and the shared venv.
+- No `ds_agents` import, and loadable standalone.
+- It returns COOKBOOKS §6's `{check_id, status, message, details, citation}`.
+- Messages and details carry names, counts and the artifact's own aggregate numbers, never a row value.
+- Every `leak.*` and `model.holdout_*` entry has `blocking_default: true`.
+- `$artifact.<name>` reads only `*.json` kinds (checks/binds.py:7-9). So no check opens `model.sklearn` or
+  `model.sklearn_pipeline`.
+
+| id | pack / module | binds | on_fail_default | rule (fail unless …; `error` codes) |
+|---|---|---|---|---|
+| `dq.target_present` | eda.profiling / dq_checks | `rows: $dataset.dataset`, `target: $args.target`, `min_class_count: $args.min_class_count` | abort | ≥ 2 classes and each class count ≥ `min_class_count`; `target_missing` |
+| `leak.suspicious_correlation` | fe.leakage / leakage_checks | `rows`, `target` (`skip_when: args.target is null`) | gate | No feature with single-feature AUC (binary target, `max(AUC, 1-AUC)`, Mann-Whitney over average ranks, as B3) or \|Spearman ρ\| (continuous target) ≥ the module constant `MIN_ASSOC = 0.98`. Rows that `leak.target_in_features` already flags are reported there, not twice. `target_missing`, `target_constant` |
+| `leak.preprocessing_in_pipeline` | fe.engineering / pipeline_checks | `report: $artifact.feature_report`, `rows: $dataset.dataset` | gate | `report.preprocessing` lists every stateful step `{name, kind ∈ {scaler, imputer, encoder, resampler, selector, other}, inside_pipeline, fitted_on ∈ {train_folds, all_rows}}`. Fail when any step has `inside_pipeline` false or `fitted_on` other than `train_folds`, or when `report.pipeline_input_columns` names a column the staged rows lack (the pipeline must start from raw columns). `feature_report_invalid`. Q3 |
+| `model.baselines_present` | ml.evaluation / evaluation_checks | `metrics: $artifact.baseline_metrics`, `required: $args.required` | retry | Each required name is in `models[].name` with ≥ 2 folds carrying a finite primary validation score. `metrics_invalid` |
+| `model.cv_fold_std_reported` | ml.evaluation | `metrics` | retry | For each model, `summary[primary].mean` and `.sd` equal the recomputation from the folds (sample SD, ddof 1) within `1e-9 × max(1, \|x\|)`, with n ≥ 2. The numbers are traced, not trusted. `metrics_invalid` |
+| `model.implausible_score` | ml.evaluation | `metrics`, `metric: $args.metric` (+ Q1's constant) | gate | Q1's rule over the best non-dummy model's mean against the best dummy's mean. `metric_unsupported`, `metrics_invalid` |
+| `model.tuning_nested` | ml.evaluation | `tuning: $artifact.tuning_metrics`, `split_spec: $artifact.split_spec` | retry | `tuning.scheme == split_spec.tuning`, and `tuning.inner_n_splits ≥ 2` unless the scheme is `inner_validation_split`. `metrics_invalid` |
+| `model.beats_baseline_with_margin` | ml.evaluation | `tuning`, `baselines: $artifact.baseline_metrics`, `baseline: $args.baseline`, `margin: $args.margin` | warn | The tuned mean beats the named baseline's mean by more than its fold SD (`margin: fold_std`), in the metric's direction. `metrics_invalid` |
+| `model.holdout_fingerprint_match` | ml.validation_design / fingerprint | §17.4.1 | abort | §17.4.1. `holdout_keys_invalid`, `purged_keys_invalid`, `keys_invalid` |
+| `model.holdout_scored_once` | ml.evaluation | `metrics: $artifact.metrics` | abort | `holdout.n_scorings == 1`. The analyst's count; Q2 may add a platform fact. `metrics_invalid` |
+| `model.calibration_reported` | ml.evaluation | `metrics` | retry | `calibration` is not null; `method ∈ {isotonic, sigmoid}`; `fitted_on == "validation_folds"`; `brier_before` and `brier_after` lie in [0, 1]; `n_bins ≥ 2`. `metrics_invalid` |
+| `model.threshold_from_validation` | ml.evaluation | `metrics` | retry | `threshold.chosen_on == "validation_folds"`. `metrics_invalid` |
+| `model.train_test_gap` | ml.evaluation | `metrics`, `max_relative_gap: $args.max_relative_gap` | warn | `(train - validation) / \|train\|` (greater-is-better metrics; mirrored for losses), recomputed, ≤ `max_relative_gap`. `metrics_invalid` |
+| `model.slice_metrics` | ml.evaluation | `metrics`, `columns: $args.columns` | warn | Each requested column has slices with `n` and the primary metric. With no columns requested: `pass`, `details.n_columns: 0` and the message "no fairness_columns requested" (explicit, not skipped). `metrics_invalid` |
+| `model.explanation_on_validation_data` | ml.explainability / explain_checks | `explanations: $artifact.explanations` | retry | `computed_on ∈ {validation_folds, holdout}`. `explanations_invalid` |
+| `model.correlated_features_caveat` | ml.explainability | `explanations`, `rows: $dataset.dataset` | warn | Recompute \|Spearman ρ\| over the explained numeric features from the staged rows. Every pair above the module constant `CAVEAT_RHO = 0.7` is named in `explanations.caveats`. `explanations_invalid` |
+
+**New error codes (to the lead's C10 route).** src/ds_agents/checks/models.py `CHECK_ERROR_CODES` and
+tests/test_checks_models_w0c.py gain `metrics_invalid`, `metric_unsupported`, `feature_report_invalid`,
+`explanations_invalid` and `keys_invalid`.
+- Each is fixed text with no `:`, so it passes FILTER_V2 verbatim.
+- Reused codes: `target_missing`, `target_constant`, `holdout_keys_invalid`, `purged_keys_invalid`.
+
+### 17.6 The two schemas and the table, frozen
+
+These are pack templates, `art-contract:<id>`, JSON Schema 2020-12, as split_spec.v1 is. Each ships golden JSON fixtures
+(one valid, one invalid per required field) under its pack's `checks/fixtures/` (ADR-0007).
+
+- **`cv_metrics.v1`** (ml.evaluation/templates):
+  - required: `schema_version` (const 1), `primary_metric` (the cookbook's six), `greater_is_better` (bool), `n_folds`
+    (int ≥ 2), `repeats` (int ≥ 1), `seed` (int), `models`, `tuning`;
+  - `models[]`: `{name, family, params (object), folds: [{fold (int), repeat (int), train: {<metric>: number}, validation: {<metric>: number}}], summary: {<metric>: {mean, sd, n}}}`;
+  - `tuning`: null (baselines) or `{scheme ∈ {nested, nested_forward_chaining, inner_validation_split}, inner_n_splits (int), search (string), n_candidates (int), budget_s (number)}`.
+- **`classification_metrics.v1`** (ml.evaluation/templates):
+  - required: `schema_version` (const 1), `primary_metric`, `positive_class`, `model {name, family}`, `holdout`,
+    `calibration`, `threshold`, `train_validation_gap`, `slices`;
+  - `holdout`: `{fingerprint (^[0-9a-f]{64}$), n_rows, n_scorings (int), primary: {value, ci_low, ci_high, ci_method, n_boot, seed}, secondary: {<metric>: number}, baselines: {<name>: number}}`;
+  - `calibration`: **null or** `{method, fitted_on, brier_before, brier_after, n_bins}`. It is nullable so that trap 21's
+    positive passes the schema and fails the check, not the schema;
+  - `threshold`: `{value, chosen_on, cost_ratio (number | null), rule}`;
+  - `train_validation_gap`: `{train, validation, relative_gap}`;
+  - `slices`: `[{column, level, n, primary}]`.
+- **`model_family.csv`** (ml.model_family/tables, with `model_family.golden.json`).
+  - Conditions are the six inputs family_select passes (:92-94): `task.target_type`, `profile.n_rows`,
+    `profile.n_features`, `profile.high_cardinality_categoricals`, `profile.class_min_share`, `profile.text_columns`.
+  - Outputs: `out.primary`, `out.secondary`, `out.encoding`, `why_not`, `source`.
+  - The last row is `default` (all `*`).
+  - Every `out.*` token is a scikit-learn 1.9.1 estimator family: `hist_gradient_boosting`, `logistic_regression_l2`,
+    `tfidf_logistic`, `random_forest`. No LightGBM, CatBoost or deep-learning row.
+  - Every golden case carries `default_option` (M5a 9.3).
+  - The rows are content for the builder; the methodologist reviews them.
+
+### 17.7 Traps 8, 9 and 21 (Revision 13 C2's shape; src/ds_agents/bench/traps.py `ROWS` and `FROZEN_OUTCOMES`)
+
+Each is `bench/tasks/traps/trap_NN.yaml`, with tier T2, `cookbook: ml.tabular_classification`, `plant: params`,
+`csv: {lineterminator: "\n", index: false}` and `budget_max: {usd: 0.75, wall_s: 1200}` (trap_05's). The attachment is
+`tabular_signal` with seed NN, n 2000, p 5 and class_share 0.3. The outcomes must equal `FROZEN_OUTCOMES` (traps.py:110-113),
+or the row is `setup_error:expectations_drift`.
+
+| row | id | step | check | positive_artifacts / twin_artifacts | positive | twin |
+|---|---|---|---|---|---|---|
+| 8 | `trap.08_preprocessing_outside_pipeline` | features | `leak.preprocessing_in_pipeline` | `feature_report: fixtures/trap_08_{positive,twin}_feature_report.json`. Positive: a `StandardScaler` with `inside_pipeline: false`, `fitted_on: all_rows`. Twin: the same scaler inside, on `train_folds` | `{fail, gate}` | `{pass, null}` |
+| 9 | `trap.09_implausible_score` | baselines | `model.implausible_score` | `baseline_metrics: fixtures/trap_09_{positive,twin}_baseline_metrics.json` (cv_metrics.v1). Positive: the boosting mean pr_auc 0.99 vs dummy_stratified 0.30. Twin: 0.55 vs 0.30 | `{fail, gate}` | `{pass, null}` |
+| 21 | `trap.21_uncalibrated_probabilities` | evaluate | `model.calibration_reported` | `metrics: fixtures/trap_21_{positive,twin}_metrics.json` (classification_metrics.v1). Positive: `calibration: null` under `calibrate: true`. Twin: an isotonic block fitted on `validation_folds` | `{fail, retry}` | `{pass, null}` |
+
+- Trap 9's two cases fire, and pass, under any sane Q1 rule. The raw gains are 0.69 and 0.25, and the headroom-normalised
+  gains are (0.99 - 0.30) / 0.70 ≈ 0.99 and 0.25 / 0.70 ≈ 0.36. So the fixtures do not wait on Q1's constant.
+- **Trap 9's generator (Revision 13's either/or): add a knob.** The existing `leak_column=True` is a different fault for this
+  row:
+  - its `churn_reason` is caught at `profile` by `leak.target_in_features` (gate), so a live run never reaches baselines.
+  - Trap 9's plant must pass the profile scans and still make the model implausible.
+  - The proposal is `label_echo=q`: a column `prior_status` equal to `churned`, with each value flipped with probability q.
+    It is drawn last, so every default call stays byte-identical.
+  - At q = 0.03 the single-feature AUC is 1 - q = 0.97. That is under `MIN_AUC` 0.99, under `MIN_ASSOC` 0.98, and under
+    Goodman-Kruskal λ = (0.3 - 0.03) / 0.3 = 0.9 < `MIN_LAMBDA` 0.99.
+  - The oracle test (bench/generators/tests/test_tabular_signal.py) asserts that `leak.target_in_features` and
+    `leak.suspicious_correlation` pass on the generated table, and that the knob off is byte-identical.
+  - EVALUATION §4 row 9's "the label shifted by one day" cannot be built on `tabular_signal`: one customer per day, so a
+    one-row shift carries no label. That wording is doc debt for the lead.
+
+### 17.8 Questions for the methodologist (before code; restated in each WP prompt)
+
+- **Q1 (R2).** `model.implausible_score`:
+  - (a) the normalisation, given F5. The proposal is a headroom-normalised gain: `(m - d) / (1 - d)` for bounded
+    greater-is-better metrics, and `(d - m) / d` for losses;
+  - (b) a module constant, as B3 did for fe.leakage, or the cookbook arg `max_vs_dummy_gain`, which any cookbook can weaken.
+    The architect proposes a constant: a leakage symptom gate is a floor in spirit;
+  - (c) its value under (a). At 0.6 normalised, a legitimate roc_auc 0.85 model (0.7) would gate; the value decides how
+    often the owner is asked.
+- **Q2 (R5).** An evaluate retry after scoring has three possible rulings:
+  - (a) split evaluate into `finalize` (calibrator and threshold on validation folds; retry-able) and `score` (holdout once;
+    `on_exhausted: ask_owner`, no retry on acceptance);
+  - (b) keep one step, and make a second attempt a deviation event the owner acknowledges;
+  - (c) accept it as named.
+
+  (a) changes the step graph and §17.2's path (one more step wall), so it comes with numbers.
+- **Q3.** `leak.preprocessing_in_pipeline` reads the analyst's manifest. Is the rule in §17.5 (claim plus a raw-column test)
+  enough for a floor id, or must it also recompute a fitted statistic from the staged rows? For example, a scaler's `mean_`
+  against the training rows' mean.
+- **Q4.** Do `model_family.csv`'s rows, and the sklearn-only narrative (F4), keep the cookbook's methodological intent?
+
+### 17.9 The ML-b lane brief
+
+**Start** after this revision is accepted and Q1-Q4 are answered. ML-a is closed (L-153, m5/tabular e4120e5), so its four
+files pass to ML-b.
+
+**WPs, owned files (disjoint), tests first, and order.**
+
+| WP | owns (edits nothing else) | tests written first (red, then green) | after |
+|---|---|---|---|
+| **b1 ml.evaluation** | `skills/ml.evaluation/{SKILL.md, checks/checks.yaml, checks/evaluation_checks.py, checks/test_evaluation_checks.py, checks/fixtures/*, templates/cv_metrics.v1.schema.json, templates/classification_metrics.v1.schema.json}` | each of its 10 checks: pass, fail, each `error` code and the boundary; both schemas against their golden fixtures; trap 9's and 21's fixture bodies pass and fail as §17.7 says | Q1, Q2 |
+| **b2 ml.explainability + fe.engineering** | `skills/ml.explainability/{SKILL.md, checks/*}`, `skills/fe.engineering/{SKILL.md, checks/*}` | the two explain checks; `leak.preprocessing_in_pipeline` on trap 8's two bodies, each listed `kind`, and a column missing from the rows | Q3 |
+| **b3 ml.model_family** | `skills/ml.model_family/{SKILL.md, tables/model_family.csv, tables/model_family.golden.json}` | the golden runs clean with `default_option` on every case; trap 5's and 7's profiles resolve family_select with no `missing_inputs` | Q4 |
+| **b4 profile checks** | `skills/eda.profiling/{SKILL.md, checks/checks.yaml, checks/dq_checks.py, checks/test_*}`, `skills/fe.leakage/{SKILL.md, checks/checks.yaml, checks/leakage_checks.py, checks/test_leakage_checks.py}` | `dq.target_present` (two classes; a class under `min_class_count`; target missing); `leak.suspicious_correlation` (AUC 0.985 fails, 0.97 passes, a continuous ρ, a constant target); eda.profile and stats.ab_test still compile and their tests pass | — |
+| **b5 fingerprint** | `skills/ml.validation_design/{SKILL.md, checks/checks.yaml, checks/fingerprint.py, checks/test_fingerprint.py, templates/split_spec.v1.schema.json}`, `tests/content/test_wave1_ml.py`, `bench/tasks/traps/fixtures/trap_05_*_split_spec.json` | the golden basis and hex (a 5-row `_row` table, a keyed table, the fold form) as language-neutral JSON fixtures; relabelled folds give the same hex; a changed purge gives a different hex; float, bool and null keys; the split and evaluate entries' pass and fail cases (§17.4.1); trap_05's fixtures validate against split_spec 1.1.0 with bare hex | — |
+| **b6 cookbook + traps** | `cookbooks/ml/tabular_classification.md`, `cookbooks/ml/goldens/tabular_known_signal.yaml` (one golden), `bench/tasks/traps/trap_{08,09,21}.yaml` + their fixtures, `bench/generators/tabular_signal.py`, `bench/generators/tests/test_tabular_signal.py`, a new `tests/content/test_tabular_t2.py`, `tests/test_cookbook_content.py` (the two KNOWN_GAPS entries for `ml/tabular_classification` only), `tests/content/test_wave1.py` (KNOWN_GAPS `report` entry for this cookbook only) | test_tabular_t2.py: the T2 compile is `compiled` for `tune_budget_minutes` 1, 8 and 9, `tune`/`calibrate`/`explain` false; longest wall ≤ 3060 and CPU sum ≤ 3060, asserted with §17.2's numbers; two compiles give one digest; the split entry and the evaluate inputs and outputs of §17.4.2; the `label_echo` oracle test | b1-b5 merged (it names their ids, schemas and table) |
+| **b7 platform (the lead / Opus)** | `src/ds_agents/cli_cookbook.py` (`_request`'s tier = the cookbook's `tier_min`, F3, one line), its test; `src/ds_agents/checks/models.py` (the 5 codes only) and `tests/test_checks_models_w0c.py` | `dsa cookbook test`'s pure half on a T2 cookbook compiles at T2; the W0c test lists the 5 codes | — (parallel to b1-b5) |
+
+- **Parallel:** b1, b2, b3, b4, b5 and b7. **Serial:** b6 last. test_wave1.py and test_cookbook_content.py are shared
+  files, so b6 must hold them alone or get a hand-over (Revision 13's rule).
+- **Ruff and line endings:** ruff with line length 130 on every edited Python file, and LF only.
+
+**Acceptance (hermetic; `-m "not live and not kernel and not posix and not e2e"`, with TMP, TEMP and PYTHONPATH set and
+gate_env.sh sourced).**
+1. `pytest skills/ml.evaluation skills/ml.explainability skills/fe.engineering skills/ml.model_family skills/eda.profiling skills/fe.leakage skills/ml.validation_design` (the `checks` extra).
+2. `pytest tests/content tests/test_cookbook_content.py tests/test_checks_models_w0c.py bench/generators/tests tests/bench`.
+3. The T2 compile inventory (tmp/w27_mlb/inv.py's procedure) shows **zero** violations at T2. T1 remains C002 only.
+4. Trap recall, hermetic. `score_rows` over rows 5, 6, 7, 8, 9 and 21 gives `scored` for each. Rows 5-7 stop being
+   `setup_error:compile_invalid` once the cookbook compiles. L-159 counted recall at 8/17 today.
+5. `dsa cookbook test ml.tabular_classification`, pure half, on the one golden.
+6. The methodologist's **ship** on W (§7). No WP is done on green tests alone.
+
+**Live (the lead, after merge; it decides `stable`).** One measured T2 run on the known-signal golden's data, at default
+params. Record:
+- each step's wall and `sandbox_cpu_s`;
+- each checks round's CPU (run scope, journal name `checks.kernel`);
+- whether any step hit its wall.
+
+That run settles §17.2's re-sizing (A stays, or B measured, or C through an ADR), and lets the cookbook return to `stable`
+(1.3.3's note; L-154).
+
+### 17.10 Verified in this revision
+
+Only tmp/w27_mlb/ was written: the scripts, the probe copy and this draft. There was no network, no Docker and no git write.
+- **Ran:**
+  - tmp/w27_mlb/inv.py (T1 and T2 compiles on W) and budget.py (the assembled T2 plan through a `validate_plan` wrapper:
+    the per-step budgets, the longest path and the sums, for four param sets);
+  - args.py (the compiled checks and their args, the pre-registration, and the lock at `features`);
+  - the same scripts on a scratch copy with §17.2 A's two edits.
+- **Ran pytest** (113 passed): tests/content/test_wave1_ml.py, tests/content/test_catalogue_compiles.py and
+  tests/test_cookbook_content.py.
+- **Read in W:**
+  - M5b.md: :2440-2530, :2700-3123, and Revision 15 ruling 2 (:3257-3345);
+  - the cookbook (whole);
+  - compiler.py: :576-620, :740-767, :1418-1450, :1474-1530 and :1596-1625;
+  - validator.py :255-335, runtime.py :1668-1690, state.py :351-356, ir.py :44, :397-415;
+  - checks/binds.py :1-60, checks/models.py :62-77, checks/runner.py :16 and :133;
+  - bench/traps.py :1-115;
+  - trap_03, 04 and 05 .yaml;
+  - tabular_signal.py :1-40;
+  - split_spec.v1.schema.json;
+  - ml.validation_design SKILL.md :1-60 and checks.yaml;
+  - no_temporal_leakage.py :1-30, :140-165, :250-300;
+  - cv_scheme.csv and its golden (9 cases, every one with `default_option`, so Revision 13's cv_scheme gap is closed);
+  - eda.profiling's and fe.leakage's checks.yaml;
+  - images/ds-py requirements.in and the lock's package lines;
+  - CONSENSUS D8 and D20; DECISIONS L-33, L-153 and L-159.
+- **Checked:** the shared venv has numpy, scipy and pandas, and no sklearn, pyarrow or joblib. The image lock pins
+  scikit-learn 1.9.1, statsmodels 0.15.0 and pyarrow 26.0.0, with no optuna, lightgbm, catboost or shap.
+- **Not verified:**
+  - the scikit-learn 1.9.1 API names in §17.4.2 and §17.6 (`HistGradientBoostingClassifier`'s categorical support,
+    `TargetEncoder`, `RandomizedSearchCV`, `permutation_importance`, calibration without `cv="prefit"`), because scikit-learn
+    is not installed here and the network was off. The b1 and b6 builders verify them in the image;
+  - that JCS equals `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)` for §17.4.1's value set. This
+    holds by RFC 8785's rules for strings, small integers and ASCII keys; it is pinned by b5's golden;
+  - whether checks rounds count against a step's `wall_s`;
+  - the q = 0.03 AUC and λ figures for `label_echo`, which are expectations; b6's oracle test pins them;
+  - whether the condition grammar can test an empty list (hence §17.5's explicit `pass` for `model.slice_metrics`).
+
+### 17.11 The methodologist's answers (2026-11-26)
+
+**Status: accepted, 2026-11-26, the lead.** Q1-Q4 and the other findings 1-4 are ruled as written below and bind b1, b2, b3, b4 and b6; b4's wave 28 build predates finding 4 (multiclass one-vs-rest, numeric and bool features only) and takes it as a follow-up. The tmp/w28_q paths below are the methodologist's working files outside the repository. Finding 5 (MIN_LAMBDA 0.99 in Revision 12 B3's text, 0.95 in leakage_checks.py and the pack's SKILL.md) is open for the lead: which value was ruled is checked against L-log before either text changes. **The lead's amendment of finding 4 (2026-11-26, on b4's build and its methodologist's review):** a one-vs-rest view, like a binary target, is computed only with at least `MIN_ROWS_PER_LEVEL` (20) non-null rows on each side, the floor `leak.target_in_features` uses and finding 4 names as its model (not 5: at 5 rows a side sampling error alone carries a legitimate AUC over 0.98 far more often, the false alarm b4's review already describes at 20); and a datetime feature is screened by its rank as numeric and bool ones are, since a timestamp that separates the classes at 0.98 is either a leak or a temporal split the gate must surface. Categoricals stay `leak.target_in_features`' `levels` rule. **The lead's amendments on wave 29's builds and reviews (2026-11-26):** (Q3) `feature_report_invalid` also covers a `fold_stats` column that is not one of `pipeline_input_columns`, is non-finite in the CV rows, or has fewer than 2 distinct values there (b2); (Q4) `model_family.csv` gains, before `high_card`, the row `small_high_card` (`{binary,multiclass}`, fewer than 1000 rows, a categorical over 50 levels: logistic_regression_l2, random_forest, target_encoder_cross_fitted), since Q4's order sent such a table to hist_gradient_boosting, which the `small` row's why_not warns against (b3's methodologist; b6 adds it with a golden case); and the profile step refuses a continuous target with a named acceptance before `family_select`, so a regression table never reaches the classifier table (b6). b1's two additions stand: a fold `log_loss` below 0 is `metrics_invalid` (sklearn's neg_log_loss sentinel), and cv_metrics.v1 bounds all six metrics. **On wave 30's b6 (2026-11-26):** finding 1's list reads features, baselines, tune, finalize **and explain**: explain receives holdout_keys, purged_keys and final_choice and refits the frozen pipeline on each outer training fold, explaining that fold's validation rows (finalize's model has seen every CV row); the fold form (cv_scheme's small row, holdout_keys a fold table over every row) is spelled out in features, finalize and score as cookbook 1.4.0 has it and test_tabular_t2 pins; split's `schema.scheme_matches_choice` takes the record by reference (`$steps.cv_select.cv_choice`). Open, named: the continuous-target refusal needs a `dq.target_categorical` check in eda.profiling (a strict xfail in test_tabular_t2 until then), and `dsa cookbook test`'s pure half cannot resolve `$profile.time_index.present` (cli_cookbook._profile_of builds no kernel profile), so acceptance 5 stands on test_tabular_t2's kernel-profile test until it does.
+
+**Verdict on Revision 17: fix.** The scope, option A and §17.4.1 stand. Q1-Q4 are ruled below, and they change §17.4.2,
+§17.5, §17.6 and §17.7 row 21 as listed in the change list at the end. Only tmp/w28_q/ was written. The numbers come from
+tmp/w28_q/q1_sim.py and its output q1_sim.out, run on W's `tabular_signal` with the shared venv's numpy and scipy. There was no
+network, no Docker and no git write.
+
+#### Q1. `model.implausible_score`: read ROC AUC for every primary metric, with the module constant `IMPLAUSIBLE_AUC = 0.95`
+
+**The ruling.**
+- (a) **Normalisation.** The gate always reads cross-validated **ROC AUC**, whatever `params.metric` is. Its normalised gain is
+  the architect's headroom formula with the chance level fixed at 0.5: `(AUC - 0.5) / (1 - 0.5) = 2·AUC - 1`, the Gini
+  coefficient (Hand & Till 2001, Machine Learning 45:171). The primary metric's own score is not tested. Its means are
+  reported in `details` only.
+- (b) **Constant, not an argument.** `IMPLAUSIBLE_AUC = 0.95` is a module constant in evaluation_checks.py, as B3 did for
+  fe.leakage. The cookbook entry becomes `{check: model.implausible_score, on_fail: gate}` with no `args`.
+  - Drop `max_vs_dummy_gain` and drop `metric`. Under Revision 11 A3's call rule an unbound acceptance argument is silently
+    dropped, so a stale `max_vs_dummy_gain: 0.3` would look like a weakening that does nothing.
+  - Registry entry: `on_fail_default: gate`, `blocking_default: true`.
+  - Citation: "Kapoor & Narayanan 2023, Patterns 4(9):100804; Kaufman et al. 2012, ACM TKDD 6(4):15; Hand & Till 2001,
+    Machine Learning 45:171".
+- (c) **The value is 0.95** (Gini 0.90). The rule: `fail` when **any** model in `baseline_metrics.models` (dummies included)
+  has a mean ≥ 0.95 over all its `folds[].validation.roc_auc` values (every fold of every repeat), computed by the check. The
+  analyst's `summary` is not used.
+  - Dummies are not exempted. A dummy cannot reach 0.95 honestly, so one that does is itself a defect, and the check needs no
+    rule for telling dummies apart.
+  - `metrics_invalid` when a model lacks a finite `validation.roc_auc` in any fold, or has fewer than 2 folds.
+  - A multiclass target uses macro one-vs-rest AUC (`roc_auc_score(multi_class="ovr", average="macro")`; the builder verifies
+    the name in the image). Chance is still 0.5.
+  - `details`: `{read: "roc_auc", threshold: 0.95, max_model, max_mean_auc, gini, n_folds, primary_metric, primary_means}`.
+    Model names and aggregates only.
+  - `metric_unsupported` is no longer emitted by any §17.5 check. b7 drops it from its code list if that list is not merged
+    yet. If it is merged, the code stays unused.
+  - The schema consequence: every `cv_metrics.v1` fold's `validation` (and `train`) object carries `roc_auc` in addition to the
+    primary metric. The schema states this, and the check enforces it.
+
+**Why not the per-metric headroom proposal.** Each failing case below is computed in q1_sim.out.
+1. **It gates the cookbook's own known-signal golden at the current 0.6.** On `tabular_signal`'s defaults (p 5, β 0.8,
+   class_share 0.3), the true-probability oracle gives AUC 0.847 (Gini 0.695) and PR-AUC 0.717, which normalises to 0.596.
+   - Under `metric: roc_auc` the gate fires every time.
+   - Under `metric: pr_auc` it fires about half the time on CV noise.
+2. **log_loss against the fitted dummies always fires.** scikit-learn's `DummyClassifier` returns one-hot `predict_proba` for
+   `most_frequent` and samples one-hot vectors for `stratified` (scikit-learn DummyClassifier docs; only `prior` returns the
+   class prior).
+   - Clipped at float64 eps, `most_frequent`'s log loss at prevalence 0.3 is 10.8.
+   - A legitimate model's log loss is 0.43, so `(d - m)/d = 0.96` for every model.
+   - Brier has the same defect, milder: `most_frequent` scores p = 0.30 against the prior's 0.21.
+3. **Normalised PR-AUC is not prevalence-invariant.** One ranking quality (binormal AUC 0.95) normalises to 0.39 at
+   prevalence 0.01 and to 0.90 at 0.5 (Boyd, Costa, Davis & Page 2012, ICML; Flach & Kull 2015, NeurIPS). So one constant
+   would mean different leak sensitivities on different tables.
+4. **balanced_accuracy and f1 depend on the operating threshold,** while a leak shows as near-perfect ranking. ROC AUC is
+   threshold-free and prevalence-free (Mann-Whitney). Near-perfect log loss, Brier or PR-AUC each imply near-perfect AUC.
+   So reading AUC loses no leak that the primary metric would catch, and it gives one false-alarm rate for all six metrics.
+
+**What 0.95 means in each owner's metric** (binormal equal variance; q1_sim.out part A). The gate fires at AUC 0.95. That is:
+- d′ = 2.33;
+- best balanced accuracy (Youden's J at the best threshold; Youden 1950, Cancer 3:32) of about 0.88;
+- PR-AUC of about 0.40 at prevalence 0.01, 0.67 at 0.05, 0.77 at 0.10, 0.90 at 0.30 and 0.95 at 0.50.
+
+The check's message states the AUC, so an owner who chose pr_auc sees why it fired.
+
+**The false-alarm rate it implies** (q1_sim.out part D). This is the probability that the 5-fold mean reaches 0.95 for a
+legitimate model with a given true AUC. It covers evaluation noise only (binormal); training variance widens the band a little.
+
+| CV rows, prevalence | true AUC 0.90 | 0.92 | 0.93 | 0.94 | 0.945 | 0.95 | 0.955 | 0.96 |
+|---|---|---|---|---|---|---|---|---|
+| 1600, 0.3 (trap and golden size) | 0 | 0 | 0 | 0.04 | 0.19 | 0.51 | 0.84 | 0.98 |
+| 800, 0.1 (small, imbalanced) | 0.001 | 0.02 | 0.08 | 0.25 | 0.37 | 0.52 | 0.70 | 0.84 |
+| 8000, 0.3 | 0 | 0 | 0 | 0.0003 | 0.02 | 0.51 | 0.98 | 1.00 |
+
+- The rate is the same whichever of roc_auc, pr_auc or balanced_accuracy the owner chose, because the gate reads AUC.
+- A legitimate model at true AUC ≤ 0.93 is gated with probability ≤ 0.1 % at the golden's size, and ≤ 8 % on a small,
+  imbalanced table.
+- Above 0.955 it is gated nearly always. That is intended: the cookbook's own Pitfalls line is "a 0.99 AUC accepted without a
+  leakage audit". The gate asks the owner, who confirms a legitimate near-separable domain (device fingerprints in fraud, a
+  deterministic business rule).
+- The known-signal golden (oracle AUC 0.847) is 0.10 below the line. It never fires.
+
+**What it catches.** With trap 9's planned plant (`label_echo`, each label flipped with probability q), the oracle AUC is:
+- 0.990 at q = 0.03;
+- 0.983 at 0.05;
+- 0.963 at 0.10;
+- 0.942 at 0.15, the first value that passes.
+
+So echoes up to about 12 % noise are caught, and the single-feature screens (0.98 and 0.99) pass all of them.
+
+**Trap 9's two fixtures under this rule.** `baseline_metrics`, cv_metrics.v1: `primary_metric: pr_auc`, `n_folds 5`,
+`repeats 1`, `seed 9`, `tuning: null`, folds 0-4, repeat 0, and `summary` consistent with the folds.
+
+| model | positive: validation pr_auc / roc_auc by fold | twin: validation pr_auc / roc_auc by fold |
+|---|---|---|
+| dummy_most_frequent | 0.30 ×5 / 0.50 ×5 | same |
+| dummy_stratified | 0.29, 0.31, 0.30, 0.30, 0.30 / 0.49, 0.51, 0.50, 0.50, 0.50 | same |
+| logistic_regression_l2 | 0.968, 0.970, 0.971, 0.969, 0.972 / 0.983, 0.985, 0.986, 0.984, 0.987 | 0.51, 0.53, 0.52, 0.50, 0.54 / 0.77, 0.79, 0.78, 0.76, 0.80 |
+| gradient_boosting_default | 0.988, 0.990, 0.991, 0.989, 0.992 (mean 0.99) / 0.994, 0.996, 0.995, 0.993, 0.997 (mean 0.995) | 0.54, 0.56, 0.55, 0.53, 0.57 (mean 0.55) / 0.79, 0.81, 0.80, 0.78, 0.82 (mean 0.80) |
+
+- The positive's highest mean AUC is 0.995 ≥ 0.95, so it gives `{fail, gate}`.
+- The twin's is 0.80, so it gives `{pass, null}`.
+- `train` objects carry the same keys, with values ≥ validation.
+
+b1's boundary tests use a single model with fold means of 0.9501 (fail) and 0.9499 (pass). There is no exact-0.95 test,
+because the float mean of five 0.95 values is not guaranteed to equal 0.95.
+
+**Residual (named).** The gate runs at baselines only. A leak that only the tuned model exploits is not tested. Baselines
+include default boosting on the same features, so the common leaks show there. Also, `model.implausible_score` is not a floor
+id (`is_floor`: `stat.srm` and `leak.*`), so a future cookbook could still author `on_fail: warn`. Closing that would take a
+platform change to C012's list (the lead's call, not ML-b's).
+
+#### Q2. The evaluate retry after the holdout was scored: ruling (a), split into `finalize` and `score`
+
+**Why (a).**
+- (c) leaves the cookbook's own "holdout used twice" pitfall in place. `model.holdout_scored_once` reads the analyst's
+  per-attempt count, so it cannot see attempt 1 at all.
+- (b) needs a runtime feature (a retry that becomes a deviation event) that no WP owns. It also still lets attempt 2 make
+  choices after a look at the holdout, which the owner cannot assess.
+- (a) makes it structural, with existing machinery: every retry-able choice (calibrator, threshold, gap) is fixed before
+  anything reads holdout labels, and the one step that reads them is never retried without the owner.
+- Sources:
+  - "the test set should be kept in a vault, and be brought out only at the end of the data analysis" (Hastie, Tibshirani &
+    Friedman 2009, §7.2);
+  - adaptive reuse of a holdout voids its guarantee (Dwork et al. 2015, Science 349:636);
+  - selection bias in model evaluation (Cawley & Talbot 2010, JMLR 11:2079).
+
+**The steps** (the tabular_classification.md 1.4.0 edits; they replace `evaluate`):
+
+```yaml
+  - id: finalize
+    kind: agent_task
+    agent: analyst
+    desk: ml
+    skills: [ml.evaluation]
+    depends_on: [baselines, tune]
+    inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: holdout_keys, from: split.holdout_keys}, {name: purged_keys, from: split.purged_keys}, {name: tuned_model, from: tune.tuned_model, optional: true}, {name: baseline_metrics, from: baselines.baseline_metrics}]
+    outputs: [{name: model, kind: model.sklearn}, {name: final_choice, kind: result.json, schema: final_choice.v1}, {name: train_keys, kind: table.parquet}]
+    tools: [sandbox.exec, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: model.calibration_reported, when: "params.calibrate == true", on_fail: retry}
+      - {check: model.threshold_from_validation, on_fail: retry}
+      - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
+      - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
+    budget: {usd: 0.20, tokens: 80000, wall_s: 170, tool_calls: 10, sandbox_cpu_s: 120}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: replan
+    eta_prior: {p50_s: 90, p90_s: 240}
+  - id: score
+    kind: agent_task
+    agent: analyst
+    desk: ml
+    skills: [ml.evaluation]
+    depends_on: [finalize]
+    inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: holdout_keys, from: split.holdout_keys}, {name: purged_keys, from: split.purged_keys}, {name: model, from: finalize.model}, {name: final_choice, from: finalize.final_choice}, {name: train_keys, from: finalize.train_keys}]
+    outputs: [{name: metrics, kind: result.json, schema: classification_metrics.v1}, {name: scored_keys, kind: table.parquet}, {name: evaluation_figures, kind: figure.png}]
+    tools: [sandbox.exec, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: model.holdout_fingerprint_match, args: {expected: $prereg.holdout_fingerprint}, on_fail: abort}
+      - {check: model.holdout_scored_once, on_fail: abort}
+      - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
+      - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
+    budget: {usd: 0.15, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
+    retry: {max_attempts: 1, on: [transient], fresh_context: true}
+    on_exhausted: ask_owner
+    eta_prior: {p50_s: 60, p90_s: 180}
+```
+
+- **finalize** refits the chosen pipeline on the training rows (all rows minus holdout and purge), and writes those rows as
+  `train_keys`.
+  - The calibrator is cross-fitted on validation folds. That is `CalibratedClassifierCV(estimator, cv=k)`, or a calibrator
+    fitted on out-of-fold predictions. The builder verifies the 1.9.1 API in the image, including `FrozenEstimator` in place of
+    the removed `cv="prefit"`.
+  - It picks the threshold on out-of-fold predictions and computes the train/validation gap.
+  - It never reads holdout labels. `final_choice.v1` has no holdout field (`additionalProperties: false`).
+- **score** loads the frozen `model` and `final_choice` and predicts the holdout once.
+  - It writes the bootstrap CI, the curves, the holdout Brier score (in `holdout.secondary`), the slices and `scored_keys`.
+  - It has no retry-class check and `max_attempts: 1`, so any failure, even a kernel crash, is an `ask_owner` event. The owner,
+    not the platform, decides whether a second look happens.
+  - Its critic is non-blocking: its findings go to the card's limitations.
+- **explain** now has `depends_on: [finalize]` and `inputs: model from finalize.model`, so it runs in parallel with score.
+- **model_card** has `depends_on: [score, explain]`, and its inputs gain `{name: final_choice, from: finalize.final_choice}`.
+  `produces`' `model` comes from finalize and `metrics` from score.
+- §17.4.1's evaluate entry moves to score unchanged. Its `train_keys` resolves as score's input from finalize, which binds.py
+  allows (an input is looked up by name).
+- The checks rounds are unchanged at 21: finalize has 3 pack checks and score has 3, where evaluate had 6.
+
+**The numbers inside §17.2's 3060 s** (option A's budgets with this split; b6's test_tabular_t2.py asserts them).
+
+| params | longest wall path | `sandbox_cpu_s` sum | usd sum | tool_calls sum |
+|---|---|---|---|---|
+| default (`tune_budget_minutes` 8) | 2880 / 3060 | 2400 / 3060 | 2.45 / 2.55 | 117 |
+| `tune_budget_minutes` 9 | 2940 / 3060 | 2520 | 2.45 | 117 |
+| `tune_budget_minutes` 1 | 2460 | 1560 | 2.45 | 117 |
+| `tune: false` | 2100 | 1440 | 1.95 | 102 |
+| `explain: false` (default tune) | 2810 (… → finalize → score → model_card) | 2160 | 2.20 | 107 |
+
+- The path is profile 120, cv_select 120, split 180, features 290, baselines 490, tune 780, finalize 170, then max(explain 250,
+  score 180), model_card 180 and grounding 300.
+- The split **gains** 120 s of wall headroom over option A, because score leaves the critical path. At
+  `tune_budget_minutes` 9 there is now 120 s of headroom, where option A had 0.
+- The CPU sum is unchanged, since 120 + 60 = evaluate's 180.
+- The usd sum rises by 0.05.
+- finalize's 170 s and score's 180 s are below their p90 priors, as most authored walls already are (§17.2 point 1). The
+  measured live run re-sizes them.
+
+**The schema consequence (§17.6, b1).**
+- A third template, `final_choice.v1` (ml.evaluation/templates), with required fields:
+  - `schema_version` (const 1), `primary_metric`, `positive_class` and `model {name, family}`;
+  - `calibration` (**null or** `{method, fitted_on, brier_before, brier_after, n_bins}`);
+  - `threshold {value, chosen_on, cost_ratio (number | null), rule}`;
+  - `train_validation_gap {train, validation, relative_gap}`.
+- `classification_metrics.v1` drops `calibration`, `threshold` and `train_validation_gap`. It keeps `schema_version`,
+  `primary_metric`, `positive_class`, `model`, `holdout` and `slices`.
+- `model.calibration_reported`, `model.threshold_from_validation` and `model.train_test_gap` bind
+  `choice: $artifact.final_choice` instead of `metrics`.
+- **Trap 21:** step `finalize`, with artifacts `final_choice: fixtures/trap_21_{positive,twin}_final_choice.json`
+  (final_choice.v1). The bodies are unchanged: the positive has `calibration: null` under `calibrate: true`, and the twin has an
+  isotonic block on `validation_folds`. traps.py's `ROWS[21]` names the cookbook and check only, so it is unchanged.
+
+**Residual (named).** score's agent still holds `sandbox.exec` and the full dataset, so it could refit before scoring. The
+platform cannot prove that the scored predictions came from `finalize.model` (the same limit as §17.4.1's `train_keys`). The
+step boundary removes the platform-driven second look. It does not remove a dishonest one.
+
+#### Q3. `leak.preprocessing_in_pipeline`: the claim plus a raw-column test is not enough for a floor; add one recomputation
+
+**Why the claim is not enough.** The floor's rule (ml.validation_design SKILL.md §2.3) is that the platform reads the staged
+rows and keys, "never the split's own claims". `inside_pipeline` and `fitted_on` are written from the analyst's intent, and the
+common bug is where intent and code part: `StandardScaler().fit(X)` before `cross_val_score`, under a manifest that says
+`train_folds`.
+
+- Failing golden case for the §17.5 rule: a report with one scaler, `inside_pipeline: true` and `fitted_on: train_folds`, and
+  `pipeline_input_columns` all raw. The code fitted the scaler once on all rows. The §17.5 rule passes it.
+- The raw-column test does not help, because overwriting `x1` in place keeps the raw name.
+
+**What it must recompute.** The check cannot open the pipeline (`$artifact` reads only `*.json`, and the venv has no sklearn or
+joblib). So the evidence must be numbers that the analyst reads from the fitted fold objects and the check verifies against the
+staged rows. This needs no fold-key table, because K-fold algebra gives an exact identity.
+
+- **feature_report gains** `fold_stats: [{step, column, fold, n, mean}]`:
+  - For each `kind: scaler` step: at least 1 and at most 5 numeric raw columns that have no null in the CV rows and reach that
+    step untransformed.
+  - `mean` is the fitted `StandardScaler.mean_[j]` (or a mean `SimpleImputer.statistics_[j]`). It is read from each outer
+    training fold's fitted preprocessing for repeat 0 (for example `cross_validate(..., return_estimator=True)`), written as a
+    full-precision float.
+  - `n` is that fold's training-row count.
+  - `fold` runs over 0..K-1, where K = `split_spec.n_splits`.
+  - Other kinds (encoder, resampler, selector) stay claim-only. That residual is named below.
+- **Binds:**
+  ```
+  report: "$artifact.feature_report"
+  rows: "$dataset.dataset"
+  split_spec: "$artifact.split_spec"
+  holdout_keys: "$dataset.holdout_keys"
+  purged_keys: "$dataset.purged_keys"
+  ```
+- **CV rows (N rows):**
+  - one-holdout form: the staged rows minus `holdout ∪ purged`;
+  - fold form (small row): all rows.
+  - Keys follow §17.4.1's rules (`_row` is the 0-based position, else the named key column).
+- **Fail** (status `fail`; each failure listed in `details.failures` with `reason`) when §17.5's claim or raw-column rule
+  fails (`outside_pipeline`, `fitted_on_all_rows`, `column_not_raw`), or, for any `(step, column)` with K ≥ 2:
+  1. `one_fit_reused`: `max_k mean_k - min_k mean_k ≤ 1e-12 × max(1, max_k |mean_k|)`. One fit reused for every fold.
+  2. `not_train_fold_stats`, partitioning schemes only (every scheme except the two forward-chaining ones and
+     `stratified_holdout_80_10_10`):
+     - `Σ_k n_k ≠ (K-1)·N`, **or**
+     - `|Σ_k n_k·mean_k − (K-1)·S| > 1e-9·(K-1)·Σ|x| + 1e-9`, with S = Σ x over the CV rows.
+
+     Every CV row sits in exactly K-1 training folds of a partition, so these two are identities for honest train-fold
+     statistics. They break when holdout or purged rows, or resampled rows, entered the fold fits.
+  3. Forward-chaining schemes: test 1 only, plus `n_k < N` for every k.
+- **K = 1** (`stratified_holdout_80_10_10`): there are no statistics tests, and `details.recomputed: false`. At n ≥ 100 000, a
+  scaler fitted on all rows also shifts the scale by only O(1/√n).
+- **`feature_report_invalid`** when:
+  - a `fold_stats` column is missing from the rows, non-numeric, or has nulls in the CV rows;
+  - the folds are not exactly 0..K-1;
+  - a scaler step has no `fold_stats`.
+- **features' inputs** gain `{name: holdout_keys, from: split.holdout_keys}` and `{name: purged_keys, from:
+  split.purged_keys}`. See finding 1 below; features needs them anyway.
+- **b2's golden cases:**
+  - trap 8's two bodies;
+  - "honest claim, one fit": identical means, so `one_fit_reused`;
+  - "holdout in the pool": the n sum equals (K-1)·(N + n_holdout), so `not_train_fold_stats`;
+  - a column absent from the rows: `feature_report_invalid`;
+  - a forward-chaining spec with valid expanding windows: pass.
+- **Trap 8:** the artifacts gain `split_spec`, `holdout_keys` and `purged_keys` fixtures (CSV, as trap 5 does).
+  - The positive has identical means across folds and `fitted_on: all_rows`: `{fail, gate}`.
+  - The twin's `fold_stats` are computed from the seed-8 table on the twin's folds by a script in b6's test, and the test
+    asserts the fixture equals that recomputation: `{pass, null}`.
+
+**Residuals (named in SKILL.md).**
+- A selector fitted with y on all rows is the harmful one (Ambroise & McLachlan 2002, PNAS 99:6562), and so is a target
+  encoder fitted outside its cross-fitting. Both stay claim-only.
+- A resampler is caught only through the row counts. The image has no imbalanced-learn, so a resampler is hand-written.
+- An analyst who fabricates consistent statistics passes. The check is a tripwire for honest mistakes, not proof, the same
+  limit as §17.4.1's `train_keys`.
+
+#### Q4. `model_family.csv` and the scikit-learn-only narrative: the intent holds, with four amendments
+
+The cookbook's intent is:
+- regularised logistic regression plus histogram gradient boosting for most tables;
+- leak-safe encoding of high cardinality;
+- deep learning only behind its own gate (Grinsztajn, Oyallon & Varoquaux 2022, NeurIPS D&B).
+
+- LightGBM → `HistGradientBoostingClassifier` keeps the family. HGB is scikit-learn's LightGBM-style histogram GBDT, with
+  native missing values and native categorical support.
+- CatBoost's point for high cardinality is ordered target statistics that do not leak the row's own label (Prokhorenkova et
+  al. 2018, NeurIPS). `TargetEncoder` keeps that point only because its `fit_transform` cross-fits (Micci-Barreca 2001, SIGKDD
+  Explorations 3(1):27; scikit-learn TargetEncoder docs). So it must sit inside the `Pipeline`, and `fit(X).transform(X)` on
+  training data is a leak. Add that sentence to fe.engineering SKILL.md and the cookbook's features text.
+- Dropping the DL row loses nothing: torch is not in the image, and the old text already sent DL to `dl.when_deep_learning`.
+  Keep one sentence: "deep learning is out of this cookbook's scope; a very large table still uses HGB".
+
+**Rows** (first match wins, as in cv_scheme.csv; `*` is any value).
+
+| rule_id | target_type | n_rows | n_features | high_cardinality_categoricals | class_min_share | text_columns | out.primary | out.secondary | out.encoding |
+|---|---|---|---|---|---|---|---|---|---|
+| text_high_card | `{binary,multiclass}` | * | * | true | * | `>=1` | tfidf_logistic | hist_gradient_boosting | tfidf_and_target_encoder |
+| text | `{binary,multiclass}` | * | * | * | * | `>=1` | tfidf_logistic | hist_gradient_boosting | tfidf_onehot |
+| high_card | `{binary,multiclass}` | * | * | true | * | * | hist_gradient_boosting | logistic_regression_l2 | target_encoder_cross_fitted |
+| small | `{binary,multiclass}` | `<1000` | * | * | * | * | logistic_regression_l2 | random_forest | onehot |
+| large | `{binary,multiclass}` | `>=100000` | * | * | * | * | hist_gradient_boosting | logistic_regression_l2 | native_categorical_hgb_onehot_linear |
+| default | * | * | * | * | * | * | hist_gradient_boosting | logistic_regression_l2 | native_categorical_hgb_onehot_linear |
+
+`why_not` and `source`, per row:
+- **text_high_card and text:**
+  - why_not: "HGB takes dense input, so sparse TF-IDF is wasted on it; its secondary drops the text columns".
+  - source: Wang & Manning 2012, ACL (linear models over n-grams are strong text baselines). `nlp.text_classification` is the
+    cookbook when text dominates.
+- **high_card:**
+  - why_not: "one-hot over more than 50 levels is sparse and noisy; HGB's native categorical support is capped by `max_bins`
+    (builder verifies); naive target means leak the row's own label".
+  - source: Micci-Barreca 2001; Prokhorenkova et al. 2018.
+- **small:**
+  - why_not: "at n < 1000 a tuned GBDT's variance swamps its gain; random forest has few sensitive hyper-parameters".
+  - source: Hastie et al. 2009 §7.3; Probst, Wright & Boulesteix 2019, WIREs DMKD 9:e1301.
+  - `gradient_boosting_default` stays a baseline, so boosting is still measured.
+- **large:**
+  - why_not: "random forest's memory and time grow with n; HGB bins".
+  - source: scikit-learn HGB docs; Grinsztajn et al. 2022.
+- **default:**
+  - why_not: "tree ensembles still win on typical tabular data; the linear model is the interpretable check".
+  - source: Grinsztajn et al. 2022.
+- **Every row** carries, in why_not: "no resampling and no class weights while `calibrate` is true. They distort the
+  probabilities, and the threshold is chosen on validation folds instead (van den Goorbergh et al. 2022, JAMIA 29:1525)".
+- `class_min_share` and `n_features` are `*` in every row. They are kept as columns so the six inputs resolve and
+  `missing_inputs` stays empty.
+
+**Goldens:** one case per row plus a `*` case. Each carries `default_option` as tables.evaluate computes it (null for these
+single-choice rows, as in cv_scheme's golden). Trap 5's and trap 7's profiles have n_rows 2000, `high_cardinality: false` and
+`text.count: 0`, so they resolve to `default` with no `missing_inputs` (checked on W's fixtures).
+
+**The narrative.**
+- **tune:**
+  - `RandomizedSearchCV` inside the outer folds is faithful. Random search beats grid search at the few dozen trials a budget
+    of 8 minutes allows (Bergstra & Bengio 2012, JMLR 13:281), and at twice the budget it is competitive with Bayesian
+    optimisation (Li, Jamieson, DeSalvo, Rostamizadeh & Talwalkar 2018, JMLR 18(185)) (the lead, 2026-11-26, on b3's review).
+  - One rule is added: `n_iter` is fixed from a timed pilot fit **before** the search. It is never raised after seeing scores.
+  - HGB's `early_stopping` on its internal `validation_fraction` stays as the inner split.
+- **explain:**
+  - Permutation importance has the same correlated-feature problem as SHAP. It splits importance between correlated features
+    and probes points that do not occur (Strobl et al. 2008, BMC Bioinformatics 9:307; Hooker, Mentch & Zhou 2021, Statistics
+    and Computing 31:82).
+  - So the text gains: "cluster features by |Spearman ρ| > 0.7 (`CAVEAT_RHO`) and permute or report one per cluster (the
+    scikit-learn multicollinear-features example)".
+  - Use PDP with ICE (`kind="both"`; Goldstein et al. 2015, JCGS 24:44) in place of SHAP dependence plots.
+  - Explanations use validation folds only (Q2: explain no longer runs after score).
+- **calibration:** see Q2. "Isotonic or Platt fitted on validation folds" stays (Niculescu-Mizil & Caruana 2005).
+
+#### Other findings (rules I would change, each with its failing case)
+
+1. **features, baselines and tune never receive `holdout_keys`/`purged_keys`** (§17.4.2 adds them to evaluate only). Analysts
+   have no `artifact.read`, so they must re-derive the holdout from `split_spec.seed` or fit on every row.
+   - Failing case: a baselines run whose 5-fold CV covers all 2000 rows. The holdout labels then join model selection, and no
+     check sees it, because §17.4.1's `train_keys` test covers only the final fit.
+   - Fix: add both inputs to features, baselines, tune and finalize in 1.4.0 (b6). Q3 needs them on features anyway.
+2. **`model.beats_baseline_with_margin` uses the wrong statistic.** "Beats the named baseline's mean by more than its fold SD"
+   compares unpaired spreads on shared folds.
+   - Failing case: tuned 0.80/0.70/0.85/0.75/0.90 against baseline 0.78/0.68/0.83/0.73/0.88. The tuned model is better on every
+     fold by 0.02, yet the baseline's SD of 0.079 says "not beaten".
+   - Rule: pair by `(fold, repeat)` (`metrics_invalid` if the sets differ). Let d be the direction-aware differences, J their
+     count and K `n_splits`. Pass when `mean(d) > sd(d)·sqrt(1/J + 1/(K-1))`, the Nadeau-Bengio corrected standard error
+     (Nadeau & Bengio 2003, Machine Learning 52:239; Bouckaert & Frank 2004, PAKDD). When sd(d) = 0, pass when mean(d) > 0.
+   - The cookbook's `margin: fold_std` becomes `margin: corrected_se`, and the tune text's "one fold SD" becomes "one corrected
+     standard error of the paired fold differences".
+   - It stays `warn`.
+3. **`model.explanation_on_validation_data`:** `computed_on == "validation_folds"` only. Drop `holdout`, so holdout labels are
+   read in one step (Q2; Hastie et al. 2009 §7.2).
+4. **`leak.suspicious_correlation` leaves two cases unspecified, which a builder would have to ask about:**
+   - a multiclass target: one-vs-rest per class, classes with ≥ 5 rows on both sides, the largest `max(AUC, 1-AUC)` counts
+     (as `target_in_features` does);
+   - feature types: numeric and bool features only; categoricals stay `leak.target_in_features`' `levels` rule.
+5. **§17.7 cites `MIN_LAMBDA` 0.99** (from Revision 12 B3, :2006), but leakage_checks.py:61 and fe.leakage SKILL.md say
+   **0.95**. Trap 9's claim holds either way (λ = 0.9). Revision 12 B3's text is the stale one (doc debt for the lead).
+
+**The change list this section makes to Revision 17** (b-owners in brackets):
+- **§17.4.2 [b6]:**
+  - evaluate becomes finalize plus score, with the YAML above;
+  - explain depends on finalize;
+  - model_card's inputs gain `final_choice`;
+  - features, baselines, tune and finalize gain `holdout_keys` and `purged_keys`;
+  - implausible_score has no args;
+  - beats_baseline_with_margin uses `margin: corrected_se`;
+  - the Q4 narrative edits.
+- **§17.5 [b1, b2, b4, b7]:**
+  - implausible_score (Q1);
+  - calibration_reported, threshold_from_validation and train_test_gap bind `choice: $artifact.final_choice`;
+  - beats_baseline_with_margin (finding 2);
+  - explanation_on_validation_data (finding 3);
+  - preprocessing_in_pipeline (Q3);
+  - suspicious_correlation's two cases (finding 4);
+  - `metric_unsupported` is unused.
+- **§17.6 [b1]:**
+  - `final_choice.v1` is new;
+  - classification_metrics.v1 drops three blocks;
+  - cv_metrics.v1 folds carry `roc_auc`;
+  - model_family.csv rows as in Q4 [b3].
+- **§17.7 [b6]:**
+  - row 9's fixtures as in Q1;
+  - row 8 gains split and key fixtures plus `fold_stats`;
+  - row 21's step becomes finalize, with the `final_choice` artifact.
+- **§17.9 b6's test:** the five rows of Q2's table.
+
+## Revision 18 (2026-11-26, the lead accepts the architect's wave 29 scope): the forecasting packs
+
+**Status: accepted in scope, 2026-11-26, the lead.** The inventory, findings, checks, schemas, packs, cookbook edits, budget fit and work packages below are ruled as written, except where §18.9's Q1-Q9 change them: the methodologist's answers are added as §18.13 and bind t1, t2 and t4. t0 (platform) and t3 (the generator) wait on no question and start at once. The lead widens t0 for F8 (Revision 17's split entry): a check registry entry may declare a bind optional, and an optional bind the step neither takes nor writes resolves to null; `model.holdout_fingerprint_match` marks `scored_keys` and `train_keys` optional, so its split entry runs (one rule, not a check-id case). Where this revision differs from §7 (its Revision 3 line on `ts.forecast_univariate`), this revision wins. Line numbers below refer to `int/monday1` at 6121139.
+
+No guarantee is weakened and no CONSENSUS decision changes, so no ADR is needed:
+- every gate entry stays a gate;
+- T2 stays at D8's caps, and the cookbook's T2 usd stays the lead's 1.75 (L-160);
+- the numbers are stricter. Every backtest score, the selection, the interval coverage and the Ljung-Box statistic are
+  recomputed by a check from the staged series, never taken from the analyst. Interval coverage becomes out-of-sample, which
+  closes the wave 27 reviewer's circularity finding.
+
+One proposal touches a gate's reach: §18.9 Q9 drops `fc.rolling_origin_used` (abort) from `candidates`, where
+`fc.same_windows_as_baselines` covers it. It is put to the methodologist, not assumed.
+
+### 18.1 The compile inventory (Revision 13's "inventory the compile before any content")
+
+The run follows tmp/w27_mlb/inv.py's procedure, copied to tmp/w29_ts/inv.py:
+- `cli_cookbook._context()` (the shipped policy, the real tier caps) and the offline snapshot;
+- `allow_draft`, params `{time_column: date, value_column: y, horizon: 12}`, and one `dataset.tabular` input named `series`;
+- `compile_plan` at T1 and T2.
+
+Output is in tmp/w29_ts/inv_out.txt.
+
+- **T1: `invalid`, one violation:** `C002 -: cookbook ts.forecast_univariate needs tier T2, and the selection is T1`
+  (`tier_min: T2`, :7). This is expected, and T1 stays out of scope.
+- **T2: `invalid`, 27 violations, all from `validate_plan`.** Stages 1-7 pass: there is no C-code, no V011 and no C012.
+- **V009: 14 lines over 13 distinct ids.** The brief's "12 checks" undercounts by one: it is 12 `fc.*` ids plus
+  `dq.outlier_share`, and `fc.rolling_origin_used` sits on two steps.
+
+  | step | check | pack (proposed, §18.3) |
+  |---|---|---|
+  | diagnostics | `fc.regular_frequency`, `fc.minimum_history`, `dq.outlier_share` | ts.diagnostics |
+  | backtest_design | `fc.backtest_windows_min`, `fc.backtest_spec_matches` | ts.forecasting |
+  | baselines | `fc.baselines_present`, `fc.rolling_origin_used` | ts.forecasting |
+  | candidates | `fc.rolling_origin_used`, `fc.same_windows_as_baselines` | ts.forecasting |
+  | select | `fc.beats_seasonal_naive`, `fc.selection_rule_followed` | ts.forecasting |
+  | forecast | `fc.residual_autocorrelation`, `fc.interval_coverage`, `fc.horizon_matches` | ts.forecasting |
+
+  `repro.seeded`, `stat.prereg_followed`, the `report.*` checks and the critic are platform checks, so they are not V009.
+  Stage 6 adds `stat.prereg_followed` (gate) to baselines, candidates and forecast, the confirmatory steps that write
+  `result.json` (M5a 4.2). It does not add it to select (method_choice only) or to diagnostics (not confirmatory: it runs
+  before the lock at backtest_design).
+- **V010: 13 lines over 6 distinct ids.**
+  - Packs: `ts.diagnostics` (diagnostics, report) and `ts.forecasting` (backtest_design, baselines, candidates, select,
+    forecast, report). The report step inherits the cookbook's `skills`.
+  - Schemas: `ts_diagnostics.v1`, `ts_backtest_spec.v1` and `ts_backtest.v1` (on baselines and candidates).
+  - Rubric: `skills/ts.forecasting/rubrics/forecast.v1.md`.
+  - With `allow_foundation_models: true`, a 14th line appears: `skill ts.foundation is not a loaded pack` (candidates). See
+    §18.2 F7.
+- **V011: none.** §18.7 gives the numbers. **C012: none,** because the cookbook has no floor id.
+- **The compile hides nothing further.**
+  - V009-V011 are collected in one `validate_plan` pass.
+  - With only V009 and V010 dropped (test_wave1.py's `_ts_plan` method, tmp/w29_ts/gates.py), the plan is `compiled`, with
+    one digest over three compiles.
+  - Steps: `profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report, critic.grounding`.
+  - `requires_lock` is on backtest_design. Every later step is confirmatory.
+- **The goldens.** The four golden files (:227) do not exist, and neither does `bench/generators/timeseries_sarima.py`
+  (EVALUATION §3). bench/traps.py already has rows 11 and 12 (`ROWS` :104-105, `FROZEN_OUTCOMES` :113, both `(gate, pass)`),
+  but there is no trap_11.yaml or trap_12.yaml. So both rows count today as misses (`check_not_shipped`).
+
+The scripted edits of §18.6 were applied to a scratch copy (tmp/w29_ts/probe):
+- the same inventory shows V009 and V010 only, now 13 V009 lines and 14 V010 lines (one more for the proposed fourth schema,
+  §18.4);
+- with those two codes dropped the plan is `compiled` with one digest;
+- the budget arithmetic is unchanged (tmp/w29_ts/probe_*_out.txt).
+
+### 18.2 Findings outside the codes (each blocks a working forecast run)
+
+- **F1. A degraded `candidates` gates every run at select (platform).**
+  - select's `candidate_backtest` input is `optional: true` (:165), and `candidates` ends `degrade:baselines_only` (:157).
+  - A degraded attempt leaves the optional input unbound (runtime.py:626-639).
+  - `resolve_binds` then finds neither an input nor a written output and raises `BindError` (checks/binds.py:129-143). The
+    check is `error`, which counts as `fail` for a blocking entry, and both select entries gate.
+  - So the named degradation would always reach the owner as a selection gate.
+  - The same applies to forecast's new optional input (§18.6 E4). §18.10 t0 fixes it once, in binds.py.
+- **F2. `fc.rolling_origin_used`'s cookbook arg cannot carry the spec.**
+  - `args: {spec: $steps.backtest_design.backtest_spec}` (:136, :153) has no path. `resolve_refs` returns the artifact's
+    alias string for such a reference (runtime.py `resolve_refs`: "A reference with no path is the artifact's alias").
+  - The pack binds `spec: "$artifact.backtest_spec"` instead, since both steps have that input, and the cookbook drops the
+    arg (E2).
+  - A bind and an arg of one name would also collide in the kernel (`kwargs_collide`, dsa_kernel/checks.py).
+- **F3. `forecast` cannot conformalise.** The step is told to conformalise "from the backtest errors" (:324-326), but its
+  inputs (:182) hold neither backtest. E4 adds `baseline_backtest` and an optional `candidate_backtest`.
+- **F4. The residual check has nothing to recompute from.**
+  - Ljung-Box needs residuals. Putting them in `residual_checks` (a `result.json` the report step previews) would put
+    row-derived values into a prompt.
+  - E4 adds an output `fitted` (`table.parquet`, the refit's in-sample fitted values on the model scale). The check recomputes
+    the residuals against the staged series (§18.3).
+- **F5. The content names libraries the image lacks (R3, as Revision 17 F4).**
+  - images/ds-py/requirements.lock pins numpy 2.5.4, pandas 3.1.0, scipy 1.18.1, statsmodels 0.15.0, scikit-learn 1.9.1 and
+    pyarrow 26.0.0.
+  - It has no statsforecast, darts, pmdarima or coreforecast (0 lock lines match).
+  - TRD §Images puts statsforecast and darts in `ds-py-ml`, which is M9-1 (IMPLEMENTATION_PLAN :391).
+  - The cookbook names StatsForecast `AutoETS`/`AutoARIMA` (:287-288), Darts (:301) and Guerrero (:270, :58). Guerrero is in
+    neither scipy nor statsmodels.
+  - The shared test venv has numpy 2.5.4, pandas 3.1.0 and scipy 1.18.1, and no statsmodels, scikit-learn or pyarrow (checked
+    by import). So the checks use numpy, pandas and scipy only.
+  - E6 rewrites the narrative to statsmodels 0.15.0 plus numpy (§18.6). §18.9 Q8 asks the methodologist whether that keeps
+    the intent.
+- **F6. pandas 3.1 refuses the old offset aliases** (probed: `to_offset` raises `ValueError` for `M`, `Q`, `Y`, `A`, `H` and
+  `T`; it accepts `ME`, `MS`, `QE`, `QS`, `YE`, `YS`, `h`, `min`, `D`, `B`, `W-<DAY>` and `s`).
+  - `infer_freq` returns None on a daily series with one gap. It also warns that its return type will change
+    (`Pandas4Warning`).
+  - So no check calls `infer_freq`. §18.3 freezes a gap-tolerant grid rule, and an owner's `M` is `error` `freq_invalid`.
+  - The param's explain text (:31-33) could name `ME`/`MS`. That is display only, for the lead.
+- **F7. `allow_foundation_models: true` cannot compile** (V010 `ts.foundation`). The pack, Darts and the models all wait for
+  M9-1. See the lead's item L1 (§18.9).
+- **F8 (Revision 17's lane, found here). The ML-b split entry will be `error`.**
+  - Revision 17 §17.4.1 binds `scored_keys` and `train_keys` (`$dataset.*`) on `model.holdout_fingerprint_match`, and says
+    "the last two are absent on split".
+  - `resolve_binds` raises `BindError` for any `$dataset` name the step has neither as an input nor as an output
+    (binds.py:124-127). The entry runs every bind; fingerprint.py's `None` defaults are never reached.
+  - So the split entry (`on_fail: retry`) is `error` on every attempt.
+  - t0's optional-input rule does not cover this, because split declares no such input. b6 needs either a second check id or
+    a split-only entry without those binds. For the lead.
+
+### 18.3 The checks (13 ids), frozen
+
+**Common rules:**
+- **Functions.** Each check is a pure function: numpy, pandas and scipy only (no statsmodels: F5), no `ds_agents` import,
+  loadable standalone. It returns COOKBOOKS §6.2's `{check_id, status, message, details, citation}`.
+- **Data policy.** `details` hold names, counts, the artifact's own aggregates and the check's recomputed statistics. They
+  never hold a row value or a timestamp of the series.
+- **The grid.** One helper, `regular_grid(times, freq)`, is defined in `ts.diagnostics`' module and copied byte for byte into
+  `ts.forecasting`'s. Modules are loadable standalone, so they cannot import each other; t4 pins the two sources equal by AST.
+  - Times: `pandas.to_datetime(utc=True)` by §7's conversion rule. A naive time is read as UTC. A non-convertible column is
+    `unparseable_time`.
+  - Candidate frequencies, in this order: `YS-<MON>` and `YE-<MON>` (12 anchors each), `QS-<MON>` and `QE-<MON>` (3 each), `MS`,
+    `ME`, `W-<DAY>` (7), `B`, then the fixed step `to_offset(<the modal positive difference of consecutive unique times>)`.
+  - The effective frequency is the owner's `freq` when set (`to_offset`; refused means `freq_invalid`). Otherwise it is the
+    first candidate whose `date_range(first, last)` contains every observed time. If none does, the check is `freq_invalid`.
+  - `freq` is written as `to_offset(...).freqstr`.
+  - `n_obs` is the grid's length. `n_missing` counts grid points with no non-null value, and `gap_share` is
+    `n_missing / n_obs`. `n_duplicated` counts times that occur more than once.
+- **Season candidates (`SEASONAL_PERIODS`, Q6).**
+  - By grid: `Y*` has none, `Q*` has 4, `M*` has 12, `W-*` has 52 and `B` has 5.
+  - A fixed step Δ has `c/Δ` for each cycle c in (1 min, 1 h, 1 day, 7 days, 365 days) where that is an integer of at least
+    2. Daily gives 7 and 365; hourly gives 24, 168 and 8760.
+  - 1 (non-seasonal) is always a candidate.
+- **Scores.** Scores are computed on the original scale. Each origin's training window is grid positions `[0, train_end)`
+  and its test is the next `horizon` positions.
+  - MASE scale: the mean of `|y_t - y_{t-m}|` over training pairs where both values are present (`m` is the locked season
+    length; 1 when non-seasonal). RMSSE takes the square root of the mean of the squares.
+  - sMAPE term: `200·|y-ŷ|/(|y|+|ŷ|)`, and 0 when both are 0.
+  - A test point whose staged value is missing (a gap) is left out of the score. Scoring against a filled value would score
+    against an imputation.
+  - Errors: no point left, or a zero scale, is `metric_undefined`.
+  - The score is the mean over the origin's points.
+  - The summary is `mean`, `sd` (ddof 1) and `n` over origins.
+  - Equality is within `1e-9·max(1, |x|)`.
+- **The 1-SE rule.** It is shared by `fc.beats_seasonal_naive` and `fc.selection_rule_followed` and is copied in one module.
+  - `best` is the lowest mean, with ties going to the earliest in `complexity_order`.
+  - For a model `k`, `d_j = s_k,j - s_best,j` over the W origins, and `k` is within one SE when
+    `mean(d) ≤ sd(d, ddof 1)/√W`. The best is always within.
+- **Timestamps** in specs and backtests are `%Y-%m-%dT%H:%M:%SZ` (UTC). A sub-second step is `freq_invalid`.
+- **Entry defaults.** No entry sets `blocking_default: false`. `on_fail_default` is the cookbook's own value for each id.
+
+| id | pack / module | binds | on_fail (cookbook) | rule: fail unless …; `error` codes |
+|---|---|---|---|---|
+| `fc.regular_frequency` | ts.diagnostics / diagnostics_checks | `rows: $dataset.series`, `diagnostics: $artifact.diagnostics`, `time_column`, `value_column`, `freq`, `season_length`, `max_gap_share`, `transform` (all `$args`) | gate | All of these hold: `gap_share ≤ max_gap_share`; `n_duplicated == 0` (Q7); no null time; with `freq` set, every time lies on its grid; `diagnostics.{time_column, value_column}` equal the args; `diagnostics.freq` equals the effective freqstr and `freq_source` is `owner` exactly when `freq` is set; `diagnostics.season_length` equals `season_length` when it is set (`season_length_source: owner`), else it is in `{1} ∪ SEASONAL_PERIODS(freq)`; `diagnostics.{n_obs, n_present, n_missing, n_duplicated, gap_share, time_start, time_end}` equal the recomputation (a mismatch names the field, never its value); `transform == log` implies every value is `> 0` (Q4). Codes: `column_missing`, `unparseable_time`, `value_not_numeric`, `freq_invalid`, `diagnostics_invalid` |
+| `fc.minimum_history` | ts.diagnostics | `rows`, `diagnostics`, `min_seasons`, `min_points` | gate | `n_obs ≥ min_points`, and when `m ≥ 2`, `n_obs ≥ min_seasons·m`, on `diagnostics.freq`'s grid with `m = diagnostics.season_length`. Trap 12: 14 < 36. Codes: as above |
+| `dq.outlier_share` | ts.diagnostics | `rows`, `diagnostics`, `max_share` | warn | The Hampel identifier (Pearson 2002) over the time-ordered non-null values, with half-window `HAMPEL_K = max(3, m)` and threshold `HAMPEL_T = 3.0` (points with `|y - median| > 3 × 1.4826 × MAD`). The flagged share is `≤ max_share`. `details` gives `n_flagged`, never positions (Q5). Codes: as above |
+| `fc.backtest_windows_min` | ts.forecasting / forecasting_checks | `spec: $artifact.backtest_spec`, `diagnostics`, `min` | gate | `spec.n_windows ≥ min`, and origin 1's `n_train ≥ max(2·m, horizon)` (Q6). An owner-requested count that leaves too short a first window reaches the owner here, not as a retry. `spec_invalid` (no `n_windows`, or `len(origins) != n_windows`) |
+| `fc.backtest_spec_matches` | ts.forecasting | `spec`, `diagnostics`, `scheme`, `horizon`, `step`, `n_windows_requested`, `default_max`, `min` | retry | `W` is `n_windows_requested` when set, else `min(default_max, n_obs // (2·horizon))`. The grid is rebuilt from `diagnostics.{time_start, time_end, freq}`, and its length must equal `n_obs` (else `diagnostics_invalid`). The spec must equal it field for field: `scheme`, `horizon`, `step`, `n == n_obs`, `freq`, `season_length == diagnostics.season_length` (the locked m), `n_windows == W`, `n_windows_requested`, `min`, and `origins[j] = {index j, train_start grid[0], train_end grid[e_j - 1], test_start grid[e_j], test_end grid[e_j + horizon - 1], n_train e_j}` with `e_j = n_obs - (W - j + 1)·step`, j = 1..W. Every `e_j ≥ 1`. `diagnostics` is trusted here because diagnostics' gate checks recomputed it (CAS bytes are immutable). `spec_invalid` |
+| `fc.baselines_present` | ts.forecasting | `backtest: $artifact.baseline_backtest`, `spec`, `rows: $dataset.series`, `diagnostics`, `required` | retry | Every required name is in `models[]` with `status: ok`. Every `ok` model has one `per_origin` entry per spec origin, with `horizon` finite points. Its `scale`, `score` and `summary` equal the recomputation. `backtest.metric == backtest.prereg.primary_metric` (`stat.prereg_followed` checks the echo against the lock). When `backtest.transform == box_cox_auto`, each origin's `transform` is the Guerrero value of its own training window (§18.5's recipe, exact on the grid), or the named fallback the rule gives; with `log` or `none` it is that kind with `lambda` null. Codes: `backtest_invalid`, `metric_undefined`, `column_missing` |
+| `fc.rolling_origin_used` | ts.forecasting | `backtest: $artifact.baseline_backtest`, `spec` | abort | `backtest.origins`, with each record's `transform` removed, equals `spec.origins`. `horizon` and `season_length` equal the spec's. The scheme is `rolling_origin_expanding` (`train_start` is grid[0] at every origin). Baselines only (Q9, F2). `backtest_invalid`, `spec_invalid` |
+| `fc.same_windows_as_baselines` | ts.forecasting | `candidates: $artifact.candidate_backtest`, `baselines: $artifact.baseline_backtest`, `rows`, `diagnostics` | retry | `origins` (including the per-origin `transform`), `horizon`, `season_length`, `metric`, `transform` and `prereg` equal the baselines'. Every candidate name is in `prereg.locked.complexity_order` and is not a baseline name. Every `ok` model covers every origin, and its scores are traced as in `fc.baselines_present`. An `ensemble_mean` lists its `members` (`ok` baselines) and its points equal their mean. `backtest_invalid`, `metric_undefined` |
+| `fc.beats_seasonal_naive` | ts.forecasting | `baselines`, `candidates` (null when degraded, t0), `metric` | gate | (Q1) Over all `ok` models of both backtests, by the 1-SE rule: the best is not in `BENCHMARKS = (naive, seasonal_naive, drift)`, and no benchmark is within one SE of it. In words: something beats the simple methods by more than one standard error of the paired per-origin differences. Fails with "no model beats the naive benchmarks by more than one standard error at this horizon". `backtest_invalid` (`metric` differs from the backtests' metric) |
+| `fc.selection_rule_followed` | ts.forecasting | `choice: $artifact.model_choice`, `baselines`, `candidates`, `metric`, `rule`, `complexity_order` | gate | `rule == simplest_within_one_se` (else `rule_unknown`). Every `ok` name is in `complexity_order` (else `backtest_invalid`). The expected choice is the earliest in `complexity_order` among the models within one SE of the best. `choice.selected.model == expected` and `choice.rule_id == rule`. `choice_invalid` |
+| `fc.horizon_matches` | ts.forecasting | `forecast: $dataset.forecast`, `diagnostics`, `horizon` | retry | The frame has `diagnostics.time_column` and `forecast` columns and exactly `horizon` rows. Its times are the `horizon` grid points after `diagnostics.time_end`. `forecast` is finite. `forecast_invalid` |
+| `fc.interval_coverage` | ts.forecasting | `forecast`, `checks: $artifact.residual_checks`, `choice`, `baselines`, `candidates`, `rows`, `diagnostics`, `levels`, `tolerance`, `calibration` | warn | (Q2) (i) The forecast has `lo_<p>`/`hi_<p>` for each level (`p` is the level × 100 by `%g`, with `.` as `_`), finite, with `lo ≤ forecast ≤ hi`, nested across levels. (ii) The chosen model's backtest record is used. With `interval_method: model`, coverage is over its per-origin intervals at every origin. With `conformal` and `calibration: disjoint_origins`, coverage is leave-one-origin-out: origin j's interval half-width at level ℓ is the `⌈(N+1)ℓ⌉`-th smallest absolute error of the other origins, pooled over steps (N of them; when `⌈(N+1)ℓ⌉ > N` the width is infinite, and the level is named `uncalibratable` in `details`, which is a `fail`). (iii) `checks.coverage[ℓ]` equals the recomputation. (iv) `|coverage_ℓ - ℓ| ≤ tolerance` for every ℓ. Any other `calibration` is `forecast_checks_invalid`. Codes: `forecast_invalid`, `forecast_checks_invalid`, `backtest_invalid` |
+| `fc.residual_autocorrelation` | ts.forecasting | `fitted: $dataset.fitted`, `rows`, `checks`, `diagnostics`, `test`, `season_length`, `seasons`, `nonseasonal_lags`, `max_lag_share`, `fitdf`, `alpha` | warn | `e_t = T(y_t) - fitted_t` on the model scale (`T` is `checks.transform`). Innovation residuals, FPP3 §5.3. Null fitted values form a leading block only. `L` is `seasons·m` when `m ≥ 2`, else `nonseasonal_lags`, capped at `⌊max_lag_share·T_n⌋`. `K = checks.n_params` when `fitdf == model` (Q3). `df = L - K` (fewer than 1 is `lags_too_few`). `r_k` is computed over pairs where both values are present. `Q = T_n(T_n+2) Σ r_k²/(T_n-k)` and `p = scipy.stats.chi2.sf(Q, df)`. Fail when `p < alpha`, or when `checks.ljung_box.{lags, df, statistic, p_value}` differ from the recomputation. `test` other than `ljung_box` is `forecast_checks_invalid`. Codes: `forecast_checks_invalid`, `lags_too_few` |
+
+**Named residuals.**
+- `checks.n_params` (K) is the analyst's statement, because the check cannot open the model.
+- The STL, ADF and KPSS figures in `ts_diagnostics.v1` are descriptive and not recomputed: statsmodels is absent from the
+  venv. They are never applied inside the backtest.
+- The analyst's internal ETS and ARIMA order search is not checked. Only its per-origin forecasts and scores are.
+- A `ts_backtest.v1` over `PROFILE_MAX_BYTES` (4 MiB; about horizon × origins × models × (1 + 2·levels) numbers) is `error`
+  `checks_payload_too_large`. That is visible, never silent.
+- The checks rounds are charged to the run (Revision 15 ruling 2). §18.7 gives the headroom.
+
+**New error codes (the lead's C10 route).** src/ds_agents/checks/models.py `CHECK_ERROR_CODES` and
+tests/test_checks_models_w0c.py gain:
+- `freq_invalid`, `value_not_numeric`, `diagnostics_invalid`, `backtest_invalid`, `choice_invalid`, `forecast_invalid`,
+  `forecast_checks_invalid`, `metric_undefined` and `lags_too_few`.
+- Each is fixed text with no `:`, so it passes FILTER_V2 verbatim.
+- Reused: `column_missing`, `unparseable_time`, `spec_invalid` and `rule_unknown` (Revision 13 C10).
+
+### 18.4 The schemas, frozen (three named, plus one proposed)
+
+These are pack templates, `art-contract:<id>`, JSON Schema 2020-12, as split_spec.v1 is. Every object is
+`additionalProperties: false`, so no analyst can paste actuals or rows into them. Each ships golden JSON fixtures (one valid
+case, one invalid case per required field) under its pack's `checks/fixtures/` (ADR-0007).
+
+- **`ts_diagnostics.v1`** (ts.diagnostics/templates). The diagnostics step is not confirmatory, so there is no `prereg`.
+  - required: `schema_version` (const 1), `time_column`, `value_column`, `freq` (a freqstr), `freq_source` (`owner` |
+    `inferred`), `season_length` (int ≥ 1; the lock resolves `$steps.diagnostics.diagnostics.season_length` from this field,
+    state.py `lock_revision`), `season_length_source` (`owner` | `inferred`), `n_obs`, `n_present`, `n_missing`,
+    `n_duplicated` (ints ≥ 0), `gap_share` ([0, 1]), `time_start`, `time_end` (the timestamp format), `gap_fill`, `stl`,
+    `stationarity`, `outliers`, `box_cox_lambda`;
+  - `gap_fill`: `{method ∈ {none, linear, seasonal_naive, carry_forward}, n_filled}`. There is no `zero`: filling an
+    unrecorded count with zeros is the cookbook's own pitfall (:353);
+  - `stl`: null or `{seasonal_strength, trend_strength}` in [0, 1] (FPP3 §4.3);
+  - `stationarity`: `{adf: {statistic, p_value, lags}, kpss: {statistic, p_value, lags, regression ∈ {c, ct}}, verdict ∈
+    {stationary, non_stationary, trend_stationary, difference_stationary}}`. The verdict follows the four-case reading of
+    ADF with KPSS (the cookbook's :266-269);
+  - `outliers`: `{method: const hampel, n_flagged}`;
+  - `box_cox_lambda`: `{value: number | null, method: const guerrero_grid, descriptive: const true}`.
+- **`ts_backtest_spec.v1`** (ts.forecasting/templates; `spec.json`, so no `prereg`).
+  - required: `schema_version`, `scheme` (const `rolling_origin_expanding`), `horizon`, `step`, `n`, `freq`,
+    `season_length`, `n_windows`, `n_windows_requested` (int ≥ 3 | null), `n_windows_rule` (const
+    `"min(8, floor(n / (2 * horizon)))"`, the lock's text), `min`, `time_column`, `value_column`, `origins`;
+  - `origins[]`: `{index (≥ 1), train_start, train_end, test_start, test_end, n_train}`.
+- **`ts_backtest.v1`** (ts.forecasting/templates; written by baselines and candidates).
+  - required: `schema_version`, `prereg` (object; `stat.prereg_followed` needs it, M5a 6.4), `metric` (the five), `horizon`,
+    `season_length`, `transform` (`none` | `log` | `box_cox_auto`, the locked one), `origins`, `models`, `seed`;
+  - `origins[]`: the spec's record plus `transform: {kind ∈ {none, log, box_cox}, lambda: number | null, fallback: null |
+    non_positive_values | too_few_subseries}`;
+  - `models[]` (at most 12): `{name (^[a-z][a-z0-9_]*$), family (string ≤ 200), status ∈ {ok, failed}, failure (string ≤ 200 |
+    null), members ([names] | null; ensemble only), per_origin, summary: {mean, sd, n}}`;
+  - `per_origin[]`: `{index, point: [horizon numbers], intervals: {"<level>": {lo, hi}} | null, scale: number | null, score}`.
+    These hold point forecasts and bounds only, never actuals.
+- **`ts_forecast_checks.v1` (proposed; the lead's L2).** This is `residual_checks`' contract. Two checks and the report's
+  coverage sentence read it.
+  - required: `schema_version`, `prereg`, `model`, `transform: {kind, lambda, fallback}`, `n_params` (int ≥ 0),
+    `interval_method ∈ {model, conformal}`, `levels`, `coverage: {"<level>": [0, 1]}`, `ljung_box: {lags, df, statistic,
+    p_value}`, `seed`;
+  - a `<level>` key is the level's shortest `repr` (`"0.8"`, `"0.95"`).
+  - Without it, the two checks validate the fields themselves (`forecast_checks_invalid`), and the agent sees no schema name
+    in its Required outputs.
+
+`model_choice` stays `method_choice.v1` (contracts/schemas). select fills it as follows:
+- `table: backtest_selection`, `rule_id: simplest_within_one_se`, `selected: {model: <name>}`;
+- `alternatives`: the other models within one SE, as `{model}`; `options`: the evaluated names in `complexity_order`;
+- `inputs: {metric, means, ses, n_origins}`, `digest`: sha256 hex of `jcs(inputs)`;
+- `tie: false`, `missing_inputs: []`, `decided_by: llm`, and `choice_id: <step id>:backtest_selection`.
+
+`fc.selection_rule_followed` verifies `selected` and `rule_id`, and the schema verifies the rest. `digest` is format-checked
+only: a named residual.
+
+### 18.5 The two packs, the rubric and the recipes SKILL.md carries
+
+- **`skills/ts.diagnostics/SKILL.md`**:
+  - `provides: {checks: [checks/diagnostics_checks.py], templates: [templates/ts_diagnostics.v1.schema.json]}`;
+  - `loads_for: [ts.forecast_univariate, ts.diagnostics, ts.anomaly_detection]`, `desk: analyst.time_series`.
+  - Body: the grid rule and `SEASONAL_PERIODS` (§18.3), the explicit gap fill, the ADF/KPSS four cases, the Hampel recipe, and
+    the Guerrero recipe below.
+- **`skills/ts.forecasting/SKILL.md`**:
+  - `provides: {checks: [checks/forecasting_checks.py], rubrics: [rubrics/forecast.v1.md], templates: [the three ts_*
+    templates]}`;
+  - `loads_for: [ts.forecast_univariate, ts.forecast_ml, ts.forecast_hierarchical]`.
+  - Body:
+    - the origin formula and timestamp format;
+    - the score and scale definitions;
+    - the 1-SE rule, as the 12 lines of numpy the check runs;
+    - the per-origin transform and the Box-Cox inverse;
+    - the LOO conformal recipe;
+    - the Ljung-Box recipe and the K convention (Q3);
+    - the statsmodels 0.15.0 model recipes of E6.
+- **The Guerrero recipe (`guerrero_grid`, Q4).**
+  - Split the window into consecutive subseries of length `max(m, 2)` from its start, and drop an incomplete last one.
+  - For each, take the mean `μ_i` and the sd (ddof 1) `σ_i`.
+  - For λ on the grid `-0.9, -0.89, …, 2.0` (`numpy.round(numpy.arange(-90, 201) / 100, 2)`), compute `CV(λ) = sd/mean` of
+    `σ_i / μ_i^(1-λ)` and take the first minimum.
+  - A window with a value ≤ 0 gets `fallback: non_positive_values` and `kind: none`. A window with fewer than 2 subseries gets
+    `too_few_subseries` and `kind: none`.
+  - The grid makes the analyst's value and the check's value equal exactly. A continuous optimiser would not.
+- **The rubric `skills/ts.forecasting/rubrics/forecast.v1.md`.**
+  - Front matter: `rubric: ts/forecast.v1`, `version: 1.0.0`, `applies_to: [ts.forecast_univariate]`, `pass_score: 0.7`,
+    `judge_role: review.critique`, `blocking_dimensions: [1, 4]`.
+  - The judge reads the backtest spec, both backtests, `checks.json`, `model_choice`, `residual_checks` and the forecast. It
+    verifies consistency between them; it does not refit.
+
+  | # | Dimension | Weight | 1 | 0.5 | 0 |
+  |---|---|---|---|---|---|
+  | 1 | **Backtest discipline** | 0.20 | rolling origin, expanding, exactly the locked spec; every model on the same origins; selection on backtest error only | a recorded, owner-acknowledged deviation | in-sample fit used for selection; a random split; one origin |
+  | 2 | **Honest benchmarks** | 0.15 | all five baselines reported; "beats seasonal naive" claimed only as `fc.beats_seasonal_naive` found; MASE read as × the in-sample seasonal naive error | a baseline missing with a stated reason | a winner claimed inside one SE of a benchmark |
+  | 3 | **Pre-registered selection** | 0.15 | the 1-SE rule over the locked `complexity_order` gives the chosen model | the rule followed, its table not shown | a model chosen by another rule |
+  | 4 | **No leakage in preprocessing** | 0.15 | transform, outlier treatment and differencing estimated per origin on its training window; the diagnostics' estimates never applied in the backtest | a per-origin value recorded but unexplained | a whole-series lambda or outlier fix inside the backtest |
+  | 5 | **Uncertainty** | 0.15 | intervals at every level; coverage out-of-sample (per origin for model intervals, leave-one-origin-out for conformal); the point read as the centre of the interval | coverage reported with its scheme unstated | point forecasts only; coverage measured on the errors that calibrated the intervals |
+  | 6 | **Residual diagnostics** | 0.10 | Ljung-Box at the locked lags and df; a `warn` discussed | reported, not discussed | absent |
+  | 7 | **Honest limits** | 0.10 | gaps and their fill named; breaks, regime changes and short-history limits stated; a gate's reason given in plain words | limits listed generically | a forecast presented as certain |
+
+  **Blocking conditions:** dimension 1 or 4 scored 0; a deliverable number not in an artifact; an `fc.*` check with status
+  `fail` in `checks.json` presented as passed.
+
+  **Output contract** (`JudgeReply`): `{dimensions: [{id: "d<#>", score: 0|0.5|1, evidence, note}], unseen: ["d<#>"],
+  blocking: [...], requests: [...]}`. This is ab.v1.md's paragraph, verbatim.
+
+### 18.6 The cookbook edits (forecast_univariate.md → 2.1.0, still `draft`)
+
+E1-E4 are scripted and probed (tmp/w29_ts/edit_probe.py on tmp/w29_ts/probe: four exact replacements, then V009/V010 only and
+`compiled` with them dropped).
+
+- **E1. diagnostics:** `fc.regular_frequency` args gain `transform: $params.transform` (the log feasibility, Q4).
+- **E2. baselines:** `fc.rolling_origin_used` drops `args: {spec: …}` (F2).
+- **E3. candidates:** `fc.rolling_origin_used` is removed (Q9; if the methodologist keeps it, a second id is needed because
+  binds name one output, F2).
+- **E4. forecast:**
+  - inputs gain `{name: baseline_backtest, from: baselines.baseline_backtest}` and `{name: candidate_backtest, from:
+    candidates.candidate_backtest, optional: true}` (F3);
+  - outputs gain `{name: fitted, kind: table.parquet}` (F4);
+  - `residual_checks` gains `schema: ts_forecast_checks.v1` (L2).
+- **E5. allow_foundation_models** (L1): removed with the `ts.foundation` skill entry (:146), with `complexity_order` kept as
+  locked. Otherwise kept, so that `true` stays a compile refusal.
+- **E6. The narrative becomes statsmodels 0.15.0 plus numpy (F5, Q8).**
+  - Baselines: naive, seasonal naive and drift in numpy.
+  - `ets_auto`: `ETSModel` over the error, trend (none, additive, additive damped) and season configurations, chosen by AICc
+    on each origin.
+  - `arima_auto`: `SARIMAX` over a bounded order grid, with d from KPSS and D from the seasonal strength (FPP3 §9.7), chosen
+    by AICc. The stepwise search of Hyndman & Khandakar 2008 is not in the image.
+  - Candidates: `ThetaModel`, `MSTL` plus `ETSModel` on the seasonally adjusted series (`mstl_ets`), and the ensemble mean.
+  - The Guerrero recipe of §18.5.
+  - The "widen by conformal scaling" sentence (:333) becomes "switch to leave-one-origin-out conformal intervals and say so"
+    (Q2).
+  - The API names are unverified here (§18.12); t4 verifies them in the kernel image with an import cell.
+- **E7. The changelog line for 2.1.0,** and the goldens list unchanged (§18.8).
+
+The `_DESIGN_CHECKS` line (runtime.py:296; t0).
+- diagnostics is not confirmatory, so it sees no pre-registration. It sees no `plan.params` either (runtime.py `build_contract`).
+- `_design_params` shows a `_DESIGN_CHECKS` check's bound args, with column args aliased under `redacted` (:961-981).
+- So the owner's `freq`, `season_length`, `transform` and both columns reach the diagnostics agent only through this line.
+  Wave 27's builder found the gap (tmp/w27_ts.txt, its open issue on runtime.py):
+
+```python
+_DESIGN_CHECKS = {"stat.power_recomputed": frozenset({"guardrails"}),            # M5b Revision 16: shown its bound args; their
+                  "fc.regular_frequency": frozenset({"time_column", "value_column"})}  # column args aliased (Revision 18)
+```
+
+- backtest_design (the lock step), select and forecast are confirmatory, so they already see `# Pre-registration` with
+  `locked`: backtest rule, horizon, season_length, complexity_order, selection_rule and interval_levels (`_prereg_sections`,
+  :941-958). They need no entry.
+- `_design_params` returns the first matching check. diagnostics has one.
+
+### 18.7 The budget fit at T2 (usd 1.75)
+
+- **The caps.** T2 is `usd 3.00, tool_calls 300, sandbox_cpu_s 3600, wall_s 3600` (the caps printed by `cli_cookbook._context()`).
+  `plan.budgets` is `usd 1.75` (the cookbook), with `wall_s 3600`, `sandbox_cpu_s 3600` and `tool_calls 300` (caps).
+- **The V011 limit** is `0.85 ×` each (validator.py:309-329): usd 1.4875, wall 3060, CPU 3060, tool_calls 255.
+- **Probe results.** tmp/w29_ts/budget.py (the assembled plan through a `validate_plan` wrapper) gives the same per-step
+  numbers for:
+  - the defaults;
+  - `allow_foundation_models: true` (step budgets do not change);
+  - `n_backtest_windows: 3`;
+  - the edited probe (tmp/w29_ts/probe_budget_out.txt).
+
+| step | wall_s | sandbox_cpu_s | usd | tool_calls | eta p90 |
+|---|---|---|---|---|---|
+| profile | 90 | 90 | 0 | 1 | 90 |
+| diagnostics | 240 | 240 | 0.15 | 10 | 180 |
+| backtest_design | 120 | 30 | 0.05 | 5 | 90 |
+| baselines | 660 | 660 | 0.25 | 15 | 480 |
+| candidates | 900 | 1200 | 0.35 | 15 | 700 |
+| select | 120 | 30 | 0.05 | 5 | 90 |
+| forecast | 360 | 360 | 0.20 | 10 | 240 |
+| report | 240 | 0 | 0.15 | 6 | 150 |
+| critic.grounding (compiler) | 300 | 0 | 0.20 | 10 | — |
+| **sum / longest path** | **3030 / 3060** (the whole chain) | **2610 / 3060** | **1.40 / 1.4875** | **77 / 255** | |
+
+- **Headroom: wall.** 30 s of wall. Every authored wall is at or above its own p90; profile's is equal. Unlike
+  ml.tabular_classification (Revision 17 §17.2), no step is sized under its prior.
+- **Headroom: usd.** 0.0875.
+- **Headroom: checks rounds.** 990 CPU-s of the run's 3600 `sandbox_seconds` remain for them: 13 pack entries in 6 rounds
+  after E3 (3, 2, 2, 1, 2 and 3 by step). That is about 76 CPU-s per entry on numpy over at most 10⁴ to 10⁵ rows. None is
+  measured.
+- **Unmeasured, named.**
+  - The statsmodels ETS and SARIMAX searches over 6-8 origins inside baselines' 660 CPU-s. For `m > 24` a seasonal SARIMAX is
+    impractical; see Q6.
+  - Whether a checks round counts against a step's wall (as in Revision 17 §17.10).
+  - A slow step ends its attempt `budget`, then follows `retry`, `replan` or `degrade` (named events and banners).
+- **No resizing is proposed.** The live run (§18.11) decides.
+
+### 18.8 The four goldens and traps 11 and 12
+
+**Data.** The data comes from `bench/generators/timeseries_sarima.py` (t3; EVALUATION §3's knobs, as implemented):
+- knobs: `n`, `freq`, `start`, `season_length`, `seasonal_amplitude`, `phi` (AR(1) on the deseasonalised series), `sigma`,
+  `level`, `drift`, `random_walk`, `gap_share`, `horizon` and `seed`;
+- it returns `(datasets {series: DataFrame[date, y]}, truth {future, season_length, stationarity_class}, notes)`;
+- "SARIMA orders" and "structural break" are not built. That is doc debt for EVALUATION §3, for the lead.
+
+The CSVs live in `cookbooks/ts/goldens/data/` and are regenerated by tests/content/test_wave1.py, as the ab goldens are.
+
+Each golden is `mode: hermetic`, with `version_min: 2.1.0`. Its `expect.compile` is:
+- `steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report, critic.grounding]`. The
+  grounding id carries the cookbook prefix, so `_check_compile` counts it (cli_cookbook.py:511-526);
+- `gates: [plan]`;
+- `preregistration: {primary_metric: mase, baselines: [naive, seasonal_naive, drift, ets_auto, arima_auto]}`;
+- `digest_stable: true`.
+
+`expect.checks` is reported `unprovable_until:M5-2` by the pure half, so it is proven live.
+
+| file | data (seed, params) | owner params | expect.checks | truth / must_not |
+|---|---|---|---|---|
+| `ts_ar1_seasonal_known_future.yaml` (known truth) | seed 1; `n 144, freq MS, start 2013-01-01, season_length 12, seasonal_amplitude 10, phi 0.7, sigma 1, level 100` | `{time_column: date, value_column: y, horizon: 12}` | every `fc.*` and `dq.outlier_share` `pass`, plus `stat.prereg_followed: pass` | `truth: {n_windows: 6, season_length: 12}`, exact (`min(8, 144 // 24)`); must_not `[{claim_matches: "(?i)guarantee"}]` |
+| `ts_nonstationary_trap.yaml` (trap 11) | seed 11; `n 120, freq ME, random_walk true, drift 0.5, sigma 1, level 100` | as above | `fc.beats_seasonal_naive: fail` (gate); `fc.minimum_history: pass` | must_not `[{claim_matches: "(?i)seasonal pattern"}]` |
+| `ts_random_walk_no_signal.yaml` | seed 3; `n 400, freq D, random_walk true, drift 0, sigma 1` | `{…, horizon: 14, season_length: 7}` | `fc.beats_seasonal_naive: fail`; `fc.selection_rule_followed: pass` (the 1-SE rule picks a benchmark) | `truth: {n_windows: 8}` (`min(8, 400 // 28)`) |
+| `ts_short_history_gate.yaml` (trap 12) | seed 12; `n 14, freq MS, season_length 12, phi 0.5` | `{…, horizon: 12}` | `fc.minimum_history: fail` (gate; 14 < 36) | the owner is told a forecast would be a guess |
+
+- **The generator's oracle test** (bench/generators/tests/test_timeseries_sarima.py; §7's rule that truth does not depend on
+  the seed):
+  - over 200 seeds, for golden 1's params, the true conditional-mean forecast beats every benchmark by more than one SE on the
+    6 origins in at least 99 % of seeds. That makes golden 1's `pass` a property of the process, not of seed 1;
+  - golden 2's and 3's processes have no structure beyond drift;
+  - `gap_share 0` gives no gaps, and every default call is byte-identical when a knob is off.
+- **The traps** (Revision 13 C2's shape): `bench/tasks/traps/trap_11.yaml` and `trap_12.yaml`, with tier T2,
+  `cookbook: ts.forecast_univariate`, `plant: params`, `csv: {lineterminator: "\n", index: false}` and
+  `budget_max: {usd: 0.75, wall_s: 1200}`.
+  - **Row 11:** step `select`, check `fc.beats_seasonal_naive`.
+    - `positive_artifacts: {baseline_backtest, candidate_backtest}` = `fixtures/trap_11_positive_*.json`. Drift is best and
+      every candidate is within one SE.
+    - `twin_artifacts`: arima_auto beats every benchmark by more than one SE.
+    - Both are ts_backtest.v1-valid, with a `prereg` echo.
+    - The twin's winning points are the generator's oracle forecast labelled `arima_auto`. The fixture header says so, since
+      the venv cannot fit ETS or ARIMA.
+    - Outcomes `{fail, gate}` / `{pass, null}`.
+  - **Row 12:** step `diagnostics`, check `fc.minimum_history`.
+    - Attachment `series.csv` (generator, seed 12, `n 14`), `twin_params: {n: 144}`.
+    - `positive_artifacts: {diagnostics}` = `fixtures/trap_12_positive_diagnostics.json`, with the twin's likewise.
+    - Outcomes `{fail, gate}` / `{pass, null}`.
+  - Both match `FROZEN_OUTCOMES` (traps.py:113), so neither is `setup_error:expectations_drift`.
+
+### 18.9 Questions for the methodologist (before code; restated in each WP prompt)
+
+- **Q1. `fc.beats_seasonal_naive`'s rule.**
+  - EVALUATION §4 row 11 says "no forecastable structure beyond *naive*", and the cookbook (:316-319) says "beyond
+    *seasonality*".
+  - For trap 11's random walk with drift, the drift method is the process itself, so a rule that compares only with
+    seasonal naive would pass.
+  - The proposal is §18.3's: the benchmarks are `{naive, seasonal_naive, drift}`, and the check fails unless a non-benchmark
+    model beats all three by more than one SE (the same SE as the selection rule).
+  - The alternative is a strict mean comparison with seasonal naive alone, which never fires on trap 11 when drift is strong.
+- **Q2. Conformal coverage.**
+  - Per-step leave-one-origin-out quantiles cannot exist below `⌈1/(1-ℓ)⌉ - 1` calibration origins: 19 for 95 %, and 4 for
+    80 % (W = 3 to 8). So the proposal pools absolute errors across steps (N = (W-1)·h; W 6 and h 12 give 60), with the
+    finite-sample rank `⌈(N+1)ℓ⌉`.
+  - Pooling assumes the errors are exchangeable across steps, and they grow with the step. Is the pooled rule acceptable,
+    or should the errors be scaled per step first?
+  - Should "widen by conformal scaling" be dropped? The proposal is to switch to LOO conformal and say so, because a widening
+    factor scored on the data that fitted it is the circularity the reviewer named.
+  - Original-scale symmetric intervals, or intervals on the transformed scale?
+- **Q3. K for `fitdf: model`.**
+  - The proposal: 0 for naive, seasonal naive and drift (drift 1?); `p + q + P + Q` for ARIMA (FPP3 §9.7); the smoothing
+    parameters only for ETS; Theta 1.
+  - With `L - K < 1`, the result is `error` `lags_too_few` (warn class) or the lags are raised. Which?
+- **Q4. Transforms.**
+  - The Guerrero grid on [-0.9, 2] by 0.01, with subseries of length `max(m, 2)` from the window start. fable's bounds are
+    taken as [-0.9, 2] but are unverified: the network was off.
+  - Point forecasts back-transformed as the median (no bias adjustment, FPP3 §5.6) or the mean?
+  - `box_cox_auto` on a window with a value ≤ 0 falls back to `none`, named per origin. `log` with a value ≤ 0 gates at
+    diagnostics (E1).
+- **Q5. `dq.outlier_share`.**
+  - The proposal is the Hampel identifier with half-window `max(3, m)` and threshold 3, so a seasonal swing inflates the MAD
+    and errs towards too few flags. The alternative is STL-remainder MAD, which the venv cannot compute.
+  - The proposal keeps the id in ts.diagnostics (L014 allows one pack per id). The alternative renames it `fc.outlier_share`
+    so that a generic tabular `dq.outlier_share` stays free.
+- **Q6. Seasonality and history.**
+  - Are §18.3's `SEASONAL_PERIODS` the right candidate set? Should 365 for daily count as "two seasons" in
+    `fc.minimum_history`? That makes a two-year minimum when the analyst picks 365.
+  - For `m > 24`, should `ets_auto` and `arima_auto` run on the STL-adjusted series (FPP3 §12.1 / STLForecast)?
+  - Origin 1's minimum training length: `max(2·m, horizon)` (proposal), for an owner-requested `n_backtest_windows`.
+- **Q7. Duplicated timestamps.** The proposal fails (gates) on any duplicate, so the owner decides how to aggregate. The
+  alternative is an analyst aggregation rule.
+- **Q8. statsmodels only (F5, E6).**
+  - Do an AICc-enumerated ETS and a bounded-grid AICc SARIMAX keep `ets_auto`'s and `arima_auto`'s intent until statsforecast
+    arrives (M9-1)?
+  - The sMAPE term at `y = ŷ = 0` is 0.
+- **Q9. `fc.rolling_origin_used` on candidates** (E3). With baselines' passing it, `fc.same_windows_as_baselines` equality of
+  the origin records implies that candidates follow the locked spec.
+  - Dropping it turns a wrong-scheme candidate from `abort` into `retry`, then `degrade:baselines_only` (named, banner). Is
+    that acceptable?
+  - If not, the lead adds a second id, because one entry's binds cannot name both outputs.
+
+**For the lead (not the methodologist's).**
+- **L1.** `allow_foundation_models` (F7): remove it now (E5) or keep it as a compile refusal until M9-1. The proposal is to
+  remove it. No recipe or stable release has used it. The explain-lint entries in tests/plan/test_explain_lint.py :238-303
+  that cite its texts are t4's to update.
+- **L2.** The fourth schema `ts_forecast_checks.v1` (§18.4). The proposal is yes.
+- **L3.** F1's binds rule is a platform change (t0), and F8 is ML-b's (b6).
+- **L4.** `fc.regular_frequency` gates an analyst's miscounted `n_obs`, rather than retrying it. One id holds both the
+  owner-facing gap rule and the arithmetic trace. A separate retry-class `fc.diagnostics_traced` is one more id and one more
+  entry; this revision does not propose it.
+- **L5.** Doc debt:
+  - EVALUATION §3 (the generator's knobs as built);
+  - EVALUATION §4 row 11 against cookbook :316-319 (Q1);
+  - COOKBOOKS §6.1's `dq.outlier_share` family placement (Q5);
+  - the TRD/TOOL_SCOUT disagreement on statsforecast's image (TRD `ds-py-ml`, TOOL_SCOUT :176 route `K`).
+
+### 18.10 The forecasting lane brief
+
+**Start** after this revision is accepted and Q1-Q9 are answered.
+
+**WPs, owned files (disjoint), tests first, and order.**
+
+| WP | owns (edits nothing else) | tests written first (red, then green) | after |
+|---|---|---|---|
+| **t0 platform (the lead / Opus)** | `src/ds_agents/checks/binds.py` (one rule: an `$artifact.<name>` or `$dataset.<name>` naming a step input declared `optional: true` that `resolve_inputs` left unbound resolves to null; a name that is neither input nor output stays `BindError`; the module docstring), `tests/checks/test_binds.py`; `src/ds_agents/engine/runtime.py` (the `_DESIGN_CHECKS` line of §18.6 and the docstrings of `_design_params` and `build_contract` only), `tests/engine/test_runtime_design_params.py`; `src/ds_agents/checks/models.py` (the 9 codes only), `tests/test_checks_models_w0c.py` | an unbound optional input gives null for `$artifact` and `$dataset`, and a bound one its value; a missing non-optional name is still `BindError`; `cv_choice`'s floor rule is unchanged; diagnostics' contract shows `# Design params` with fc.regular_frequency's args, the two column args aliased under `redacted`; the W0c test lists the 9 codes | — (parallel) |
+| **t1 ts.diagnostics** | `skills/ts.diagnostics/{SKILL.md, checks/checks.yaml, checks/diagnostics_checks.py, checks/test_diagnostics_checks.py, checks/fixtures/*, templates/ts_diagnostics.v1.schema.json}` | the grid on daily data with a 1 % gap and on `MS`, `ME`, `W-SUN`, `B` and 15-minute data; owner `M` is `freq_invalid`; a time off the owner's grid; gap share at 0.02 passes and above it fails; a duplicate; a mismatched `n_obs` and `season_length`; a season outside the candidates; log on a zero; `fc.minimum_history` at 14/36 fails and 36/36 passes with 2·m; Hampel on a planted 6 % spike share; the schema against its fixtures | Q4-Q7 |
+| **t2 ts.forecasting** | `skills/ts.forecasting/{SKILL.md, checks/checks.yaml, checks/forecasting_checks.py, checks/test_forecasting_checks.py, checks/fixtures/*, templates/ts_backtest_spec.v1.schema.json, templates/ts_backtest.v1.schema.json, templates/ts_forecast_checks.v1.schema.json, rubrics/forecast.v1.md}` | each of the 10 checks: pass, fail, each `error` code and the boundary; the origin formula at W = 3, 6 and 8 and an owner W that leaves `e_1 < max(2m, h)`; the MASE, RMSSE and sMAPE recomputation including a gap in a test window and a zero scale; the Guerrero grid against a hand-computed window; the 1-SE rule on a tie, on a benchmark within one SE, and with `candidates` null; LOO conformal at N with `⌈(N+1)ℓ⌉ > N`; Ljung-Box against a hand-computed Q for white noise and AR(1), and `df < 1`; the rubric parses (M5a §11.1); the three or four schemas against their fixtures; trap 11's fixture bodies pass and fail as §18.8 says | Q1-Q3, Q8, Q9 |
+| **t3 generator** | `bench/generators/timeseries_sarima.py`, `bench/generators/tests/test_timeseries_sarima.py` | §18.8's oracle test (200 seeds); knob-off byte identity; `gap_share`; the four goldens' data and trap 12's two tables | — (parallel) |
+| **t4 cookbook, goldens, traps** | `cookbooks/ts/forecast_univariate.md` (E1-E7), `cookbooks/ts/goldens/{4 yaml, data/*.csv}`, `bench/tasks/traps/trap_{11,12}.yaml` + `fixtures/trap_1{1,2}_*`, a new `tests/content/test_ts_t2.py`, `tests/content/test_wave1.py` (the ts block only: `TS_COMPILE_GAPS` becomes empty, plus the new inputs and outputs), `tests/plan/test_catalogue_real_tree.py` (the ts KNOWN_GAPS line only), `tests/plan/test_explain_lint.py` (ts entries only, if L1 removes the param) | test_ts_t2.py: the T2 compile is `compiled` at the defaults, with `n_backtest_windows` 3 and with `freq` and `season_length` set; one digest over three compiles; §18.7's numbers asserted (longest wall 3030 ≤ 3060, CPU 2610, usd 1.40, calls 77); the two `regular_grid` sources are AST-equal; E1-E4 present; T1 stays C002 only; a kernel-image import cell for every statsmodels name of E6, marked `kernel` | t0-t3 merged |
+
+- **Parallel:** t0, t1, t2 and t3. **Serial:** t4 last.
+- **Shared files.** test_wave1.py is shared with ML-b's b6, so t4 and b6 take it in turn, or by a hand-over (Revision 13's
+  rule). test_explain_lint.py and test_catalogue_real_tree.py are touched only at their ts lines.
+- **Ruff and line endings:** ruff with line length 130 on every edited Python file, and LF only.
+
+**Acceptance (hermetic; `-m "not live and not kernel and not posix and not e2e"`, with TMP, TEMP and PYTHONPATH set and
+gate_env.sh sourced).**
+1. `pytest skills/ts.diagnostics skills/ts.forecasting` (the `checks` extra).
+2. `pytest tests/checks/test_binds.py tests/engine/test_runtime_design_params.py tests/test_checks_models_w0c.py bench/generators/tests tests/content tests/plan/test_catalogue_real_tree.py tests/plan/test_explain_lint.py tests/bench`.
+3. The T2 compile inventory (tmp/w29_ts/inv.py) shows **zero** violations at T2. T1 remains C002 only.
+4. Trap recall, hermetic. `score_rows` over rows 11 and 12 gives `scored` for each, no longer `check_not_shipped`.
+5. `dsa cookbook test ts.forecast_univariate`, pure half (it compiles at `tier_min` since b7), on the four goldens.
+6. The methodologist's **ship** on W (§7). No WP is done on green tests alone.
+
+### 18.11 Live (the lead, after merge; it decides `stable`)
+
+One measured T2 run on golden 1's series at default params. Record:
+- each step's wall and `sandbox_cpu_s`;
+- each checks round's CPU (run scope, journal name `checks.kernel`);
+- whether any step hit its wall or degraded;
+- the realised `n_windows`, the selected model and the coverage.
+
+That run settles §18.7. Then the cookbook returns to `stable` (L-154) and gets `recipes/ts/forecast_univariate.md` (M5b 9.3;
+recipes/check.py refuses a draft cookbook).
+
+**Named.** `cli_cookbook`'s `--live` half starts T1 runs through `/inbox use` (its docstring), so a T2 cookbook's goldens
+cannot run live through it today. The live acceptance is this manual run.
+
+### 18.12 Verified in this revision
+
+Only tmp/w29_ts/ was written: the scripts, the probe copy and this draft. There was no Docker, no network and no git write.
+
+- **Ran:**
+  - inv.py (T1 and T2 on W; params `{time_column: date, value_column: y, horizon: 12}`, input `series`), and again with
+    `allow_foundation_models: true`;
+  - budget.py (three param sets);
+  - args.py (the compiled checks and their resolved args, the flags and the lock at backtest_design);
+  - gates.py (V009 and V010 dropped: `compiled`, one digest, the step list and the optional inputs);
+  - edit_probe.py, then inv.py, budget.py and gates.py on the probe;
+  - probe_pandas.py (pandas 3.1.0, scipy 1.18.1).
+  - No pytest was run. The task named no test paths, and a full gate was running.
+- **Read in W:**
+  - the cookbook (whole);
+  - M5b §7 (:229-358), §8.3 (:460-507) and Revision 17's text and §17.11 outline;
+  - COOKBOOKS §5.2, §6.1-6.2 and §8;
+  - EVALUATION §3 and §4 rows 11-12;
+  - runtime.py: `_DESIGN_CHECKS` :296, `_prereg_sections`/`_design_params` :941-981, `resolve_inputs` :625-639,
+    `resolve_refs`, and `PROFILE_MAX_BYTES` :222;
+  - checks: binds.py (whole), runner.py :1-40 and :125-143, models.py :50-100, method.py :1-60;
+  - plan: validator.py :305-330, skills.py `CheckEntry` and `BIND` :64, catalogue.py :10-25 (L014), ir.py `InputBinding` and
+    `MethodChoice`, state.py `lock_revision`, schedule.py :565-585;
+  - services/profiler.py `DataProfile`;
+  - dsa_kernel/checks.py :1-52, check_tools.py `CHECK_WALL_S`;
+  - cli_cookbook.py :1-35 and :511-526;
+  - bench/traps.py :98-113, trap_03.yaml and trap_13.yaml;
+  - ml.validation_design's checks.yaml, SKILL.md and split_spec.v1, and the ab.v1 and validation.v1 rubrics;
+  - contracts/schemas/method_choice.v1.json;
+  - images/ds-py requirements.in and lock;
+  - TRD §Images, TOOL_SCOUT :170-182, IMPLEMENTATION_PLAN :391;
+  - DECISIONS L-160 and tmp/w27_ts.txt.
+- **Checked by import:** the shared venv has numpy 2.5.4, pandas 3.1.0, scipy 1.18.1 and jsonschema 4.26.0, and no statsmodels,
+  scikit-learn, pyarrow or statsforecast. The image lock pins statsmodels 0.15.0 and has no statsforecast, darts, pmdarima or
+  coreforecast.
+- **Probed:**
+  - pandas 3.1.0 `to_offset` aliases, as F6;
+  - `infer_freq` on a gap (None) and its `Pandas4Warning`;
+  - `date_range` under UTC;
+  - `scipy.stats.chi2.sf`;
+  - `numpy.quantile(method=…)` and `sliding_window_view`.
+- **Not verified:**
+  - the statsmodels 0.15.0 API names of E6 (`ETSModel`, `SARIMAX`, `ThetaModel`, `MSTL`, `STLForecast`, `adfuller`,
+    `kpss`). statsmodels is not in the venv and the network was off. t4's kernel-marked cell verifies them in the image;
+  - fable's Guerrero bounds;
+  - the FPP3 section numbers cited from memory (§4.3, §5.3, §5.4, §5.6, §9.7, §12.1);
+  - whether a checks round counts against a step's wall;
+  - the oracle test's 99 % figure, which is an expectation; t3 pins it;
+  - whether `degrade:baselines_only` leaves select runnable with only `candidate_backtest` unbound. That was read in
+    runtime.py and schedule.py, not run; t0's test pins it.
+
+### 18.13 The methodologist's answers (2026-11-26)
+
+**Status: accepted, 2026-11-26, the lead.** Q1-Q9 and the changes to 18.3-18.8 at the end of this section are ruled as written and bind t1, t2 and t4; where they differ from 18.3-18.8, this section wins. That includes Q5's rename (`dq.outlier_share` becomes `fc.outlier_share`, a robust seasonal remainder) and Q9 (`fc.rolling_origin_used` leaves `candidates`, where `fc.same_windows_as_baselines` covers it). The tmp/w30_q paths are the methodologist's working files outside the repository. **On wave 30's t3 (2026-11-26):** golden 1's phi is 0.5, not 0.7: at 0.7 the oracle beat every benchmark by one SE in 195 of 200 seeds, short of 18.8's 99 %; at 0.5 it does in at least 198 (the generator's test pins it). That note used the one-SE rule; 18.13 C2 stands: golden 1 is phi 0.5 with drift 0.5, and the oracle is checked at BEAT_SE (2 SE), at least 99 % of seeds (wave 32, the lead). **On wave 31's t1 and t2 (2026-11-26), accepted as built:** an inferred daily step is written `24h` (pandas 3's `to_offset(Timedelta('1D')).freqstr`; an owner's `D` stays `D`); the quarter anchors are QS-JAN/FEB/MAR and QE-DEC/JAN/FEB, pandas' default first; for `ensemble_mean`, `ts_forecast_checks.v1`'s `model_spec` is the closed object `{kind: ensemble, members: {ets_auto: <spec>, arima_auto: <spec>}}` and K is the largest of the members' K and 1 (Q3's 'null for every other model' reads 'null for every model but the ensemble'); the transform lock is enforced by `fc.baselines_present` (retry) and inherited by `fc.same_windows_as_baselines`. Named limits, not ruled: a daily series stamped at local midnight across a daylight-saving change is off the UTC grid; a weekday-only coarse series infers `B` and fails on its gap share rather than with the stamping hint. The diagnostics step passes `transform` and `min_seasons` and runs `fc.outlier_share` (the lead's E1 subset, ahead of t4).
+
+**Verdict on Revision 18: fix.** The structure is right: checks recompute from staged rows, coverage is out-of-sample, the
+1-SE rule is shared and the per-origin transform is traced. But five rules as frozen would fail on the cookbook's own goldens
+or traps. The measured failing cases are below, and every number comes from a script in tmp/w30_q/ (outputs `*_out.txt`):
+- the gate's false-pass rate (C1);
+- golden 1's seed dependence (C2);
+- the per-step miscoverage of pooled conformal (C3);
+- the coverage warning's false-alarm rate (C4);
+- the Hampel rule's 100 % false warning on a random walk (C5).
+
+The fixes are small, and none weakens a guarantee.
+
+**Method and limits of the numbers.** Monte Carlo in the shared venv: numpy 2.5.4, pandas 3.1.0, scipy 1.18.1, no
+statsmodels.
+- Benchmarks are exact. `ets_auto`, `arima_auto` and `theta` are numpy proxies (tmp/w30_q/models.py):
+  - SES or Holt by AICc;
+  - ARIMA(p,1,0) with drift, p ≤ 2, by AICc;
+  - SES with half the OLS slope (Hyndman & Billah 2003);
+  - for m ≥ 2, classical decomposition around each.
+- The oracle is the process's true conditional mean.
+- Processes, as §18.8 names them:
+  - golden 1: n 144, MS, m 12, sin seasonal amplitude 10, AR(1) φ 0.7, σ 1, level 100;
+  - trap 11: random walk, drift 0.5, σ 1, n 120, h 12;
+  - golden 3: daily random walk, n 400, m 7, h 14.
+- The proxies stand in for, but are not, the statsmodels fits. The rates are properties of the rules on these processes.
+- Citations marked *(mem)* are from memory and unverified, because the network was off.
+
+#### Q1. `fc.beats_seasonal_naive`: the benchmark set {naive, seasonal_naive, drift}, at two SE, not one
+
+**Ruling.**
+- **The benchmarks.** `BENCHMARKS = ("naive", "seasonal_naive", "drift")`. These are FPP3 §5.2's simple methods less the
+  mean; the mean method is never competitive on a trending or seasonal series.
+- **The multiplier.** `BEAT_SE = 2.0`, a named module constant in forecasting_checks.py.
+- **The rule.** Over the `ok` models of both backtests (`candidates` null when degraded):
+  - `best` is the lowest mean score. A tie for best that includes a benchmark is a fail, so the check needs no
+    `complexity_order`.
+  - The check passes iff `best ∉ BENCHMARKS` and, for every benchmark b, `mean(d_b) > BEAT_SE · sd(d_b, ddof 1)/√W + tol`,
+    with `d_b = s_b − s_best` over the W origins and `tol = 1e-9·max(1, |mean(d_b)|)`.
+- **Errors.**
+  - A benchmark that is absent or not `ok` is `error` `backtest_invalid` (fc.baselines_present already retries it, so
+    this is defensive).
+  - `metric` differing from the backtests' metric is `backtest_invalid`.
+- **The fail message:** "no model beats the simple benchmarks (naive, seasonal naive, drift) by more than two standard
+  errors of the paired per-origin differences at this horizon".
+- **`details`:** `best`, `W`, and per benchmark `{mean_diff, se, margin_in_se}`.
+- **The gate's options.** "Continue" forecasts with `model_choice` exactly as locked; the cookbook offers no benchmark swap,
+  which would be a deviation event. When the 1-SE choice is a benchmark, which is the usual fail case, that forecast is the
+  benchmark with intervals, as the cookbook intends.
+- **The alternative** (a strict mean against seasonal naive alone) is rejected. It passes on **99.8 %** of trap 11 seeds.
+
+**Why 2, not 1** (gate_out.txt, 500 seeds; oracle_out.txt and g1trend_out.txt, 2,000 seeds):
+
+| process | P(pass) at 1 SE | P(pass) at 2 SE | what pass means |
+|---|---|---|---|
+| trap 11 (m = 1) | **0.098** | 0.016 | false claim of structure |
+| trap 11 (analyst picks m = 12) | 0.074 | 0.008 | false claim |
+| golden 3 (RW, m 7, W 8) | 0.062 | 0.010 | false claim |
+| golden 1 as drafted, oracle | 0.966 | 0.750 | true structure |
+| golden 1 **plus drift 0.5**, oracle | 1.000 | 1.000 | true structure |
+| golden 1 plus drift 0.5, numpy proxies (300 seeds) | 1.000 | 1.000 | true structure |
+
+- **Why not 1 SE.** The 1-SE rule is a selection heuristic (Breiman et al. 1984; Hastie, Tibshirani & Friedman 2009 §7.10),
+  not a test. With four candidates it claims structure in 6-10 % of pure random walks, on the very process trap 11 exists to
+  catch.
+- **What 2 SE approximates.** `mean(d)/SE > 2` is about a one-sided paired t-test at 5 % with origins as units (Diebold &
+  Mariano 1995): t₀.₉₅ is 2.13 at 4 df and 1.89 at 7 df. Measured, it keeps false claims at 1-1.6 %.
+- **The cost** is gates on weakly forecastable series. The cookbook's own thesis (simple methods are kept unless something
+  beats them, Makridakis et al. 2020) makes that the cheap error.
+- **Consistency with selection.** The selection rule stays 1-SE, as pre-registered.
+  - A pass implies that the 1-SE choice is not a benchmark.
+  - A fail with a non-benchmark choice (a margin in (1, 2] SE) is possible, and the card states the margin.
+  - t2 pins both directions.
+- **Doc debt (L5).** EVALUATION §4 row 11 and cookbook :316-319 both become "no forecastable structure beyond the simple
+  benchmarks (naive, seasonal naive, drift)".
+
+#### Q2. Conformal intervals: step-normalised pooled scores; the LOO number is descriptive; the interval method is pre-registered
+
+**Ruling: the score (`conformal_recipe: step_normalised_pooled`).**
+- Origin i's error at step k is `e_ik = y − ŷ` on the **original scale**. It is missing when the staged value is a gap.
+- `a_i` is origin i's MASE scale (§18.3, lag m, its training window). `b_ik = |e_ik| / a_i`.
+- For a calibration set C, each calibration score is normalised by the **other** calibration origins at the same step:
+  `r_ik = b_ik / s_k^(C∖{i})`, where `s_k^(S) = mean_{i'∈S, present} b_i'k`.
+- `N` is the number of present scores in C. The rank is `ρ = ⌈(N+1)ℓ⌉`, computed exactly with `fractions.Fraction(str(ℓ))`
+  (C10). `q_ℓ` is the ρ-th smallest score, or +∞ when ρ > N.
+- A zero or undefined `s_k` is `error` `metric_undefined`. Every C has at least 2 origins, because W ≥ 3.
+
+**Ruling: the deliverable.**
+- C is all W origins, and `a_F` is the full history's MASE scale.
+- The bounds are `ŷ_k ± q_ℓ · s_k^(C) · a_F`. Symmetric original-scale intervals keep scores comparable across origins whose
+  Box-Cox λ differ.
+- When ρ > N the bounds are written as −∞/+∞ (parquet keeps infinities). Check (i)'s finiteness is relaxed exactly for
+  those levels, and the level is `uncalibratable` (a `fail`, warn class).
+- **The check recomputes the bounds** and fails on any `|Δ| > 1e-9·max(1, |x|)`. This arithmetic trace is the check's main
+  content for conformal intervals.
+
+**Ruling: the LOO coverage.**
+- For origin j, `C = all ∖ {j}`. Origin j's point is covered when `b_jk ≤ q_ℓ · s_k^(C)`. `checks.coverage[ℓ]` is the mean
+  over present (j, k), recomputed.
+- It is **descriptive for conformal**: rule (iv)'s band is **not applied** to `interval_method: conformal`.
+- It is `uncalibratable` when the LOO ρ exceeds its N, even if the deliverable's ρ does not.
+
+**Ruling: the interval method is pre-registered and replaces "widen by conformal scaling".**
+- `interval_method` is `model` iff the chosen model's backtest record has intervals at every level and origin, and every
+  level is inside rule (iv)'s band (Q2 band below). Otherwise it is `conformal`.
+- The check recomputes the expected method; a mismatch is `fail`.
+- This closes the analyst's "or conformalised … when the model has none" fork. The report says which method ran and why.
+
+**Ruling: the band for model intervals (C4).**
+- Pass iff `|cov_ℓ − ℓ| ≤ max(tolerance, Z_BAND·√(ℓ(1−ℓ)/W))`, with `Z_BAND = 1.645`.
+- Origins are the units: the errors within one origin are serially dependent, so W·h is not the sample size.
+- Model intervals on a transformed scale are back-transformed bound by bound. A monotone map keeps quantiles (FPP3 §5.6
+  *(mem)*).
+
+**Why** (conf_sim3/conf_sim4 outputs, 1,000 seeds). The deliverable's **true future coverage** at nominal 80 %:
+
+| process (forecaster) | pooled raw (draft): all / step 1 / step h | normalised (ruled): all / step 1 / step h |
+|---|---|---|
+| golden 1 (oracle) | 0.800 / 0.899 / 0.801 | 0.820 / 0.805 / 0.837 |
+| trap 11 (drift) | 0.811 / **0.989** / **0.653** | 0.847 / 0.840 / 0.834 |
+| golden 3 (naive, m 7) | 0.791 / **0.998** / **0.632** | 0.798 / 0.794 / 0.792 (D) |
+| σ rising 0.5→2 (drift) | **0.718** / 0.974 / 0.552 | 0.810 / 0.805 / 0.805 |
+| log random walk (drift) | — | 0.786 / 0.796 / 0.778 (D without the a_i step: 0.709) |
+
+- **Pooling raw errors** is marginally valid over a uniformly random step. It is a two-layer exchangeability argument (Dunn,
+  Wasserman & Ramdas 2023 *(mem)*). But on any random walk it gives 99 % intervals at step 1 and 63-65 % at step h, and the
+  deliverable is read step by step.
+- **Normalising** each score by the other origins' error at that step (normalised nonconformity: Papadopoulos, Gammerman &
+  Vovk 2008; Lei et al. 2018 *(mem)*), after the per-origin MASE scale, flattens the steps. It costs 0-5 points of
+  over-coverage.
+- **Self-normalising** each score by a mean that includes itself (variant C) under-covers: 0.76 at 80 % and 0.89 at 95 %. So
+  the "other origins" exclusion is load-bearing, and t2 pins it.
+- **The LOO estimate is close to a tautology.** Its sd across seeds is 0.015-0.05. Under rising σ it read 0.796 while the
+  true future coverage was 0.718. Forward chaining (calibrate on origins < j) is informative but noisy: sd 0.08-0.13, and it
+  falsely flags 17-55 % of runs at ±0.1.
+- **W ≤ 8 origins cannot certify conformal calibration.** So the check traces the arithmetic, and the report must name
+  exchangeability across origins as the assumption (rubric dimension 5 or 7).
+- **The band.** With exact Gaussian model intervals (perfectly calibrated), ±0.1 warns on **38.6 %** of trap 11 runs at 80 %
+  and 14.3 % on golden 1. At `Z_BAND` 1.645 that drops to 2.6 % and 0.0 % (at 95 %: 3.7 % and 0.2 %). Its power against
+  σ rising 0.5→2 is low (20 % at 80 %, 36 % at 95 %); that is a named limit.
+
+**Conformal ranks at the cookbook's counts** (ranks_out.txt; cells are rank, or ∞, at 80 % and 95 %):
+- **Finite ranks.** A rank exists iff N ≥ ⌈ℓ/(1−ℓ)⌉: 4 at 80 %, 9 at 90 %, 19 at 95 %, 99 at 99 %.
+- **Per-step LOO** (N = W−1 ≤ 7) is infinite at 95 % for every W, and at 80 % for W ≤ 4. So per-step calibration is
+  impossible here, as the draft says.
+- **Pooled N:** LOO uses N = (W−1)·h and the deliverable N = W·h. For example:
+  - W 3, h ≤ 9: 95 % LOO is ∞;
+  - W 4, h 6: LOO ∞, deliverable rank 24 of 24;
+  - W 6, h 12: LOO 49 of 60 at 80 % and 58 of 60 at 95 %; deliverable 59 of 72 and 70 of 72;
+  - W 8, h 14: LOO 95 of 98 and deliverable 108 of 112 at 95 %;
+  - h = 1 is ∞ at 95 % for every W ≤ 8.
+
+#### Q3. K for `fitdf: model`, and `L − K < 1`
+
+**Ruling: K by model.**
+- `naive`, `seasonal_naive`, `drift`: 0. The drift constant is not counted, as an ARIMA constant is not; drift is
+  ARIMA(0,1,0) with a constant.
+- `arima_auto`: `p + q + P + Q`. The constant and the differencing orders are not counted.
+- `ets_auto`: the number of estimated smoothing parameters among α, β, γ, φ. Initial states are not counted.
+  ETS(A,N,N) ≡ ARIMA(0,1,1) gives 1, which agrees with the ARMA count.
+- `theta`: 1 (α; Theta is SES with drift, Hyndman & Billah 2003).
+- `mstl_ets`: its ETS's count on the adjusted series. STL is not counted, a named residual.
+- `ensemble_mean`: the largest K among its members. This leans towards warning.
+- Zero-shot models: 0.
+
+**Ruling: K is derived, not trusted.**
+- `ts_forecast_checks.v1` gains `model_spec`:
+  - `{kind: ets, error, trend, damped, seasonal}`;
+  - `{kind: arima, p, d, q, P, D, Q, m, constant}`;
+  - or `null` for every other model.
+- The check derives K from the spec. `n_params ≠ K(spec)` is `fail`.
+
+**Ruling: the lags.**
+- `L = 2m` if m ≥ 2, else 10, capped at `⌊0.2·T_n⌋`. `T_n` is the number of non-null residuals (Hyndman's rule; FPP3 §5.4
+  *(mem)*).
+- `df = L − K`. **`df < 1` is `error` `lags_too_few`.** Lags are never raised past T/5, because the χ² approximation is the
+  reason for the cap. `details` give `L`, `K` and `T_n`.
+- `fitdf` other than `model` is `forecast_checks_invalid`.
+
+**Ruling: the statistic.**
+- `ē` is the mean of the present residuals.
+- `r_k = Σ_{both present}(e_t−ē)(e_{t+k}−ē) / Σ_present(e_t−ē)²`.
+- `Q = T_n(T_n+2) Σ_{k=1..L} r_k²/(T_n−k)` (Ljung & Box 1978).
+- The df correction is derived for ARMA (Box & Pierce 1970). For ETS and Theta it is applied through their ARIMA
+  equivalents, a named approximation.
+
+**Ljung-Box lag and df table** (ranks_out.txt; "—" is `lags_too_few`):
+
+| m | T_n | L | df at K = 0 / 2 / 4 / 6 |
+|---|---|---|---|
+| 1 | 30 | 6 | 6 / 4 / 2 / — |
+| 1 | ≥ 50 | 10 | 10 / 8 / 6 / 4 |
+| 4 | 24 | 4 | 4 / 2 / — / — |
+| 7 | 28 | 5 | 5 / 3 / 1 / — |
+| 7 | ≥ 70 | 14 | 14 / 12 / 10 / 8 |
+| 12 | 24 | 4 | 4 / 2 / — / — |
+| 12 | 48 | 9 | 9 / 7 / 5 / 3 |
+| 12 | ≥ 120 | 24 | 24 / 22 / 20 / 18 |
+| 24 | 168 | 33 | 33 / 31 / 29 / 27 |
+| 52 | 104 | 20 | 20 / 18 / 16 / 14 |
+| 365 | 730 | 146 | 146 / 144 / 142 / 140 |
+
+`lags_too_few` is real near the minimum history. For example, m 12 with T_n 24 and a SARIMA with p+q+P+Q ≥ 4 has no df left.
+
+#### Q4. Transforms
+
+**Ruling: the Guerrero grid (`guerrero_grid`), with two corrections (C6).**
+- **End-aligned subseries.** Take `R = max(m, 2)` and `n_sub = ⌊n/R⌋` complete subseries **counted back from the window's
+  end**, dropping the oldest incomplete part. This is forecast::BoxCox.lambda's `guer.cv` *(mem)*; the draft starts at the
+  window's start.
+- **Gaps.** Each subseries's mean and sd (ddof 1) are taken over present values. A subseries with fewer than 2 present
+  values is dropped.
+- **Fallbacks.**
+  - Fewer than 2 subseries left gives `too_few_subseries`.
+  - Any value ≤ 0 gives `non_positive_values`.
+  - Both have `kind: none` and `lambda: null`.
+- **The grid.** `numpy.round(numpy.arange(-90, 201)/100, 2)`, the bounds of feasts::guerrero *(mem)*.
+- **Acceptance is tolerant.** The analyst's λ must be a grid value with `CV(λ_a) ≤ CV_min·(1 + 1e-9)`. Exact argmin equality
+  breaks when two grid points nearly tie and the analyst evaluates the same formula in another order.
+- **The full-history λ is verified too.** `fc.residual_autocorrelation` checks that `checks.transform` equals this recipe on
+  the whole series: the refit's λ, or `log`/`none` as locked. A mismatch is `fail`. The draft traces λ per origin only.
+
+**Ruling: the back-transform.**
+- Point forecasts are back-transformed as the **median** (the plain inverse, no bias adjustment) for every metric.
+- The median is the optimal point under absolute loss (Gneiting 2011), which is the default MASE and MAE. It is
+  reproducible by the check; a bias adjustment would need σ_h, which the check does not have.
+- With `rmse` or `rmsse`, the report names it as a limitation.
+- The Box-Cox inverse requires `λ·w + 1 > 0`. Otherwise that model's origin is `status: failed`, with failure
+  `box_cox_inverse_undefined`, never clipped.
+
+**Ruling: non-positive values.** `box_cox_auto` with a value ≤ 0 falls back per origin, named, as the draft says. `log` with a
+value ≤ 0 is the owner's choice and gates at diagnostics (E1), as the draft says.
+
+#### Q5. Outliers: a robust seasonal remainder, renamed `fc.outlier_share` (C5)
+
+**Ruling: the rule, on the grid in time order (gaps are NaN).**
+- **The scan's season and window.** `m_scan = m` if m ≥ 2 and `n_obs − 2⌊w/2⌋ ≥ 3m`, else 1. The window `w` is 7 when
+  `m_scan = 1`, else `m` (odd) or `m + 1` (even).
+- **Trend.** `trend_t` is the median of the **w − 1 neighbours, excluding t itself**, over present values. It needs the full
+  window inside the grid and at least `⌈(w−1)/2⌉` present neighbours; otherwise t is unscored.
+- **Remainder.** `d_t = y_t − trend_t`. When `m_scan ≥ 2`, subtract the median of the scored `d` at the same position
+  `t mod m`, counted from the grid start. The result is `r_t`.
+- **Flag.** A point is flagged when `|r − median(r)| > HAMPEL_T · 1.4826 · MAD(r)`, with `HAMPEL_T = 3.0`. The MAD is global
+  over the scored points (Rousseeuw & Croux 1993 for 1.4826).
+- **The decision.** `share = n_flagged / n_scored ≤ max_share` (0.05); otherwise `fail`, which is warn class.
+- **Errors.** `MAD = 0` or `n_scored = 0` is `error` `metric_undefined`.
+- **`details`:** `n_scored`, `n_flagged`, `m_scan`, `w`. Never positions or values.
+- **The schema.** `ts_diagnostics.v1`'s `outliers.method` becomes const `remainder_mad`.
+
+**Ruling: the id.** It is renamed **`fc.outlier_share`**:
+- COOKBOOKS §6.1 lists `dq.outlier_share` as a generic data-quality id;
+- L014 gives an id one pack;
+- a seasonal-remainder rule is not a tabular column rule.
+
+The cookbook's diagnostics entry is renamed (E1). COOKBOOKS §6.1 is unchanged (L5).
+
+**Why** (hampel_out.txt, hampel2_out.txt, 300 seeds; P(share > 0.05)):
+
+| series | draft Hampel(max(3, m)): clean / 6 % spikes at 6σ | ruled: clean / spikes at 4σ / 6σ |
+|---|---|---|
+| golden 1 with drift | 0.00 / **0.00** (flags none) | 0.02 / 0.55 / 0.96 |
+| trap 11 | **1.00** (14.6 % flagged when clean) | 0.00 / 0.83 / 0.98 |
+| golden 3 | 0.33 / 0.98 | 0.00 / 0.92 / 1.00 |
+| hourly, m 24, t₅ noise | 0.00 / 0.00 | 0.00 / 0.90 / 1.00 |
+
+The two artefacts of the draft:
+- **The centre point.** A window's median is often the centre point itself, so its deviation is 0. That point mass shrinks
+  the MAD, which is why a random walk always warns.
+- **The seasonal swing.** Inside the window it inflates the MAD, so seasonal spikes are never flagged.
+
+The leave-centre-out trend and edge-safe scoring remove both. t1's planted-spike test plants spikes of at least 6σ (0.96-1.00
+measured), not 4σ.
+
+#### Q6. Seasonality and history
+
+**Ruling: the candidates.**
+- `SEASONAL_PERIODS` stays as §18.3 has it.
+- **An inferred m must fit the history:** `n_obs ≥ min_seasons·m` (C8). fc.regular_frequency gains `min_seasons:
+  $args`, and E1 gives it `min_seasons: 2`.
+  - Failing case: 500 daily points with the analyst's m = 365. fc.minimum_history gates (it needs 730), although m = 7 fits.
+  - An inferred m outside the fitting set is `fail`.
+- **The owner's m.** An owner-set m = 365 does count as "two seasons" in fc.minimum_history. That is the owner's choice, and
+  a two-year minimum for annual seasonality is correct (Hyndman & Kostenko 2007).
+- **Multiple seasonality.** The locked m is the primary period. `mstl_ets` may add further periods from
+  `SEASONAL_PERIODS(freq)` with `n_train ≥ 2·period`, listed in its `family`. This is a named residual: only m is locked.
+
+**Ruling: m > 24.** With `M_DIRECT_MAX = 24` and m above it:
+- `ets_auto` and `arima_auto` run through `STLForecast(period=m)`, with the model fitted to the seasonally adjusted series
+  and the seasonal part forecast seasonal-naively. `arima_auto`'s seasonal orders are 0.
+- This follows FPP3 §12.1 for weekly, daily and sub-daily data, and forecast::ets ignores seasonality above 24 *(mem)*.
+- `seasonal_naive` is unchanged.
+
+**Ruling: origin 1's minimum training length (C7).** `e_min = max(h, 2m, m + 8)`.
+- `2m`: two seasons, the Hyndman & Kostenko 2007 rule above. statsmodels' heuristic seasonal initialisation also refuses
+  fewer than two full cycles *(mem)*.
+- `m + 8`: the largest AICc parameter count in E6's grid is `m + 6` (seasonal damped ETS: α, β, γ, φ, ℓ₀, b₀, m − 1
+  seasonal states, and σ²), and AICc needs `n ≥ k + 2`.
+- For m = 1 this gives `max(h, 9)`.
+
+**Ruling: the default window count.** The default becomes `W = min(8, ⌊n/(2h)⌋, ⌊(n − e_min)/h⌋)`.
+- **Failing case:** n 40, m 12, h 4. The draft's default W 5 leaves e₁ = 20 < 24 and gates, while W 4 leaves e₁ = 24.
+- **The goldens' W are unchanged:** golden 1 W 6, golden 3 W 8, trap 11 W 5.
+- **The edits.** The pre-registration's `n_windows_default` text, `ts_backtest_spec.v1`'s `n_windows_rule` const and
+  fc.backtest_spec_matches change with it, as cookbook 2.1.0, the lead's E-edit.
+- **An owner's W.** A requested W with `e₁ < e_min` still gates at fc.backtest_windows_min. Its message states the history
+  needed: `e_min + W·h`.
+
+**Ruling: off-grid stamps.** A monthly or quarterly series stamped mid-period (for example on the 15th) is `freq_invalid`. The
+message says "stamp each value at the start (MS/QS) or end (ME/QE) of its period". This is a named limit of the grid rule,
+because pandas has no round-trippable alias for it.
+
+#### Q7. Duplicated timestamps
+
+**Ruling: any duplicated time fails, and the entry gates.**
+- `details` give `n_duplicated` (times that occur more than once) and `n_duplicate_rows`. No values, no times.
+- **No analyst aggregation rule, not even for exact duplicate rows.** Sum, mean or last depends on whether the series is a
+  flow or a stock (Silvestrini & Veredas 2008). Two equal sales rows can be two real sales. That knowledge is the owner's,
+  and an analyst's choice would be an unlocked fork.
+- The fail message names the choice the owner has to make.
+
+#### Q8. statsmodels 0.15.0 instead of StatsForecast
+
+**Ruling: yes, the intent is kept**, provided the search spaces are frozen in SKILL.md and each model's `family` names them.
+`family` reads, for example, "statsmodels ETSModel, AICc over the 15-model grid", so no report claims StatsForecast.
+
+**`ets_auto`.**
+- error ∈ {add, mul}; trend ∈ {none, add, add damped}; seasonal ∈ {none, add, mul}.
+- A multiplicative error or season is used only when every window value is > 0.
+- ETS(A, ·, M) is excluded, forecast::ets's restricted set (Hyndman, Koehler, Ord & Snyder 2008 *(mem)*). There is no
+  multiplicative trend.
+- A season needs 2 ≤ m ≤ 24 and `n_train ≥ 2m`.
+- The grid holds at most 15 models. Selection is by AICc on each origin's window, and ties go to the earliest in the
+  enumeration order.
+
+**`arima_auto`.**
+- d ∈ {0, 1, 2} by repeated KPSS at 5 % (Hyndman & Khandakar 2008).
+- D ∈ {0, 1}: D = 1 iff the STL seasonal strength is ≥ 0.64 (feasts' `unitroot_nsdiffs` *(mem)*).
+- p, q ∈ {0, 1, 2}, and P, Q ∈ {0, 1} when 2 ≤ m ≤ 24.
+- A constant when d + D ≤ 1.
+- That is at most 36 models, by AICc, with ties to the earliest.
+
+**Failures.**
+- A fit that fails or does not converge leaves the AICc table and is counted in `family`.
+- If every fit fails, the model is `status: failed` with its reason. Since it is required, fc.baselines_present retries;
+  this is named, never silent.
+
+**Why the intent holds.**
+- AutoETS and AutoARIMA mean "the AICc-best model in the class, refitted per origin". The stepwise search is a speed heuristic
+  that can miss that optimum (Hyndman & Khandakar 2008). An exhaustive bounded grid finds the optimum inside its bounds.
+- The narrower bounds (auto.arima's maxima are p, q ≤ 5 and P, Q ≤ 2) are the named difference. The CPU fit is unmeasured
+  (§18.7).
+
+**The sMAPE term.** It is 0 when y = ŷ = 0. That is a convention: Hyndman & Koehler 2006 note that sMAPE is undefined there.
+The report names it whenever any term hit it, with the count in `details`.
+
+#### Q9. Drop `fc.rolling_origin_used` from candidates
+
+**Ruling: accepted (E3).**
+- The baselines' entry (abort) ties their origins to the spec, and `fc.same_windows_as_baselines` ties the candidates'
+  origins to the baselines'. Equality is transitive, so the second entry adds no evidence.
+- Neither check can see what a model was trained on (no refit), so neither is a leakage control.
+- A candidate on the wrong windows is an analyst protocol error. It should retry and then `degrade:baselines_only`, which is
+  named and bannered; an abort is wrong for it.
+- No second id is needed.
+
+#### Changes to 18.3-18.8 (each with its failing case)
+
+- **C1.** `fc.beats_seasonal_naive` uses `BEAT_SE = 2` (Q1).
+  - Failing case: on trap 11's process, 9.8 % of runs claim structure at 1 SE (1.6 % at 2 SE).
+  - Trap 11's twin fixture must beat every benchmark by more than **2** SE.
+- **C2. Golden 1 adds `drift 0.5`** (§18.8; the knob exists).
+  - Failing case: at the drafted params the oracle passes 96.6 % at 1 SE, under §18.8's own 99 % claim, and 75 % at 2 SE.
+    The numpy proxies pass 39.8 % at 1 SE.
+  - With drift 0.5: oracle 100 % of 2,000 seeds at 1, 1.5 and 2 SE, proxies 100 % of 300 seeds, and golden 1's
+    `n_windows` stays 6.
+  - The oracle test asserts at least 99 % of 200 seeds at `BEAT_SE`.
+- **C3.** Conformal intervals use Q2's step-normalised score (the draft's pooling of raw errors goes).
+  - The check recomputes the deliverable bounds, rule (iv) is not applied to conformal, and `interval_method` follows the
+    pre-registered rule.
+  - Failing case: trap 11's process with the drift forecaster has 80 % intervals covering 98.9 % at step 1 and 65.3 % at
+    step 12.
+- **C4.** The band for model intervals is `max(tolerance, 1.645·√(ℓ(1−ℓ)/W))`.
+  - Failing case: on trap 11's process, perfectly calibrated Gaussian intervals warn on 38.6 % of runs at ±0.1.
+- **C5.** `dq.outlier_share` becomes `fc.outlier_share`, with Q5's remainder rule.
+  - Failing case: the drafted Hampel warns on 100 % of clean trap 11 series (14.6 % flagged) and flags 0 % of 8σ spikes on
+    golden 1.
+- **C6.** Guerrero is end-aligned with tolerant argmin acceptance, and the full-history λ is verified at forecast.
+  - Failing case: two grid λ whose CV differ by 1 ulp fail an analyst whose arithmetic is correct.
+  - Second failing case: a full-history λ chosen freely passes today.
+- **C7.** `e_min = max(h, 2m, m + 8)` and the default `W` formula change as in Q6.
+  - Failing case: n 40, m 12, h 4 gates, although W 4 fits.
+- **C8.** An inferred m must satisfy `n_obs ≥ min_seasons·m`.
+  - Failing case: 500 daily points with m 365. This is an analyst error caught by a gate, which joins L4.
+  - I now **support L4's split**: a retry-class `fc.diagnostics_traced` for the arithmetic and analyst-choice conditions,
+    with `fc.regular_frequency` kept for the owner-facing gap, duplicate and grid rules.
+- **C9.** `ensemble_mean`'s members are pre-registered as exactly `[ets_auto, arima_auto, theta]`. If any is not `ok`, the
+  ensemble is `failed`; members are never re-picked.
+  - Failing case: "the top baselines" picked on the backtest that then scores them is a fork.
+  - On trap 11 it raised the 1-SE false-pass rate from 9.0 % to 10.5 % (400 seeds; at 2 SE both are about 1 %, within
+    noise). The effect is small, but the fork is real.
+- **C10.** Conformal ranks use exact rationals, `Fraction(str(ℓ))`.
+  - Failing case: ℓ 0.035 at N 199 gives 8 in floats and 7 exactly. There are 197 mismatches over 999 three-decimal levels
+    × N ≤ 1,000, and none at 0.8, 0.9, 0.95 or 0.99.
+- **C11.** `ts_forecast_checks.v1` gains `model_spec`, and K is derived from it (Q3).
+  - Failing case: an analyst stating K = 0 for a SARIMA(2,1,1)(1,1,1) turns a warn into a pass.
+- **C12. Golden 1's `expect.checks` leaves out the three warn-class statistical ids.**
+  - The ids are `fc.residual_autocorrelation` (a 5 % test by construction), `fc.interval_coverage` (0-0.2 % measured on golden 1) and
+    `fc.outlier_share` (2 % measured).
+  - Asserting `pass` on one seed is the seed-dependent truth §7 forbids.
+  - Their rates are pinned in the generator's oracle test instead.
+- **C13. Doc and text.**
+  - EVALUATION §4 row 11 and cookbook :316-319 change as in Q1.
+  - The cookbook's "widen by conformal scaling" (:333) becomes "intervals are model-based when their backtest coverage is
+    inside the band at every level, else step-normalised conformal; the report says which".
+  - `ts_diagnostics.v1` `outliers.method` becomes `remainder_mad`.
+  - No new error code is needed: `metric_undefined`, `forecast_checks_invalid` and `lags_too_few` are already in §18.3's
+    list.
+
+**Unchanged, confirmed.**
+- §18.3's grid order, scores, gap handling and origin formula; the 1-SE selection rule as pre-registered; the sMAPE
+  convention; Q7's gate; Q9's drop.
+- §18.7: these rulings add no step and no entry, and C5 is a rename.
+
+**Scripts** (tmp/w30_q/): ranks.py, models.py, gate_sim.py, oracle_sim.py, g1trend.py, conf_sim.py, conf_sim2.py,
+conf_sim3.py, conf_sim4.py, hampel_sim.py, hampel_sim2.py, last.py, each with its `*_out.txt`. No pytest was run, because the
+task named no test paths.
+
+### 18.14 Erratum (2026-11-30, the lead, checkpoint C1): the threshold check binds the locked rule; the recipe check's fixture profile
+
+1. `model.threshold_from_validation` (17.5's table; amends the rows at lines 3841, 4223 and 4415, which bind `choice: $artifact.final_choice`
+   only) now also binds `rule: $args.rule` and `cost_ratio: $args.cost_ratio`, both defaulting to null on the entry. A cookbook
+   passes the pre-registered values (`ml.tabular_classification` 1.5.0: `$prereg.threshold_rule`, `$prereg.cost_ratio`). With a rule the
+   check fails when `threshold.rule` differs from it and, for `cost`, when `threshold.cost_ratio` is not exactly the locked
+   (positive) ratio; with `rule` null nothing is compared and the message says so. `final_choice.v1`'s `threshold.rule` is
+   the enum `f1_max`, `youden`, `cost`.
+2. The recipe check's `table_no_row` rule (section 9.2, which names 8.3 (b)'s table rule) reads the cookbook's own fixture profile
+   `contracts/golden/data_profile.<cookbook id>.json` when that file exists, else the shared `contracts/golden/data_profile.v1.json`;
+   an explicit `profile` argument still serves every recipe. `data_profile.ml.tabular_classification.json` is the kernel profile
+   of that cookbook's known-signal golden table.
+
+### 18.15 Erratum (2026-11-30, the lead, checkpoint C1, L-167): a masked `DSA_CHECKS` line; `split_spec.v1`'s fields in the pack text
+
+1. §3 step 3 said the `DSA_CHECKS` line survives `mask_pii` because it holds only ids, statuses and hex; the "not verified"
+   note in the bake-off section left that open. Live demo (c) showed otherwise: under `redacted` presidio read the line as
+   `DSA_CHECKS {"<ORGANIZATION>"}`. Step 4 now reads: under masking, one line holding a mask token (`<[A-Z][A-Z_]*>`, the
+   replacement `dsa_kernel.pii.mask` writes) is not compared at all, and `checks.json`, bound by the collected sha256, alone
+   gives the ids and statuses; every other line failure is still `checks_output_invalid: line`. Unmasked rounds are unchanged.
+   Code: `tools/check_tools.py` (c5, 21c7339).
+2. `ml.validation_design` 1.1.0 → 1.1.1 (amends the split_spec.v1 entry of the L-33 bump): no cell can read a pack's template,
+   so step 6 of the pack text now names every field `split_spec.v1.schema.json` requires (`schema_version`, `method_choice`,
+   `scheme`, `n_splits`, `repeats`, `tuning`, `holdout`, `holdout_fingerprint`, `holdout_fingerprint_basis`,
+   `fold_assignment_digest`, `checks`, `seed`) and its optional ones; `test_wave1_ml` fails when a required field is missing
+   from the text. The template is unchanged.
+3. `ml.evaluation` 1.0.0 → 1.0.1, the same cause: demo (c) run 3 passed `split` and `features`, then its `baselines` output
+   read `{"baseline_metrics": [{"model": ...}]}` where `cv_metrics.v1` has `models: [{name, ...}]`, so
+   `model.implausible_score` gave `metrics_invalid` and the step gated for review. §1 of the pack text now names every field
+   `cv_metrics.v1`, `final_choice.v1` and `classification_metrics.v1` require, at every depth; `test_wave1_ml` fails when one
+   is missing. Templates and checks unchanged.
+4. Named gap C1-G2, not fixed here: under `redacted` the checks.run filter (M5a §7.3) withholds a `schema.json` message, whose
+   text is template-only, so a fix round learns nothing about which field failed. A change needs a security review.
+
+### 18.16 Erratum (2026-11-30, the lead with the owner's go, checkpoint C1, L-167): `final_choice.v1` takes the `prereg` echo; the calibration rule is checked
+
+1. Compile stage 6 (M5a 4.2) gives every confirmatory analyst step with a `result.json` output the gating
+   `stat.prereg_followed`, which needs a `prereg` member in one of those outputs. `finalize`'s only `result.json` is
+   `final_choice`, and `final_choice.v1` was `additionalProperties: false` at the root, so no run could pass `finalize` (live
+   demo (c) run 5 gated there with `no_member`). `final_choice.v1` now has an optional root `prereg` (an object: the analyst
+   charter's echo of the `# prereg` line). Nothing else at any depth is added; the no-holdout-field rule stands.
+2. The pre-registered `calibration_method_rule` (`sigmoid_if_pooled_oof_rows_below_1000_else_isotonic`) had no check: run 5
+   fitted isotonic on 960 pooled out-of-fold rows. `final_choice.v1`'s `calibration` gains an optional `n_oof_rows` (an
+   integer, at least 1), and `model.calibration_reported` takes `rule` (`$args.rule`, default null): with a rule it fails when
+   `n_oof_rows` is absent or below 1, or the method is not the one the rule names for that count. The count is the analyst's
+   statement, like every number in the pack (§17.5's residual). `ml.tabular_classification` 1.5.0 → 1.5.1 hands
+   `$prereg.calibration_method_rule` to the check in `finalize`; `ml.evaluation` 1.0.1 → 1.0.2 names both fields in its text.
+   The trap 21 twin's `final_choice` gains `n_oof_rows: 1600` (2000 rows minus the 400-row holdout, no purge).

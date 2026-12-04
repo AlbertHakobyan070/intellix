@@ -595,3 +595,51 @@ def test_the_media_timeout_is_read_from_its_variable_and_a_bad_value_names_it():
     for bad in ("0", "-5", "soon", "nan", "inf"):
         with pytest.raises(GatewayConfigError, match="DSA_TELEGRAM_MEDIA_TIMEOUT_S"):
             media_timeout_s({"DSA_TELEGRAM_MEDIA_TIMEOUT_S": bad})
+
+
+# --- the form row (docs/contracts/M7.md §32.5, UX-2; ADR-0018 1.4) ---------------------------------------------------------
+
+CONSOLE = "https://console.example.invalid"
+GATE = "gate_01JE0000000000000000000002"
+BATCH = "b_01JE0000000000000000000003"
+OPTION = Button(text="✅ Use defaults", callback_data="q:default:01JE0000000000000000000003")
+
+
+def linked(kind: str, buttons=((OPTION,),), console: str | None = CONSOLE, row_kind: str = "tg.send"):
+    consumer = OutboxConsumer(None, None, owner_id=OWNER_ID, gate=ChatGate(), media_timeout_s=1.0, console_url=console)
+    return consumer._linked({"id": 1, "kind": row_kind}, buttons, kind, RUN, GATE, BATCH, "fit.model")
+
+
+@pytest.mark.parametrize(("kind", "name", "route"), [
+    ("question", "Answer in the form", f"%2Frun%2F{RUN}%2Fgate%2F{BATCH}"),
+    ("gate", "Review in the form", f"%2Frun%2F{RUN}%2Fgate%2F{GATE}"),
+], ids=["question", "gate"])
+def test_a_question_or_gate_card_gets_the_form_row_first_named_for_its_kind(kind, name, route):
+    rows = linked(kind)
+    assert [[(b.text, b.web_app_url) for b in row] for row in rows] == [[(name, f"{CONSOLE}/?r={route}")],
+                                                                        [(OPTION.text, None)]]
+    assert rows[1] == (OPTION,)                                              # the builder's rows follow, unchanged
+    (only,) = linked(kind, buttons=())
+    assert [b.text for b in only] == [name]
+
+
+@pytest.mark.parametrize("kind", ["question", "gate"])
+def test_a_closed_card_keeps_open_in_console_last_and_an_open_edit_keeps_the_form_row(kind):
+    """An edit with no buttons left (settled, cancelled, hidden) has nothing to answer: the neutral row, last, as before §32.5.
+    An edit that still has buttons (a partly settled batch, a restored gate) keeps the form row first."""
+    (closed,) = linked(kind, buttons=(), row_kind="tg.edit")
+    assert [b.text for b in closed] == ["Open in console"]
+    still_open = linked(kind, row_kind="tg.edit")
+    name = {"question": "Answer in the form", "gate": "Review in the form"}[kind]
+    assert [b.text for b in still_open[0]] == [name] and still_open[1] == (OPTION,)
+
+
+@pytest.mark.parametrize("kind", ["result", "problem"])
+def test_a_result_or_problem_card_keeps_open_in_console_as_its_last_row(kind):
+    rows = linked(kind)
+    assert rows[0] == (OPTION,) and [b.text for b in rows[-1]] == ["Open in console"] and len(rows) == 2
+
+
+@pytest.mark.parametrize("kind", ["question", "gate", "result", "problem", "notice", None])
+def test_without_a_console_no_card_gets_a_row(kind):
+    assert linked(kind, console=None) == ((OPTION,),)

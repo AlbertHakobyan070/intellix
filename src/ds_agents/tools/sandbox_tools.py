@@ -2,6 +2,8 @@
 
 Contract:
 - `SandboxExecArgs` / `Collect` are section 5.1's models (`COLLECT_PATH` and `COLLECT_ASK_BYTES` are this module's).
+  `sandbox.exec` refuses a collect under a step output of a `PROFILER_ONLY_KINDS` kind (M7 section 32.8): only
+  profiler.profile's fixed cell writes `profile.json` and `table_preview.json`.
   `SANDBOX_EXEC` is the `ToolImpl`; `register()` adds it (M4-7's `production_deps` calls it behind its once-guard: importing
   registers nothing).
 - **`prepare`** (`prepare_kernel`): one durable `sandbox.kernel` call per round, repeated until `ready`, `refused` or the step's
@@ -49,7 +51,7 @@ from ds_agents.budget.reservation import CapExceeded
 from ds_agents.events.append import append_event
 from ds_agents.events.models import OutputEntry
 from ds_agents.plan.canonical import jcs, step_seed
-from ds_agents.plan.ir import Frozen, Json, NameStr
+from ds_agents.plan.ir import PROFILER_ONLY_KINDS, Frozen, Json, NameStr
 from ds_agents.policy.data_policy import AGG_MIME
 from ds_agents.sandboxd.client import SandboxClient
 from ds_agents.sandboxd.contract import (
@@ -101,6 +103,9 @@ CollectKind = Literal[
     "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
     "engines_snapshot.json", "file.blob",
 ]
+# M7 section 32.8: plan.ir's PROFILER_ONLY_KINDS are written only by profiler.profile's fixed cell. Collect refuses them as its
+# own kind, and sandbox.exec refuses a collect under a step output declared with one (whatever the Collect's kind); the runtime's
+# submit refuses binding one (32.14.3 ruling 5.2).
 
 
 class Collect(Frozen):
@@ -763,11 +768,14 @@ async def run_cell(call: tools.ToolCall, *, code: str, collect: Sequence[Collect
 async def _run_exec(call: tools.ToolCall) -> tools.ToolOutput:
     args = call.args
     assert isinstance(args, SandboxExecArgs)
-    outputs = {o.name for o in call.ctx.step.outputs}
+    kinds = {o.name: o.kind for o in call.ctx.step.outputs}
     for c in args.collect:                                                        # artifact.write's rule (M3b section 5.2)
-        if c.name not in outputs and not c.name.startswith(SCRATCH_PREFIX):
+        if c.name not in kinds and not c.name.startswith(SCRATCH_PREFIX):
             raise ToolError(f"collect name {c.name!r} is not an output of step {call.ctx.step.id} "
-                            f"({', '.join(sorted(outputs)) or 'none'}) and not a scratch name ({SCRATCH_PREFIX}...)")
+                            f"({', '.join(sorted(kinds)) or 'none'}) and not a scratch name ({SCRATCH_PREFIX}...)")
+        if kinds.get(c.name) in PROFILER_ONLY_KINDS:            # the runtime registers the declared kind, not the Collect's
+            raise ToolError(f"collect name {c.name!r} is an output of kind {kinds[c.name]}, "
+                            "written only by profiler.profile's fixed cell")
     return await run_cell(call, code=args.code, collect=args.collect)
 
 

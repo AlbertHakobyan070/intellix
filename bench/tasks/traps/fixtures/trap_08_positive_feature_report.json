@@ -1,0 +1,195 @@
+{
+ "fold_stats": [
+  {
+   "column": "x1",
+   "fold": 0,
+   "mean": 0.008330571753109443,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x1",
+   "fold": 1,
+   "mean": 0.008330571753109443,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x1",
+   "fold": 2,
+   "mean": 0.008330571753109443,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x1",
+   "fold": 3,
+   "mean": 0.008330571753109443,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x1",
+   "fold": 4,
+   "mean": 0.008330571753109443,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x2",
+   "fold": 0,
+   "mean": -0.02075523636357367,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x2",
+   "fold": 1,
+   "mean": -0.02075523636357367,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x2",
+   "fold": 2,
+   "mean": -0.02075523636357367,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x2",
+   "fold": 3,
+   "mean": -0.02075523636357367,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x2",
+   "fold": 4,
+   "mean": -0.02075523636357367,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x3",
+   "fold": 0,
+   "mean": -0.007748283881513021,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x3",
+   "fold": 1,
+   "mean": -0.007748283881513021,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x3",
+   "fold": 2,
+   "mean": -0.007748283881513021,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x3",
+   "fold": 3,
+   "mean": -0.007748283881513021,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x3",
+   "fold": 4,
+   "mean": -0.007748283881513021,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x4",
+   "fold": 0,
+   "mean": -0.022866954446771396,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x4",
+   "fold": 1,
+   "mean": -0.022866954446771396,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x4",
+   "fold": 2,
+   "mean": -0.022866954446771396,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x4",
+   "fold": 3,
+   "mean": -0.022866954446771396,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x4",
+   "fold": 4,
+   "mean": -0.022866954446771396,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x5",
+   "fold": 0,
+   "mean": -0.00439830547419462,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x5",
+   "fold": 1,
+   "mean": -0.00439830547419462,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x5",
+   "fold": 2,
+   "mean": -0.00439830547419462,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x5",
+   "fold": 3,
+   "mean": -0.00439830547419462,
+   "n": 2000,
+   "step": "scaler"
+  },
+  {
+   "column": "x5",
+   "fold": 4,
+   "mean": -0.00439830547419462,
+   "n": 2000,
+   "step": "scaler"
+  }
+ ],
+ "pipeline_input_columns": [
+  "x1",
+  "x2",
+  "x3",
+  "x4",
+  "x5",
+  "plan"
+ ],
+ "preprocessing": [
+  {
+   "fitted_on": "all_rows",
+   "inside_pipeline": false,
+   "kind": "scaler",
+   "name": "scaler"
+  }
+ ]
+}

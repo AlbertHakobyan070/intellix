@@ -10,6 +10,12 @@ Contract:
 - Model validators check field formats, ranges and the sort/uniqueness rules the contract marks, nothing more. Plan-level rules
   (acyclic, ids unique, every input bound, ...) are the validator codes V001-V016 of M3.
 - A choose `OwnerAsk` may be late-bound (`options_from`, M5-6b): its options are read at run time from an input.
+- `PlanRevision.selection` (M7 §32.6) records how the cookbooks were chosen: `classified` (the default, left out of the digest
+  at its default) or `owner_pinned` (the owner pinned the cookbook; inside the digest, a recorded choice, D7). It is left out
+  of a dump at its default, so an unpinned plan's stored IR and every golden that dumps one stay byte-equal.
+- `Preregistration.rows_seen_before_lock` (M7 §32.9, M4b Revision 30 item 4) is the sorted names of the run's inputs whose rows
+  the owner viewed before the lock: a fact about the owner, not an analysis choice. Left out of a dump (and so of the digest)
+  at its default `()`, so every stored IR and digest without it is unchanged.
 - The condition AST (`Cond`, section 2.6) lives here because `Step.when` needs it; `ds_agents.plan.conditions` re-exports it
   and adds the parser, the renderer and the evaluator.
 
@@ -124,7 +130,12 @@ ArtifactKind = Literal[                                  # closed; later milesto
     "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
     "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
     "engines_snapshot.json", "file.blob", "report.html", "report.pdf",
+    "table_preview.json",                                # M7 section 32.8
 ]
+# M7 sections 32.8 and 32.14.3 (5.2, 5.3): kinds only profiler.profile's fixed cell (a tool step) writes. An agent step's submit
+# refuses a declared output of one (engine/runtime.py), a free step with one is C011 (plan/compiler.py), and sandbox.exec
+# refuses a collect under one (tools/sandbox_tools.py).
+PROFILER_ONLY_KINDS: frozenset[str] = frozenset({"profile.json", "table_preview.json"})
 
 # --- the condition AST (section 2.6) ---------------------------------------------------------------------------------------
 
@@ -387,6 +398,7 @@ class Preregistration(Frozen):
     exploratory_allowed: bool = True
     outcome_blind_profile: bool = True
     locked: dict[str, Json] = {}                        # every other key a cookbook's block locks; in the digest (D7)
+    rows_seen_before_lock: tuple[NameStr, ...] = Field(default=(), exclude_if=lambda v: v == ())   # M7 §32.9: a fact, sorted
 
     @field_validator("hypotheses")
     @classmethod
@@ -492,6 +504,8 @@ class PlanRevision(Frozen):
     preregistration: Preregistration | None
     choices: tuple[MethodChoice, ...] = ()              # sorted by choice_id, unique
     steps: tuple[Step, ...]                             # plan order (a scheduling tie-break, M3); order is meaningful
+    # M7 §32.6: how the cookbooks were chosen; left out of a dump at its default, so an unpinned plan dumps as before
+    selection: Literal["classified", "owner_pinned"] = Field(default="classified", exclude_if=lambda v: v == "classified")
 
     @model_validator(mode="after")
     def _revision_and_sorted_collections(self) -> PlanRevision:

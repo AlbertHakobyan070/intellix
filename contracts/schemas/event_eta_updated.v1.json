@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "StepEta": {
+      "additionalProperties": false,
+      "properties": {
+        "p50_s": {
+          "minimum": 0,
+          "title": "P50 S",
+          "type": "number"
+        },
+        "p80_s": {
+          "minimum": 0,
+          "title": "P80 S",
+          "type": "number"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "p50_s",
+        "p80_s"
+      ],
+      "title": "StepEta",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "basis": {
+      "enum": [
+        "history",
+        "prior"
+      ],
+      "title": "Basis",
+      "type": "string"
+    },
+    "draws": {
+      "minimum": 1,
+      "title": "Draws",
+      "type": "integer"
+    },
+    "method": {
+      "enum": [
+        "monte_carlo",
+        "critical_path"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "n": {
+      "minimum": 0,
+      "title": "N",
+      "type": "integer"
+    },
+    "owner_wait": {
+      "title": "Owner Wait",
+      "type": "boolean"
+    },
+    "p50_s": {
+      "minimum": 0,
+      "title": "P50 S",
+      "type": "number"
+    },
+    "p80_s": {
+      "minimum": 0,
+      "title": "P80 S",
+      "type": "number"
+    },
+    "queue_s": {
+      "default": 0.0,
+      "minimum": 0,
+      "title": "Queue S",
+      "type": "number"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "seed": {
+      "exclusiveMaximum": 9007199254740992,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StepEta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "revision",
+    "p50_s",
+    "p80_s",
+    "basis",
+    "n",
+    "owner_wait",
+    "method",
+    "seed",
+    "draws"
+  ],
+  "title": "EtaUpdated",
+  "type": "object"
+}

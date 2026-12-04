@@ -5,6 +5,7 @@ title: A/B test, design or confirmatory analysis (compile fixture modelled on th
 area: stats
 status: stable
 tier_min: T2
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.statistics
 match:
   intents: [ab_test]
@@ -12,15 +13,15 @@ match:
   data_kinds: [tabular.events]
   question_kinds: [empirical]
 params:
-  mode: {type: enum, values: [design, analyze], required: true}
-  metric: {type: column_ref, required_if: "params.mode == 'analyze'"}
-  control_arm: {type: string, required_if: "params.mode == 'analyze'"}
-  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2}
-  sided: {type: enum, values: [two, one_greater, one_less], default: two}
-  planned_ratios: {type: "list[float]", default: null}
-  guardrails: {type: column_list, default: []}
-  stop_rule: {type: enum, values: [fixed_horizon, sequential_msprt], default: fixed_horizon}
-  horizon: {type: int, min: 1, default: 7}
+  mode: {type: enum, values: [design, analyze], required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  metric: {type: column_ref, required_if: "params.mode == 'analyze'", label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  control_arm: {type: string, required_if: "params.mode == 'analyze'", label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  sided: {type: enum, values: [two, one_greater, one_less], default: two, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  planned_ratios: {type: "list[float]", default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  guardrails: {type: column_list, default: [], label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  stop_rule: {type: enum, values: [fixed_horizon, sequential_msprt], default: fixed_horizon, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  horizon: {type: int, min: 1, default: 7, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires:
   - {name: events, kind: dataset.tabular, contract: tabular.v1, when: "params.mode == 'analyze'"}
 produces:

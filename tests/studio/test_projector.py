@@ -711,7 +711,7 @@ def test_p7_every_registered_kind_has_a_mapping_or_is_an_explicit_no_op():
     assert p.NO_EFFECT == {
         "run.draining", "budget.reserved", "run.forked", "run.fenced", "run.claimed", "call.reissued_uncommitted",
         "step.slot_acquired", "step.continued", "step.quota_wait", "tool.refused", "check.pass", "plan.deviation",
-        "sandbox.measurement_invalid", "sandbox.cpu_unattributed", "hook.fired", "hook.paused"}
+        "sandbox.measurement_invalid", "sandbox.cpu_unattributed", "hook.fired", "hook.paused", "data.rows_viewed"}
 
 
 @pytest.mark.parametrize("kind", sorted(load_event_kinds()))

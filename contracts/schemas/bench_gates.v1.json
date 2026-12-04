@@ -1,0 +1,648 @@
+{
+  "$defs": {
+    "AgreementGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_items": {
+          "minimum": 1,
+          "title": "Min Items",
+          "type": "integer"
+        },
+        "min_kappa": {
+          "title": "Min Kappa",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "prevalence_pe": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Prevalence Pe",
+          "type": "number"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "min_kappa",
+        "min_items",
+        "prevalence_pe"
+      ],
+      "title": "AgreementGate",
+      "type": "object"
+    },
+    "CostGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "max_cost_mult": {
+          "exclusiveMinimum": 0,
+          "title": "Max Cost Mult",
+          "type": "number"
+        },
+        "max_p50_latency_mult": {
+          "exclusiveMinimum": 0,
+          "title": "Max P50 Latency Mult",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "max_cost_mult",
+        "max_p50_latency_mult"
+      ],
+      "title": "CostGate",
+      "type": "object"
+    },
+    "DeterminismGate": {
+      "additionalProperties": false,
+      "properties": {
+        "compiles": {
+          "minimum": 1,
+          "title": "Compiles",
+          "type": "integer"
+        },
+        "hash_seeds": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Hash Seeds",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Share",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "min_share",
+        "compiles",
+        "hash_seeds"
+      ],
+      "title": "DeterminismGate",
+      "type": "object"
+    },
+    "EtaGate": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage_80": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          ],
+          "title": "Coverage 80",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_n": {
+          "minimum": 1,
+          "title": "Min N",
+          "type": "integer"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "source": {
+          "const": "v_eta_recent",
+          "title": "Source",
+          "type": "string"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        },
+        "window": {
+          "minimum": 1,
+          "title": "Window",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "source",
+        "window",
+        "min_n",
+        "coverage_80"
+      ],
+      "title": "EtaGate",
+      "type": "object"
+    },
+    "FilesGate": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "files"
+      ],
+      "title": "FilesGate",
+      "type": "object"
+    },
+    "GroundingGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_precision": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Precision",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "min_precision"
+      ],
+      "title": "GroundingGate",
+      "type": "object"
+    },
+    "ShareGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Share",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "min_share"
+      ],
+      "title": "ShareGate",
+      "type": "object"
+    },
+    "SuccessGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "level": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Level",
+          "type": "number"
+        },
+        "lower_bound_above": {
+          "title": "Lower Bound Above",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "lower_bound_above",
+        "level"
+      ],
+      "title": "SuccessGate",
+      "type": "object"
+    },
+    "TrapGate": {
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "items": {
+            "enum": [
+              "hermetic",
+              "live",
+              "ops"
+            ],
+            "type": "string"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "min_n": {
+          "minimum": 1,
+          "title": "Min N",
+          "type": "integer"
+        },
+        "min_recall": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Recall",
+          "type": "number"
+        },
+        "needs_pg": {
+          "default": false,
+          "title": "Needs Pg",
+          "type": "boolean"
+        },
+        "runs": {
+          "items": {
+            "enum": [
+              "pr",
+              "push",
+              "nightly",
+              "weekly",
+              "release"
+            ],
+            "type": "string"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "suites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "layers",
+        "runs",
+        "min_recall",
+        "min_n"
+      ],
+      "title": "TrapGate",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cookbook_goldens": {
+      "$ref": "#/$defs/ShareGate"
+    },
+    "cost": {
+      "$ref": "#/$defs/CostGate"
+    },
+    "diag_n": {
+      "minimum": 1,
+      "title": "Diag N",
+      "type": "integer"
+    },
+    "eta_calibration": {
+      "$ref": "#/$defs/EtaGate"
+    },
+    "grounding_precision": {
+      "$ref": "#/$defs/GroundingGate"
+    },
+    "judge_agreement": {
+      "$ref": "#/$defs/AgreementGate"
+    },
+    "plan_determinism": {
+      "$ref": "#/$defs/DeterminismGate"
+    },
+    "replay_goldens": {
+      "$ref": "#/$defs/ShareGate"
+    },
+    "security_injection": {
+      "$ref": "#/$defs/FilesGate"
+    },
+    "suite_success": {
+      "$ref": "#/$defs/SuccessGate"
+    },
+    "trap_recall": {
+      "$ref": "#/$defs/TrapGate"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "diag_n",
+    "cookbook_goldens",
+    "plan_determinism",
+    "replay_goldens",
+    "security_injection",
+    "trap_recall",
+    "suite_success",
+    "grounding_precision",
+    "cost",
+    "eta_calibration",
+    "judge_agreement"
+  ],
+  "title": "GatesSpec",
+  "type": "object"
+}

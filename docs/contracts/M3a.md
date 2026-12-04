@@ -46,7 +46,7 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D7 | The `$` grammar. A reference is a whole string. `$params` is interpolated inside longer strings. Compile-time arithmetic needs a `$params` operand and is allowed in budgets and in tool and check `args`. Any other `$` (`$diagnostics`, an unknown root, an embedded late reference) is rejected | §2.3 |
 | M3a-D8 | `PlanRevision.params` is namespaced by cookbook id | §4.4 |
 | M3a-D9 | A `question` gate step whose fields are all params is a compile-time parameter question (`NeedsAnswers`). It asks only fields nobody supplied, with per-field defaults, each field once, and never becomes a plan step. A null in the selection supplies nothing. Violations win over questions | §4.3 |
-| M3a-D10 | T1 compiles the whole selected cookbook with `run.tier` in the condition context, and V012 requires exactly one executor step. `t1_selection()` is pure, with no LLM | §3, §5 |
+| M3a-D10 | T1 compiles the whole selected cookbook with `run.tier` in the condition context, and V012 requires exactly one executor step. `t1_selection()` is pure, with no LLM. *Note (2026-11-26, the lead, wave 25b; M4b Revision 30 item 1):* a T1 plan whose steps are all tool steps needs no executor (the data card) | §3, §5 |
 | M3a-D11 | References imply input bindings and dependencies, so step keys cover what a step reads. A source already bound under another name adds nothing. `$profile` needs the cookbook's own profiler step; no profile step is inserted | §4.4 |
 | M3a-D12 | A decision table whose inputs are known at compile time is evaluated then and recorded in `PlanRevision.choices`. Its tool step carries `choice_id`. Ties stay with the cookbook; M3a makes no compile-time `method.select` call | §4.3 |
 | M3a-D13 | Critic placement. `critic.plan` runs in the plan lifecycle, outside the DAG. `critic.results` is the in-step `CriticSpec`. `critic.grounding` is a step inserted at T2+ and followed by a report gate that the scheduler opens, which does not auto-approve until M5 freezes the grounding verdict | §4.5, §6.3 |
@@ -262,11 +262,20 @@ class ParamSpec(Frozen):
     description: str | None = None
     required: bool = False
     required_if: str | None = None     # condition over params only
+    forbidden_if: str | None = None    # condition over params only (note of 2026-11-26 below); not in the "exactly one of" rule
     default: Json = None               # presence matters: model_fields_set tells "default: null" from no default
     values: tuple[str, ...] | None = None   # enum only, and required for enum
     min: float | None = None           # int and float, and the elements of list[int] / list[float]
     max: float | None = None
     # exactly one of: required true | required_if | default present
+    # Note (2026-11-26, the lead): `forbidden_if` is a condition over params in the language and evaluation of
+    # `required_if` (evaluated over the merged params). When it holds and the request (the selection or the answers) gives
+    # the param a non-null value, the compiler refuses with C003 "<cookbook>: param '<name>' is set, which <condition>
+    # forbids": it names the param, never a value. A null or absent value passes, and a default is not a value the request
+    # gives. It combines with required, required_if or default. A param whose required_if and forbidden_if can both hold for
+    # the same params is L004 at load, checked by enumerating the params both conditions read (absent, null and each value)
+    # when every one is an enum or a bool, up to 4096 assignments; over any other param the overlap is not checked at load
+    # (the limit). It is part of the front matter, so it enters the cookbook digest (2.8) only of a cookbook that declares it.
 
 class RequiresSpec(Frozen):
     name: str                          # NAME
@@ -1117,14 +1126,14 @@ Each code has at least one hermetic test.
 | V009 | every `CheckSpec.id` is in `catalogue.checks` | |
 | V010 | every skill is a loaded pack; every output `schema_id` is in `catalogue.schema_ids`; every table key is in `catalogue.tables`, in the pack its path names; every rubric is in a loaded pack. (`requires` contracts are checked at link time, §4.3 stage 5) | |
 | V011 | budgets fit (§4.6) | |
-| V012 | at T1, exactly one executor step: kind `agent_task`, `knowledge`, `free`, `map` or `reduce`. Tool and gate steps are not executors | |
+| V012 | at T1, exactly one executor step: kind `agent_task`, `knowledge`, `free`, `map` or `reduce`. Tool and gate steps are not executors. *Note (2026-11-26, the lead, wave 25b; M4b Revision 30 item 1):* V012 fails only on more than one executor, or on none while some step is not a tool step; a plan of tool steps only (`eda.data_card`) is valid, and no placeholder agent step is added | |
 | V013 | a `free` step has `gate.kind == "review"` with `when == "after"`, and `side_effect_max` ≤ L2 | |
 | V014 | the plan has at least one deliverable output. (A deliverable `produces` entry whose producer was dropped is reported by §4.3 stage 3) | |
 | V015 | under `local_only`, every role in `step_roles(step)` has an engine on a local provider: the primary or a fallback of its `ResolvedBinding`, where locality is read from `context.provider_locality` and a model id ending in `:cloud` or `-cloud` counts as cloud. `local` means this PC (L-50), so a provider on a home-network host does not count. A binding with `grounding` also needs its grounding provider to be local | `no local engine for role X` |
 | V016 | with `context.no_retention`, no role in `step_roles(step)` binds a model whose id, after stripping a `<provider>/` or `anthropic.` prefix, starts with `claude-fable-` or `claude-mythos-` | `role X binds M, which requires data retention` |
 | V017 | outcome-blind: when `preregistration.outcome_blind_profile` holds, every `profiler.profile` tool step that is not the lock step or a descendant of it has `args.outcome_blind == true` | |
 | V018 | late references resolve. Every `steps.` path in a `when` and every `$steps.` string in `args`, check `args` or the pre-registration names a plan step `P` (by the unique step-id prefix) that is an ancestor of the reader (of the lock step, for pre-registration values) and one of `P`'s outputs. When the reference goes past the output name, or is a `when` or pre-registration path (a fact, §6.5), that output's kind ends in `.json`. A further segment into a `method_choice.json` output must be a `MethodChoice` field | |
-| V019 | a step with a grant matching `sandbox.exec*` uses image `ds-py`, which must be in `plan.pins.images` | |
+| V019 | a step with a grant matching `sandbox.exec*` uses image `ds-py`, which must be in `plan.pins.images`; so does a `profiler.profile` tool step, whose cell runs in a ds-py kernel (note of 2026-11-26, the lead: `eda.data_card` is the first plan with no grant to pin it; the compiler pins `ds-py` for either) | |
 | V020 | under `local_only`, no grant and no tool step's own `tool` reaches beyond the PC (L-50: no cloud model and no home-network host): its first match in `context.tool_forwards_to` is not `cloud`, not `shared_vault`, and not `provider:<p>` with `context.provider_locality.get(p) != "local"`, so a provider that is not configured counts as cloud. A tool with no match passes: V020 fails open until M3-4's registry makes `forwards_to` a required field. `cloud_ok` and `redacted` ignore the table. V020 only validates; it changes no IR field, pin or digest (M3a-D46) | `tool X reaches P` |
 | V021 | beside V018, for the pre-registration: every `$prereg.` string, at any depth of a step's `args` or of its checks' `args`, belongs to a confirmatory step, and its first segment after `$prereg.` names a field of M1's `Preregistration` or a key of its `locked`. At run time M3-4 reads `$prereg.<k>…` from that field, else from `locked[<k>]` | |
 
@@ -1136,6 +1145,16 @@ Each code has at least one hermetic test.
 - `critic_grounding` for `critic.grounding`.
 
 A role missing from the snapshot is V015 under `local_only` and is ignored otherwise.
+
+*Note (2026-11-26, the lead), F6 of the owner's session.* A `local_only` data card run failed at `intake.t0` with "V015:
+no local engine for role data.profile_summary": `step_roles` gives `profiler.profile` that role, which the profiler
+service never calls (the data card makes no model call, M4b Revision 30 item 1). V015 now skips, under `local_only`, the one
+(tool, role) pair of `validator.V015_EXEMPT`: `data.profile_summary` of a step whose own tool is `profiler.profile`. Its
+failure policy is skip_item (the raw profile is shown), and the facade refuses every cloud engine under `local_only`
+(M3-4), so no cloud call can follow. Every other role is checked as before, a skippable one included: a `knowledge.ask`
+tool step whose `knowledge.digest` has no local engine is still V015 (each digest would be skipped at run time and the
+step fail late), as is `data.profile_summary` brought by an agent, a grant or a critic. The `step_roles` table, policy.v1.json and the compile goldens
+are unchanged. No banner is added: the card has no AI summary under any policy, so nothing degrades.
 
 Not enforced (M3a-D23):
 - COOKBOOKS §9.6's "every output consumed or a deliverable": the exemplars' figures are by-products;
@@ -1882,3 +1901,13 @@ step-runtime side is M3b Revision 1. Re-pinned: the generated `contracts/schemas
 `$defs.ResolvedBinding.properties.carriage` (`enum ["json", "native"]`, default `"json"`), because `CompileRequest` embeds
 `ResolvedBinding`; regenerated with `DSA_WRITE_SCHEMAS=1` through `test_the_compile_request_schema_is_the_generated_one`.
 Nothing else in this file changes.
+
+**Revision 2 (2026-12-04, the lead, L-168: a step's `usd` cap may differ by tier).** `BudgetSpec.usd` also takes a map from
+tier to number, `{T1: 0.21, T2: 0.60}`; the compiler (`_step_budget`) takes the run tier's entry, and a tier the map does not
+name is C008 (`budget.usd names no cap for tier <tier>`). A number, a `$params` reference and arithmetic are unchanged. Why:
+V011 holds a plan's step caps to 0.85 x its run budget, and the run budget is capped by the ledger's tier ceiling (T1 0.25), so
+a cookbook that compiles at T1 could not give a T2 run's LLM step room for a fix round (live demo (b): one analyze attempt cost
+0.19). The T1 ceiling and V011 are unchanged. Re-pinned: the generated `cookbook.v1.json`, `planner_selection.v1.json` and
+`compile_request.v1.json` gain the map member of `$defs.BudgetSpec.properties.usd`, regenerated with `DSA_WRITE_SCHEMAS=1`.
+Tests: `test_the_analyze_step_cap_follows_the_run_tier` (T1 0.21, T2 0.60) and
+`test_a_tier_the_usd_map_does_not_name_is_refused_with_c008` (tests/content/test_wave1.py).

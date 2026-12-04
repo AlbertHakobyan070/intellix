@@ -1,0 +1,769 @@
+{
+  "$defs": {
+    "Agreement": {
+      "additionalProperties": false,
+      "properties": {
+        "ac1": {
+          "title": "Ac1",
+          "type": "number"
+        },
+        "kappa": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Kappa"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "p_e": {
+          "title": "P E",
+          "type": "number"
+        },
+        "p_o": {
+          "title": "P O",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n",
+        "p_o",
+        "p_e",
+        "kappa",
+        "ac1"
+      ],
+      "title": "Agreement",
+      "type": "object"
+    },
+    "AgreementVerdict": {
+      "additionalProperties": false,
+      "properties": {
+        "agreement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Agreement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verdict": {
+          "enum": [
+            "measured",
+            "small_sample",
+            "prevalence"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict",
+        "agreement"
+      ],
+      "title": "AgreementVerdict",
+      "type": "object"
+    },
+    "Banner": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ],
+      "title": "Banner",
+      "type": "object"
+    },
+    "EtaCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage_80": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Coverage 80"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "coverage_80"
+      ],
+      "title": "EtaCoverage",
+      "type": "object"
+    },
+    "GroundingCount": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "minimum": 0,
+          "title": "Citations",
+          "type": "integer"
+        },
+        "resolved": {
+          "minimum": 0,
+          "title": "Resolved",
+          "type": "integer"
+        },
+        "supported": {
+          "minimum": 0,
+          "title": "Supported",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "citations",
+        "resolved",
+        "supported"
+      ],
+      "title": "GroundingCount",
+      "type": "object"
+    },
+    "HolmEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "p_adj": {
+          "title": "P Adj",
+          "type": "number"
+        },
+        "reject": {
+          "title": "Reject",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "p_adj",
+        "reject"
+      ],
+      "title": "HolmEntry",
+      "type": "object"
+    },
+    "Interval": {
+      "additionalProperties": false,
+      "properties": {
+        "b": {
+          "minimum": 1,
+          "title": "B",
+          "type": "integer"
+        },
+        "hi": {
+          "title": "Hi",
+          "type": "number"
+        },
+        "level": {
+          "title": "Level",
+          "type": "number"
+        },
+        "lo": {
+          "title": "Lo",
+          "type": "number"
+        },
+        "mean": {
+          "title": "Mean",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "se": {
+          "title": "Se",
+          "type": "number"
+        },
+        "seed": {
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mean",
+        "lo",
+        "hi",
+        "se",
+        "n",
+        "b",
+        "seed",
+        "level"
+      ],
+      "title": "Interval",
+      "type": "object"
+    },
+    "Paired": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_run_ids": {
+          "items": {
+            "pattern": "^bench_[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "title": "Baseline Run Ids",
+          "type": "array"
+        },
+        "delta": {
+          "$ref": "#/$defs/PairedDelta"
+        },
+        "k_base": {
+          "minimum": 0,
+          "title": "K Base",
+          "type": "integer"
+        },
+        "k_cand": {
+          "minimum": 0,
+          "title": "K Cand",
+          "type": "integer"
+        },
+        "mcnemar_b": {
+          "minimum": 0,
+          "title": "Mcnemar B",
+          "type": "integer"
+        },
+        "mcnemar_basis": {
+          "enum": [
+            "majority",
+            "rep1"
+          ],
+          "title": "Mcnemar Basis",
+          "type": "string"
+        },
+        "mcnemar_c": {
+          "minimum": 0,
+          "title": "Mcnemar C",
+          "type": "integer"
+        },
+        "mcnemar_p": {
+          "title": "Mcnemar P",
+          "type": "number"
+        },
+        "noise_margin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Noise Margin"
+        },
+        "se": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Se"
+        }
+      },
+      "required": [
+        "baseline_run_ids",
+        "delta",
+        "se",
+        "noise_margin",
+        "mcnemar_basis",
+        "mcnemar_b",
+        "mcnemar_c",
+        "mcnemar_p",
+        "k_base",
+        "k_cand"
+      ],
+      "title": "Paired",
+      "type": "object"
+    },
+    "PairedDelta": {
+      "additionalProperties": false,
+      "properties": {
+        "base_only": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Base Only",
+          "type": "array"
+        },
+        "cand_only": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Cand Only",
+          "type": "array"
+        },
+        "interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "interval",
+        "base_only",
+        "cand_only"
+      ],
+      "title": "PairedDelta",
+      "type": "object"
+    },
+    "Recall": {
+      "additionalProperties": false,
+      "properties": {
+        "hi": {
+          "title": "Hi",
+          "type": "number"
+        },
+        "k": {
+          "minimum": 0,
+          "title": "K",
+          "type": "integer"
+        },
+        "lo": {
+          "title": "Lo",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "k",
+        "n",
+        "lo",
+        "hi"
+      ],
+      "title": "Recall",
+      "type": "object"
+    },
+    "Spread": {
+      "additionalProperties": false,
+      "properties": {
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "q1": {
+          "title": "Q1",
+          "type": "number"
+        },
+        "q3": {
+          "title": "Q3",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n",
+        "median",
+        "q1",
+        "q3"
+      ],
+      "title": "Spread",
+      "type": "object"
+    },
+    "SuiteReport": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_latency_p50": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Baseline Latency P50"
+        },
+        "budget_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Budget Usd"
+        },
+        "cold": {
+          "minimum": 0,
+          "title": "Cold",
+          "type": "integer"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_usd": {
+          "title": "Cost Usd",
+          "type": "number"
+        },
+        "diag": {
+          "items": {
+            "enum": [
+              "n<10",
+              "no_baseline",
+              "judge_same_family"
+            ],
+            "type": "string"
+          },
+          "title": "Diag",
+          "type": "array"
+        },
+        "grounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroundingCount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grounding_precision": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Grounding Precision"
+        },
+        "judged": {
+          "minimum": 0,
+          "title": "Judged",
+          "type": "integer"
+        },
+        "k": {
+          "minimum": 0,
+          "title": "K",
+          "type": "integer"
+        },
+        "latency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "no_baseline": {
+          "title": "No Baseline",
+          "type": "boolean"
+        },
+        "paired": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paired"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pass_at_1": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pass_at_3": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pass At 3"
+        },
+        "rows": {
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "rubric_mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rubric Mean"
+        },
+        "same_family": {
+          "title": "Same Family",
+          "type": "boolean"
+        },
+        "skipped_budget": {
+          "minimum": 0,
+          "title": "Skipped Budget",
+          "type": "integer"
+        },
+        "skipped_setup": {
+          "minimum": 0,
+          "title": "Skipped Setup",
+          "type": "integer"
+        },
+        "skipped_tasks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skipped Tasks",
+          "type": "array"
+        },
+        "splits": {
+          "items": {
+            "enum": [
+              "dev",
+              "test"
+            ],
+            "type": "string"
+          },
+          "title": "Splits",
+          "type": "array"
+        },
+        "suite": {
+          "enum": [
+            "quick-qa",
+            "single-step",
+            "workflow",
+            "project",
+            "traps",
+            "external"
+          ],
+          "title": "Suite",
+          "type": "string"
+        },
+        "trap_recall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recall"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unjudged": {
+          "minimum": 0,
+          "title": "Unjudged",
+          "type": "integer"
+        },
+        "unjudged_reasons": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Unjudged Reasons",
+          "type": "object"
+        }
+      },
+      "required": [
+        "suite",
+        "splits",
+        "n",
+        "rows",
+        "k",
+        "pass_at_1",
+        "pass_at_3",
+        "rubric_mean",
+        "judged",
+        "unjudged",
+        "unjudged_reasons",
+        "skipped_budget",
+        "skipped_setup",
+        "skipped_tasks",
+        "trap_recall",
+        "grounding",
+        "grounding_precision",
+        "cost_usd",
+        "budget_usd",
+        "cost",
+        "latency",
+        "cold",
+        "baseline_latency_p50",
+        "same_family",
+        "no_baseline",
+        "diag",
+        "paired"
+      ],
+      "title": "SuiteReport",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agreement": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AgreementVerdict"
+      },
+      "title": "Agreement",
+      "type": "object"
+    },
+    "agreement_unavailable": {
+      "title": "Agreement Unavailable",
+      "type": "boolean"
+    },
+    "b": {
+      "minimum": 1,
+      "title": "B",
+      "type": "integer"
+    },
+    "banners": {
+      "items": {
+        "$ref": "#/$defs/Banner"
+      },
+      "title": "Banners",
+      "type": "array"
+    },
+    "bench_run_ids": {
+      "items": {
+        "pattern": "^bench_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "title": "Bench Run Ids",
+      "type": "array"
+    },
+    "eta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EtaCoverage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "holm": {
+      "additionalProperties": {
+        "$ref": "#/$defs/HolmEntry"
+      },
+      "title": "Holm",
+      "type": "object"
+    },
+    "improved_overall": {
+      "title": "Improved Overall",
+      "type": "boolean"
+    },
+    "ledger_openings": {
+      "minimum": 0,
+      "title": "Ledger Openings",
+      "type": "integer"
+    },
+    "seed": {
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "suites": {
+      "items": {
+        "$ref": "#/$defs/SuiteReport"
+      },
+      "title": "Suites",
+      "type": "array"
+    }
+  },
+  "required": [
+    "bench_run_ids",
+    "seed",
+    "b",
+    "suites",
+    "holm",
+    "improved_overall",
+    "agreement",
+    "agreement_unavailable",
+    "eta",
+    "banners",
+    "ledger_openings"
+  ],
+  "title": "BenchReport",
+  "type": "object"
+}

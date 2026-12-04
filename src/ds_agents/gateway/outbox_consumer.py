@@ -32,8 +32,10 @@ Contract:
   ``NetworkError`` and ``TimedOut`` retry after ``min(300, 5 * 3^(attempts-1))`` s. A database error propagates (the task ends
   the gateway).
 - Card deep links (docs/contracts/M7.md §8.6, M7-D11): with ``console_url`` set, every ``tg.send`` and ``tg.edit`` of a card
-  tracked as ``gate``, ``question``, ``result`` or ``problem`` that has no ``web_app`` button yet gets one last row,
-  ``[Open in console]``, a ``web_app`` button to ``console_route``'s route through §6.3's builder. A send reads the ids from
+  tracked as ``gate``, ``question``, ``result`` or ``problem`` that has no ``web_app`` button yet gets one row, a ``web_app``
+  button to ``console_route``'s route through §6.3's builder: for an open ``question`` or ``gate`` card (a send, or an edit that
+  still has buttons) the **first** row, named ``Answer in the form`` / ``Review in the form`` (M7 §32.5, ADR-0018 1.4); for
+  ``result``, ``problem`` and a closed card's edit (no buttons) the last row, ``[Open in console]``. A send reads the ids from
   its track; an edit from its target, else from the tracked message's ``core.tg_messages`` row (the step always from the row).
   ``notice`` and progress cards get none. A card with no run id, or with an id that does not fit its pattern, is sent as its
   builder made it, with one warning: never a broken link. The row is added at send time only: the stored payload, the dedupe
@@ -216,6 +218,7 @@ class ChatGate:
 # --- card deep links (M7 §8.6) ----------------------------------------------------------------------------------------------
 
 CONSOLE_BUTTON = "Open in console"
+FORM_BUTTON = {"question": "Answer in the form", "gate": "Review in the form"}     # M7 §32.5: the first row of these cards
 _RUN_ID, _GATE_ID = re.compile(RUN_ID), re.compile(GATE_ID)
 _BATCH_ID = re.compile(r"^b_[0-9A-HJKMNP-TV-Z]{26}$")   # engine/questions.py's batch ids (api/models.py's BatchIdStr)
 _ROUTED = frozenset({"gate", "question", "result", "problem"})
@@ -349,8 +352,10 @@ class OutboxConsumer:
 
     def _linked(self, row: dict, buttons: tuple[tuple[Button, ...], ...], kind: str | None, run_id: str | None,
                 gate_id: str | None, batch_id: str | None, step_id: str | None) -> tuple[tuple[Button, ...], ...]:
-        """§8.6: ``buttons`` with the one last ``[Open in console]`` row, or as they are. What is sent only: the payload and
-        the render sha keep the builder's buttons."""
+        """§8.6: ``buttons`` with the one console row, or as they are. An open ``question`` or ``gate`` card (a send, or an edit
+        that still has buttons) gets it **first**, named ``Answer in the form`` / ``Review in the form`` (M7 §32.5); ``result``,
+        ``problem`` and a closed card (an edit with no buttons: settled, cancelled, hidden) get ``[Open in console]`` last.
+        What is sent only: the payload and the render sha keep the builder's buttons."""
         if self._console is None or kind not in _ROUTED or _has_web_app(buttons):
             return buttons
         route = console_route(kind, run_id, gate_id=gate_id, batch_id=batch_id, step_id=step_id)
@@ -358,6 +363,10 @@ class OutboxConsumer:
             log.warning("outbox row %s gets no console link: its %s card has no run id or an id that does not fit its pattern",
                         row["id"], kind)
             return buttons
+        # ponytail: an edit of a batch whose open items are all free text without a default has no buttons either, so it gets
+        # the neutral row (same link, other name); exact needs the batch's open count on TgEdit (payloads.py, not UX-2's)
+        if kind in FORM_BUTTON and (row["kind"] == "tg.send" or buttons):
+            return ((Button(text=FORM_BUTTON[kind], web_app_url=deep_link(self._console, route)),), *buttons)
         return (*buttons, (Button(text=CONSOLE_BUTTON, web_app_url=deep_link(self._console, route)),))
 
     async def _send(self, row: dict, msg: TgSend) -> None:

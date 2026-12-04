@@ -1,0 +1,13 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: T0, n 60, live weekly (its replays are bench/replays/, gate replay_goldens); mined tasks are private (7.9), so none is listed here; Q1 B: k 1 outside release candidates.
+suite: quick-qa
+version: 1
+tier: T0
+target_n: 60
+layer: live
+cadence: weekly
+k: 1
+gating: true
+gates: [suite_success, grounding_precision, cost, judge_agreement]
+tasks: []
+private_tasks: true

@@ -11,6 +11,8 @@ Contract:
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 
 import httpx
@@ -32,6 +34,12 @@ from ds_agents.sandboxd.contract import (
 __all__ = ["SandboxClient"]
 
 _NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+log = logging.getLogger(__name__)
+# Total backoff for a ``kernel_not_ready`` answer: a cold first-run kernel (image start + agent handshake) took well under a
+# minute in live runs, and a step's wall budget is minutes, so 75 s (1+2+4+8, then 10 s each) rides out a cold start without
+# hiding an outage.
+_NOT_READY_WAIT_S = 75.0
+_NOT_READY_MAX_DELAY_S = 10.0
 
 
 class SandboxClient:
@@ -45,6 +53,22 @@ class SandboxClient:
 
     async def _request(self, method: str, path: str, *, ok: tuple[int, ...] = (200,), read_timeout: float | None = None,
                        **kw: Any) -> httpx.Response:
+        """A ``kernel_not_ready`` 409 means nothing ran (a cold kernel, a briefly silent Engine), so the identical request
+        (same body, hence the same ``cell_id``) is re-sent after a backoff, at most ``_NOT_READY_WAIT_S`` in all; the last
+        refusal then escapes unchanged."""
+        waited, delay = 0.0, 1.0
+        while True:
+            try:
+                return await self._request_once(method, path, ok=ok, read_timeout=read_timeout, **kw)
+            except SandboxRefused as refused:
+                if refused.body.code != "kernel_not_ready" or waited + delay > _NOT_READY_WAIT_S:
+                    raise
+                log.warning("sandboxd kernel_not_ready on %s %s; retrying in %.0fs (waited %.0fs)", method, path, delay, waited)
+                await asyncio.sleep(delay)
+                waited, delay = waited + delay, min(delay * 2, _NOT_READY_MAX_DELAY_S)
+
+    async def _request_once(self, method: str, path: str, *, ok: tuple[int, ...], read_timeout: float | None,
+                            **kw: Any) -> httpx.Response:
         if read_timeout is not None:
             kw["timeout"] = httpx.Timeout(read_timeout, connect=10.0)
         try:

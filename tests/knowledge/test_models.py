@@ -354,7 +354,8 @@ CONTRACT_CODES = {
     "noetrix_pre_033", "quote_unverified", "web_source_skipped", "web_parse_limit", "url_not_from_results", "source_url_refused",
     "items_truncated", "web_refused_policy", "argus_refused_policy", "query_blocked", "argus_off", "argus_down",
     "argus_busy_timeout", "argus_quota", "argus_failed", "argus_degraded", "argus_unjudged", "argus_relay_mode",
-    "owner_defaulted", "memory_structured_only"}
+    "owner_defaulted", "memory_structured_only",
+    "conflict_uncitable"}                                       # Erratum 3 section 19.1 item 3
 
 
 def test_the_warning_codes_are_the_names_of_the_contracts_table_and_every_one_has_a_banner_entry():
@@ -375,8 +376,9 @@ def test_banners_are_text_except_memory_structured_only_which_has_none_and_the_m
 def test_every_banner_is_the_contracts_text():
     contract = (ROOT / "docs" / "contracts" / "M6.md").read_text(encoding="utf-8")
     section = contract[contract.index("### 9.2 Named degradations"):contract.index("## 10. Data policy")]
+    erratum = contract[contract.index("### 19.1 G1"):contract.index("### 19.2 G2")]   # conflict_uncitable
     for text in {t for t in BANNERS.values() if t}:
-        assert f"| {text} |" in section, text
+        assert f"| {text} |" in section or f'"{text}"' in erratum, text
 
 
 # --- 4. Episode, PinMemory, the route models ------------------------------------------------------------------------
@@ -411,7 +413,7 @@ def test_the_route_table_is_the_trds_nine_rows_as_data():
     assert list(ROUTE_TABLE) == list(get_args(router.QuestionKind)) and len(ROUTE_TABLE) == 9
     assert {k: (r.primary, r.then) for k, r in ROUTE_TABLE.items()} == {
         "empirical": ("compute", ()), "method": ("noetrix", ("model",)), "procedure": ("noetrix", ("light_web",)),
-        "definition": ("noetrix", ("model",)), "current_fact": ("light_web", ("argus",)), "literature": ("argus", ("noetrix",)),
+        "definition": ("noetrix", ("model",)), "current_fact": ("light_web", ("argus",)), "literature": ("noetrix", ("argus",)),
         "owner_context": ("ask_owner", ("memory",)), "derivation": ("compute", ("noetrix",)),
         "tooling": ("light_web", ("noetrix",))}
     assert ROUTE_TABLE["empirical"].never == ("model", "noetrix", "light_web", "argus")
@@ -453,6 +455,8 @@ M6_TOOLS = {"noetrix.search", "noetrix.evidence_pack", "noetrix.chunk", "web.sea
 class FakeDeps:
     ground: object = None
     other: int = 1
+    knowledge: object = None                     # M6 W0k-b item 5: setup replaces it
+    question_timeout_s: int = 14400
 
 
 class Spy:
@@ -521,18 +525,16 @@ def test_a_replay_has_no_pool_so_it_registers_no_command_handler_and_a_thunk_tha
 
 def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(monkeypatch):
     monkeypatch.setattr(tool_registry, "_IMPLS", dict(tool_registry._IMPLS))     # M6-3 registers the noetrix tools: private table
-    stubs = M6_TOOLS - set(noetrix.TOOLS) - set(data_tools.TOOLS)                   # M6-3 and M6-4 are built
+    stubs = (M6_TOOLS - set(noetrix.TOOLS) - set(data_tools.TOOLS) - set(argus_client.TOOLS) - set(librarian.TOOLS)   # built
+             - {"evidence.lookup"})                                                                                  # L-168
     before = {n: tool_registry.implementation(n) for n in stubs}
     knowledge.setup(FakeDeps(), pool=None)
     assert {n: tool_registry.implementation(n) for n in stubs} == before
 
 
-def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
-    import asyncio
-    for coro in (librarian.sweep_loop(None),                                          # _extract: M6-4 built it
-                 researcher.Researcher().run(ctx=None, calls=None)):
-        with pytest.raises(NotImplementedError):
-            asyncio.run(coro)
+def test_the_researcher_is_built_its_run_a_coroutine_function():
+    import inspect
+    assert inspect.iscoroutinefunction(researcher.Researcher.run)                       # M6-1 built the last stub
 
 
 def test_the_gates_ground_runs_the_engines_grounding_unchanged(monkeypatch):

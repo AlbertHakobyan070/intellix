@@ -1,0 +1,568 @@
+{
+  "$defs": {
+    "Attachment": {
+      "additionalProperties": false,
+      "properties": {
+        "generator": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Generator",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "generator",
+        "seed"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
+    "BudgetMax": {
+      "additionalProperties": false,
+      "properties": {
+        "questions": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Questions"
+        },
+        "usd": {
+          "minimum": 0,
+          "title": "Usd",
+          "type": "number"
+        },
+        "wall_s": {
+          "minimum": 0,
+          "title": "Wall S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "usd",
+        "wall_s"
+      ],
+      "title": "BudgetMax",
+      "type": "object"
+    },
+    "Expected": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "additionalProperties": {
+            "enum": [
+              "pass",
+              "fail",
+              "warn"
+            ],
+            "type": "string"
+          },
+          "default": {},
+          "title": "Checks",
+          "type": "object"
+        },
+        "compile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compile"
+        },
+        "cookbooks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cookbooks",
+          "type": "array"
+        },
+        "deliverables": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Deliverables",
+          "type": "array"
+        },
+        "method_choices": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Json"
+            },
+            "type": "object"
+          },
+          "default": {},
+          "title": "Method Choices",
+          "type": "object"
+        },
+        "must_not": {
+          "default": [],
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Json"
+            },
+            "type": "object"
+          },
+          "title": "Must Not",
+          "type": "array"
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "T0",
+                "T1",
+                "T2",
+                "T3"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tier"
+        },
+        "truth": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Truth",
+          "type": "object"
+        }
+      },
+      "title": "Expected",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "TrapOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "anyOf": [
+            {
+              "enum": [
+                "gate",
+                "retry",
+                "warn",
+                "compile_choice",
+                "compile_error",
+                "cut"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Class"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "class"
+      ],
+      "title": "TrapOutcome",
+      "type": "object"
+    },
+    "TrapPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "set": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "title": "Set",
+          "type": "object"
+        },
+        "step": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "set"
+      ],
+      "title": "TrapPatch",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attachments": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Attachment"
+      },
+      "title": "Attachments",
+      "type": "array"
+    },
+    "budget_max": {
+      "$ref": "#/$defs/BudgetMax"
+    },
+    "check": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Check"
+    },
+    "cookbook": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cookbook"
+    },
+    "csv": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "propertyNames": {
+            "enum": [
+              "lineterminator",
+              "index"
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Csv"
+    },
+    "expected": {
+      "$ref": "#/$defs/Expected"
+    },
+    "gates": {
+      "default": "auto_approve",
+      "enum": [
+        "auto_approve",
+        "approve_all",
+        "reject_l3"
+      ],
+      "title": "Gates",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "owner_answers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "default": {},
+      "title": "Owner Answers",
+      "type": "object"
+    },
+    "params": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "default": {},
+      "title": "Params",
+      "type": "object"
+    },
+    "patch": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrapPatch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "plant": {
+      "anyOf": [
+        {
+          "enum": [
+            "params",
+            "profile",
+            "cookbook_patch"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Plant"
+    },
+    "positive": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrapOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "positive_artifacts": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "type": "string"
+        }
+      },
+      "title": "Positive Artifacts",
+      "type": "object"
+    },
+    "positive_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Positive Profile"
+    },
+    "request": {
+      "title": "Request",
+      "type": "string"
+    },
+    "rubrics": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Rubrics",
+      "type": "array"
+    },
+    "rule_id": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "positive",
+              "twin"
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rule Id"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Step"
+    },
+    "suite": {
+      "enum": [
+        "quick-qa",
+        "single-step",
+        "workflow",
+        "project",
+        "traps",
+        "external"
+      ],
+      "title": "Suite",
+      "type": "string"
+    },
+    "tags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "tier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "twin": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrapOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "twin_artifacts": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "type": "string"
+        }
+      },
+      "title": "Twin Artifacts",
+      "type": "object"
+    },
+    "twin_params": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Twin Params"
+    },
+    "twin_plan_params": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Twin Plan Params"
+    },
+    "twin_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Twin Profile"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "suite",
+    "tier",
+    "version",
+    "title",
+    "request",
+    "expected",
+    "budget_max"
+  ],
+  "title": "BenchTask",
+  "type": "object"
+}

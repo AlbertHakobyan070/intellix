@@ -99,6 +99,11 @@
       "title": "Source",
       "type": "string"
     },
+    "staged": {
+      "default": false,
+      "title": "Staged",
+      "type": "boolean"
+    },
     "tg_file_unique_id": {
       "anyOf": [
         {

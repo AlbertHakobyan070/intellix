@@ -117,9 +117,9 @@ async def test_pg_a_project_tightened_to_local_only_withholds_its_older_run_ever
             alias_url, identity_url = report["download_url"], before[f"/api/artifacts/{refs['identity']}"]["download_url"]
             preview = before[f"/api/artifacts/{refs['table']}/preview"]
             if born_under == "cloud_ok":
-                assert preview["rows"] == [["x@example.com", SENTINEL]]
+                assert preview["head"] == [{"n": 1, "cells": ["x@example.com", SENTINEL]}]
             else:
-                assert (preview["withheld"], preview["rows"]) == ("redacted", [])
+                assert (preview["withheld"], preview["head"], preview["tail"]) == ("redacted", [], [])
             last_seq = before[events]["last_seq"]
             async with client.get(f"/api/runs/{run}/stream", headers=BEARER) as stream:
                 assert stream.status == 200 and await frame(stream) == sse.RETRY

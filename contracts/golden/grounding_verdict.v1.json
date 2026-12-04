@@ -1,11 +1,11 @@
 {
   "cases": [
     {
-      "jcs": "{\"judge\":{\"family\":\"google\",\"model\":\"gemini-3.8-flash\",\"provider\":\"google\",\"role\":\"review.grounding\"},\"not_reviewed\":[],\"overridden\":[],\"reports\":[{\"citations_unresolved\":[],\"false_claims\":[],\"partial\":[],\"report\":\"memo\",\"request_literals\":[],\"unjudged\":[],\"unknown_anchors\":[],\"unsupported\":[],\"untraced\":[]}],\"same_family\":false,\"schema_v\":1,\"status\":\"pass\",\"warned\":[]}",
+      "jcs": "{\"judge\":{\"family\":\"google\",\"model\":\"gemini-3.8-flash\",\"provider\":\"google\",\"role\":\"review.grounding\"},\"not_reviewed\":[],\"overridden\":[],\"reports\":[{\"banners_unstated\":[],\"citations_unresolved\":[],\"conflicts_hidden\":[],\"false_claims\":[],\"partial\":[],\"report\":\"memo\",\"request_literals\":[],\"unjudged\":[],\"unknown_anchors\":[],\"unsupported\":[],\"untraced\":[]}],\"same_family\":false,\"schema_v\":1,\"status\":\"pass\",\"warned\":[]}",
       "name": "pass"
     },
     {
-      "jcs": "{\"judge\":{\"family\":\"google\",\"model\":\"gemini-3.8-flash\",\"provider\":\"google\",\"role\":\"review.grounding\"},\"not_reviewed\":[\"demo.memo\"],\"overridden\":[],\"reports\":[{\"citations_unresolved\":[],\"false_claims\":[],\"partial\":[],\"report\":\"memo\",\"request_literals\":[],\"unjudged\":[],\"unknown_anchors\":[],\"unsupported\":[],\"untraced\":[\"1.2M\"]}],\"same_family\":false,\"schema_v\":1,\"status\":\"attention\",\"warned\":[]}",
+      "jcs": "{\"judge\":{\"family\":\"google\",\"model\":\"gemini-3.8-flash\",\"provider\":\"google\",\"role\":\"review.grounding\"},\"not_reviewed\":[\"demo.memo\"],\"overridden\":[],\"reports\":[{\"banners_unstated\":[],\"citations_unresolved\":[],\"conflicts_hidden\":[],\"false_claims\":[],\"partial\":[],\"report\":\"memo\",\"request_literals\":[],\"unjudged\":[],\"unknown_anchors\":[],\"unsupported\":[],\"untraced\":[\"1.2M\"]}],\"same_family\":false,\"schema_v\":1,\"status\":\"attention\",\"warned\":[]}",
       "name": "attention"
     }
   ],

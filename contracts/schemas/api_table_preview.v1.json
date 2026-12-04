@@ -1,5 +1,70 @@
 {
   "$defs": {
+    "ColumnFlags": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "enum": [
+            "dates",
+            "numbers",
+            "text",
+            "yes_no",
+            "other"
+          ],
+          "title": "Bucket",
+          "type": "string"
+        },
+        "flags": {
+          "additionalProperties": {
+            "enum": [
+              "true",
+              "false",
+              "not_computed"
+            ],
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "personal_data",
+              "all_missing",
+              "mostly_missing",
+              "gaps",
+              "constant",
+              "one_value_with_gaps",
+              "all_distinct",
+              "many_levels",
+              "time_column",
+              "repeated_entities"
+            ]
+          },
+          "title": "Flags",
+          "type": "object"
+        },
+        "gaps_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gaps Pct"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "bucket",
+        "gaps_pct",
+        "flags"
+      ],
+      "title": "ColumnFlags",
+      "type": "object"
+    },
     "ColumnView": {
       "additionalProperties": false,
       "properties": {
@@ -74,6 +139,133 @@
       ],
       "title": "ColumnView",
       "type": "object"
+    },
+    "DataCard": {
+      "additionalProperties": false,
+      "properties": {
+        "buckets": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "dates",
+              "numbers",
+              "text",
+              "yes_no",
+              "other"
+            ]
+          },
+          "title": "Buckets",
+          "type": "object"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/ColumnFlags"
+          },
+          "title": "Columns",
+          "type": "array"
+        },
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "personal_data",
+              "all_missing",
+              "mostly_missing",
+              "gaps",
+              "constant",
+              "one_value_with_gaps",
+              "all_distinct",
+              "many_levels",
+              "time_column",
+              "repeated_entities"
+            ]
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "n_columns": {
+          "title": "N Columns",
+          "type": "integer"
+        },
+        "n_rows": {
+          "title": "N Rows",
+          "type": "integer"
+        },
+        "not_computed": {
+          "items": {
+            "enum": [
+              "personal_data",
+              "all_missing",
+              "mostly_missing",
+              "gaps",
+              "constant",
+              "one_value_with_gaps",
+              "all_distinct",
+              "many_levels",
+              "time_column",
+              "repeated_entities"
+            ],
+            "type": "string"
+          },
+          "title": "Not Computed",
+          "type": "array"
+        },
+        "worst_gap_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Worst Gap Pct"
+        }
+      },
+      "required": [
+        "n_rows",
+        "n_columns",
+        "buckets",
+        "columns",
+        "counts",
+        "worst_gap_pct",
+        "not_computed"
+      ],
+      "title": "DataCard",
+      "type": "object"
+    },
+    "PreviewRowView": {
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "cells"
+      ],
+      "title": "PreviewRowView",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -83,6 +275,25 @@
         "$ref": "#/$defs/ColumnView"
       },
       "title": "Columns",
+      "type": "array"
+    },
+    "flags": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DataCard"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "head": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PreviewRowView"
+      },
+      "title": "Head",
       "type": "array"
     },
     "n_rows": {
@@ -96,25 +307,24 @@
       ],
       "title": "N Rows"
     },
+    "outcome_columns": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Outcome Columns",
+      "type": "array"
+    },
     "ref": {
       "title": "Ref",
       "type": "string"
     },
-    "rows": {
+    "tail": {
+      "default": [],
       "items": {
-        "items": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "type": "array"
+        "$ref": "#/$defs/PreviewRowView"
       },
-      "title": "Rows",
+      "title": "Tail",
       "type": "array"
     },
     "withheld": {
@@ -133,7 +343,6 @@
   "required": [
     "ref",
     "columns",
-    "rows",
     "n_rows"
   ],
   "title": "TablePreview",

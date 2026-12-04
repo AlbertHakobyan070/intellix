@@ -81,18 +81,29 @@ Every quote is re-read through `GET /chunks/{id}` before it appears in a report.
 
 ## 5. Concurrency, caching, failure
 
-- **Semaphore 4** per orchestrator (Noetrix is one warm process with a single-writer ChromaDB).
+- **Semaphore 4** per orchestrator (Noetrix is one warm process with a single-writer ChromaDB), held for one client call.
+  `ladder_search` is one synchronous call of up to three requests, so a permit covers the whole ladder and at most four
+  requests are ever in flight. **Role grounding takes a permit too**: `knowledge.setup` replaces the runtime's `ground` with
+  the gate's, which runs `engines.grounding.ground` inside the same semaphore and behind the same breaker (an open breaker
+  gives the existing `unavailable` status).
 - **Per-run cache** keyed by `(q, preset, knobs)`, the profile among the knobs (it changes the
   result); the corpus does not change mid-run.
 - **Circuit breaker**: 3 consecutive connection failures → open 60 s → half-open `/health` probe.
-- **Timeouts** (M6-3's wrapper): `/search` 60 s, `/query` 180 s (CPU generation can be slow). Today
-  grounding and the `noetrix` provider take the provider's `timeout_s`. A grounding call that times
+- **Timeouts** (M6-3's wrapper, per endpoint class, passed to each call's client): `/search` and `/evidence_pack` 60 s,
+  `/chunks/{id}` 15 s, `/health` and `/schema` 5 s. The `noetrix` provider's own `/query` is 180 s (CPU generation can be
+  slow), and the provider's grounding call takes the provider's `timeout_s`. The gate does not retry a timeout (the first
+  request may still be running). A grounding call that times
   out is not retried (it records `unavailable`, or raises when `required`); a provider `/query` that
   times out is retried up to the provider's `timeout_retry_max` (the default is 1; checked
   2026-11-16). A `/query` with a `gated` or `full` audit (or profile `strict`) needs up to about three
   times Noetrix's `generation.audit.timeout_s` more (Noetrix's client retries each audit attempt), so
   raise its timeout before using one: a retried `/query` sends the question and its sources out again
   while Noetrix still runs the first (B-86).
+- **The vault's name is checked.** At a run's first Noetrix call the gate reads `GET /schema` and `GET /health`. When either
+  names a vault or collection other than `knowledge.noetrix.vault`, every Noetrix call of that run fails
+  `noetrix_unavailable` with `service.degraded {service: "noetrix", reason: "wrong_vault"}`. When neither names one, the
+  setting's name is only recorded, and the lead's read-only O4 reading (M6-D39; saved under `docs/notes/M6-evidence/`) is the check. A server whose `/schema` does not
+  list `profiles` (pre-0.33) is used with no `profile` field, and its bundles carry `noetrix_pre_033`.
 - **Down** → grounding fails soft (`status: unavailable` on the call record); required
   grounding raises; knowledge steps degrade to the next route with a banner.
 
@@ -101,6 +112,11 @@ Every quote is re-read through `GET /chunks/{id}` before it appears in a report.
 - `RAG_API_TOKEN` (optional) lives only in the orchestrator's environment.
 - Noetrix checks `Host`/`Origin`: add the name DS uses (`host.docker.internal`, or `rag` on a
   shared Docker network) to `security.allowed_hosts`.
+- **`retrieval_locality`.** The researcher's retrieval calls (`noetrix.search`, `noetrix.evidence_pack`, `noetrix.chunk`) send
+  only the query, scope words and knobs, and make no model call. Their policy check reads the provider field
+  `retrieval_locality` (default: the provider's `locality`; generation, the `/query` path, always uses `locality`). It fails
+  closed: while the field is null a `local_only` project gets no vault evidence. The owner sets it `local` in the engines file
+  only after confirming that the embedder and the reranker both run on this PC.
 - Sandboxes have **no route** to Noetrix (internal network); agent-written code never holds the
   token, so the management API stays out of reach.
 - **What `/query` sends out.** `/query` sends the question and every retrieved source to Noetrix's

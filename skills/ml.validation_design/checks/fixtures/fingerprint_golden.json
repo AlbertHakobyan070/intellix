@@ -1,0 +1,186 @@
+{
+ "about": "M5b Revision 17 section 17.4.1: holdout fingerprint goldens. Each case: the holdout_keys and purged_keys tables as [column, values] pairs in column order, split_spec.repeats, the basis, its names-and-counts form, and the lowercase hex sha256 of the basis's RFC 8785 bytes.",
+ "cases": [
+  {
+   "name": "row_holdout",
+   "holdout_keys": [
+    [
+     "_row",
+     [
+      7,
+      2,
+      10,
+      0,
+      5
+     ]
+    ]
+   ],
+   "purged_keys": [
+    [
+     "_row",
+     [
+      1
+     ]
+    ]
+   ],
+   "repeats": 1,
+   "basis": {
+    "v": 1,
+    "form": "holdout",
+    "key": "_row",
+    "key_type": "int",
+    "holdout": [
+     "0",
+     "2",
+     "5",
+     "7",
+     "10"
+    ],
+    "purged": [
+     "1"
+    ]
+   },
+   "holdout_fingerprint_basis": {
+    "v": 1,
+    "form": "holdout",
+    "key": "_row",
+    "key_type": "int",
+    "n_holdout": 5,
+    "n_purged": 1,
+    "n_folds": null,
+    "repeat": null,
+    "repeats": null
+   },
+   "fingerprint": "62307807385f9727fc077994a756d9d422206bb0d8dbc6200eb89b4434cee76a"
+  },
+  {
+   "name": "keyed_holdout",
+   "holdout_keys": [
+    [
+     "customer_id",
+     [
+      "c10",
+      "c2",
+      "Z9",
+      "é1",
+      "c1\t"
+     ]
+    ]
+   ],
+   "purged_keys": [
+    [
+     "customer_id",
+     []
+    ]
+   ],
+   "repeats": 1,
+   "basis": {
+    "v": 1,
+    "form": "holdout",
+    "key": "customer_id",
+    "key_type": "str",
+    "holdout": [
+     "Z9",
+     "c1\t",
+     "c10",
+     "c2",
+     "é1"
+    ],
+    "purged": []
+   },
+   "holdout_fingerprint_basis": {
+    "v": 1,
+    "form": "holdout",
+    "key": "customer_id",
+    "key_type": "str",
+    "n_holdout": 5,
+    "n_purged": 0,
+    "n_folds": null,
+    "repeat": null,
+    "repeats": null
+   },
+   "fingerprint": "6a11c8417451abd533fe691393a8490859349636143742fd238552cb7f35ede4"
+  },
+  {
+   "name": "outer_folds",
+   "holdout_keys": [
+    [
+     "id",
+     [
+      5,
+      3,
+      1,
+      4,
+      2,
+      10
+     ]
+    ],
+    [
+     "fold",
+     [
+      7,
+      7,
+      4,
+      4,
+      9,
+      9
+     ]
+    ]
+   ],
+   "purged_keys": [
+    [
+     "id",
+     []
+    ]
+   ],
+   "repeats": 3,
+   "basis": {
+    "v": 1,
+    "form": "outer_folds",
+    "key": "id",
+    "key_type": "int",
+    "folds": [
+     [
+      "1",
+      0
+     ],
+     [
+      "2",
+      1
+     ],
+     [
+      "3",
+      2
+     ],
+     [
+      "4",
+      0
+     ],
+     [
+      "5",
+      2
+     ],
+     [
+      "10",
+      1
+     ]
+    ],
+    "purged": [],
+    "repeat": 0,
+    "repeats": 3
+   },
+   "holdout_fingerprint_basis": {
+    "v": 1,
+    "form": "outer_folds",
+    "key": "id",
+    "key_type": "int",
+    "n_holdout": 6,
+    "n_purged": 0,
+    "n_folds": 3,
+    "repeat": 0,
+    "repeats": 3
+   },
+   "fingerprint": "641bfe9c72058c315a8300e40f4d7e826ae7523bbe1d9ca222ba193f6005ce37"
+  }
+ ]
+}

@@ -11,13 +11,23 @@ Contract:
 - M3b (docs/contracts/M3b.md section 4) adds the seam types `GateRequest`, `QuestionItem`, `QuestionBatch`, `QuestionAnswer`
   and `ExternalWrite`, and four `StepContext` methods: `gate`, `questions`, `external_write` and `call_seconds`.
 - M2-5's T0 `IntakeProgram` (`agents/intake.py`) is the first program; M3-7 swaps it for `schedule()` over `RunState`.
+- M7 Revision 14 §32.2 (ADR-0018 1.1): `QuestionItem.ask` records what a question asks, resolved once when it is created and
+  stored in `core.questions.ask`: a `ParamAsk` (a cookbook parameter, copied from the catalogue as it was then), a
+  `StepFailedAsk` (a step whose retries ran out), or None (any other ask, shown by its text as before). `QuestionAsk` is their
+  union discriminated on `kind`; `contracts/schemas/question_ask.v1.json` is its JSON Schema. Display only: no answer, command
+  or replay reads it.
 """
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+
+from pydantic import Field
+
+from ds_agents.engine.state import Failure
+from ds_agents.plan.ir import CookbookIdStr, Frozen, NameStr, SemverStr, Sha256Str, StepIdStr
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -30,8 +40,8 @@ if TYPE_CHECKING:
     from ds_agents.events.models import AttemptError, OutputEntry
     from ds_agents.plan.ir import GateDecision, GateKind, Json, PlanRevision, ResourceClass, Step
 
-__all__ = ["AttemptRow", "Bootstrap", "ExternalWrite", "GateRequest", "QuestionAnswer", "QuestionBatch", "QuestionItem",
-           "RunProgram", "RunSnapshot", "StepContext", "StepResult"]
+__all__ = ["AttemptRow", "Bootstrap", "Explain", "ExternalWrite", "GateRequest", "ParamAsk", "QuestionAnswer", "QuestionAsk",
+           "QuestionBatch", "QuestionItem", "RunProgram", "RunSnapshot", "StepContext", "StepFailedAsk", "StepResult"]
 
 
 @dataclass(frozen=True)
@@ -94,13 +104,45 @@ class GateRequest:                      # an in-step gate, or a gate-kind step's
     timeout_s: int | None               # None: no deadline
 
 
+class Explain(Frozen):                       # M5a Revision 21's ExplainSpec, copied as stored
+    plain: Annotated[str, Field(min_length=1, max_length=400)]
+    technical: Annotated[str, Field(min_length=1, max_length=600)]
+
+
+class ParamAsk(Frozen):
+    kind: Literal["param"] = "param"
+    cookbook: CookbookIdStr                  # the cookbook as it was in the catalogue when the question was created
+    version: SemverStr
+    cookbook_digest: Sha256Str               # LoadedCookbook.digest
+    param: NameStr
+    type: str                                # the ParamSpec type, as written
+    min: float | None = None
+    max: float | None = None
+    values: tuple[str, ...] = ()             # enum values in spec order; ("true", "false") for bool
+    value_labels: dict[str, str] = {}        # enum: the spec's value_labels; bool: {"true": "Yes", "false": "No"}
+    label: str | None = None                 # ParamSpec.label; None for a draft without one
+    explain: Explain | None = None           # ParamSpec.explain; None for a draft without one
+
+
+class StepFailedAsk(Frozen):
+    kind: Literal["step_failed"] = "step_failed"
+    step_id: StepIdStr
+    step_title: str                          # plan Step.title
+    failure: Failure                         # engine/state.py
+    short_of: tuple[Literal["llm_usd", "tool_calls", "sandbox_seconds"], ...] = ()   # a budget left-out's kinds, else ()
+
+
+QuestionAsk = Annotated[ParamAsk | StepFailedAsk, Field(discriminator="kind")]
+
+
 @dataclass(frozen=True)
-class QuestionItem:
+class QuestionItem:                          # M7 §32.2: `ask` added last, so every positional caller still works
     question_id: str
     text: str
     options: tuple[str, ...] = ()       # empty: free text, by a reply to the card
     default_option: str | None = None
     consequence: str = ""
+    ask: ParamAsk | StepFailedAsk | None = None
 
 
 @dataclass(frozen=True)

@@ -515,6 +515,19 @@ def test_repair_recompiles_the_parent_with_the_next_alternative_row_from_its_pin
                                                   context=other_policy))
 
 
+def test_repair_carries_the_parents_rows_seen_fact(monkeypatch):
+    # M7 section 32.9: a replan follows the lock, so the fact is the parent's (views after the lock never count); pure
+    plan, selection, catalogue = parent_case()
+    asked = []
+    real = planner.compile_plan
+    monkeypatch.setattr(planner, "compile_plan", lambda request, *a, **k: asked.append(request) or real(request, *a, **k))
+    from ds_agents.plan.ir import Preregistration
+    seen = plan.model_copy(update={"preregistration": Preregistration(primary_metric="m", rows_seen_before_lock=("data",))})
+    for parent in (seen, plan):
+        repair(parent, (FAILED,), selection=selection, engines=SNAPSHOT, catalogue=catalogue, context=CONTEXT)
+    assert [r.rows_seen_before_lock for r in asked] == [("data",), ()]
+
+
 def test_repair_keeps_the_parents_non_table_choices():
     plan, selection, catalogue = parent_case()
     assert repair(plan.model_copy(update={"revision": 2, "parent_revision": 1}), (FAILED,), selection=selection, engines=SNAPSHOT,

@@ -23,9 +23,31 @@ Contract:
   compile that still asks after round 3, fails `t1_params_unsettled`. `typed_answer` turns a typed `column_list` answer into its
   comma-separated items (T1 and T2); a text with no item left stays text, refused C003. `Invalid` goes to
   `selection.rationale` as `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route
-  `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
-  `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
-  card. `schedule` then waits for the gate (§3.3).
+  `t1_none:ask`) or `cancel`. A `json` param is never asked (M4b Revision 31 F1): when a candidate's compile (any round) asks
+  one, intake asks nothing for it and tries no other candidate. With `T2Support` and no pin, the same attempt continues on the
+  T2 path below (blob check, `plan_t2`, call_seq 2 on; the T1 path made no call after classify), its classification T2 with
+  `signals["escalated"] = "t1_param_unaskable:<cookbook>.<param>"` in `run.classified` and `<cookbook>.<param>` in its
+  `missing_params` (once), and the stored selection's rationale starts `<cookbook>:t1_param_unaskable:<param>; `; its plan
+  gate is opened manually (`open_plan_gate(..., manual=True)`, never auto-approved: the owner approves the planner-written
+  claims, which lock at the gate) with the card line `ESCALATED_NOTE` (`notes`), and no accepted card (L-164 R1 to R3).
+  Without `T2Support`, for a pin, or for a forced T1 (`/task`, `tier_forced` T1, L-164 R6: the owner chose T1's caps), the
+  step fails `error` `t1_param_unaskable: <cookbook>.<param> needs the planner (/plan)`. A defaulted param is never asked.
+  A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
+  `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card, except for
+  `eda.data_card` (`engine.ingest.DATA_CARD`), whose result card is the data card (M4b Revision 30 item 1).
+  `schedule` then waits for the gate (§3.3).
+  A pinned request (`RunRequest.cookbook`, M7 §32.6; ADR-0018 3.2) skips classification: no rules and no model call; its
+  `Classification` is T1, forced, the pin as its one candidate and no params (under `redacted` a param may hold a flagged
+  column's real name, M7 §32.4, and `run.classified` is shown by the events api), `signals` `{"selection": "owner_pinned"}`.
+  A pin that is not a `stable`, `tier_min` T1 cookbook of `T1Support.catalogue` (§32.12 ruling 3) fails the step `error`
+  `cookbook_unbindable: <cookbook> is not a stable T1 cookbook` before any compile. Its one selection is
+  `PlannerSelection(tier="T1", cookbooks=(CookbookSelection(id=cookbook, params=RunRequest.params),), rationale=OWNER_PINNED)`,
+  compiled and asked for params as above, recorded with that rationale (so the plan records `selection: owner_pinned`).
+  An `Invalid` pinned compile fails the step `error`: with a C005, `cookbook_unbindable: <the first C005's message>`, else
+  `<code>: <message>` of the first violation; it never falls back to classification or to the `t1_none` card.
+  Without `T1Support` a pin fails `tier_unavailable:T1`, as a T1 request does.
+  Neither `t1_catalogue_block` nor `t1_candidates` offers a cookbook whose `match` intents and keywords are both empty
+  (`eda.data_card`): only a pin reaches it (M4b Revision 30 item 1).
   The T1 `CompileRequest` pins the prompts (M5b Revision 10 item 5): `prompts=prompt_digests(T1Support.charters_dir)`, None
   meaning the package's `agents/charters`, the folder `RuntimeDeps` reads, so a charter changed after compile fails the step
   `prompt_changed:<name>`.
@@ -44,7 +66,9 @@ Contract:
   `security.injection_suspect`), appended with `step_id` intake.t0 and this attempt. The outcome:
   - `proposed`: the outputs `classification` and `selection` (the recorded `PlannerSelection`, which `planner.catalogue_loader`
     recompiles a replan from), the `_run` inputs, `plan.revision_proposed` and `gates.open_plan_gate(..., tier="T2",
-    parent=<revision 1>, review=outcome.review)` (idempotent: a retried finish opens no second gate). No accepted card;
+    parent=<revision 1>, review=outcome.review, notes=..., manual=...)` (idempotent: a retried finish opens no second gate;
+    `notes` only for an escalated run, above; `manual` also for any plan that sets a `json` param of its cookbook, since the
+    planner wrote it and the owner approves it, the review finding on the direct `/plan` route). No accepted card;
   - `none`: the output `classification` only, and with `reply_to` the `t2_none_card` (dedupe `<run>:result:<seq>`);
     `schedule` then ends the run `cancelled`, reason `t2_none`;
   - `cancelled` (a `not_sure` answer): failed `error`, `t2_params_unanswered: <cookbook>.<param>:not_sure`, as T1's;
@@ -74,9 +98,10 @@ from ds_agents.artifacts import registry as artifacts
 from ds_agents.artifacts.cas import BlobNotFound
 from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun, StartStep
+from ds_agents.engine.ingest import DATA_CARD
 from ds_agents.engine.lifecycle import LIVE_ATTEMPT
 from ds_agents.engine.program import Bootstrap, QuestionAnswer, QuestionBatch, QuestionItem, RunSnapshot, StepResult
-from ds_agents.engine.questions import batch_id, default_value
+from ds_agents.engine.questions import NOT_SURE_CONSEQUENCE, batch_id, default_value, param_ask
 from ds_agents.engine.state import question_id
 from ds_agents.engine.substrate import CallSpec, RecordedCallError, _failure
 from ds_agents.engines import registry
@@ -90,7 +115,7 @@ from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import DROP_MEDIA_TYPES, RunFile, RunRequest, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest, step_key
 from ds_agents.plan.catalogue import Catalogue
-from ds_agents.plan.compiler import Compiled, CompileRequest, NeedsAnswers, ParamQuestion, compile_plan
+from ds_agents.plan.compiler import OWNER_PINNED, Compiled, CompileRequest, Invalid, NeedsAnswers, ParamQuestion, compile_plan
 from ds_agents.plan.ir import ArtifactContract, Budget, GatePolicy, Pins, PlanRevision, RetryPolicy, RunInput, Step
 from ds_agents.plan.selection import Classification, CookbookCandidate, CookbookSelection, PlannerSelection, t1_selection
 
@@ -118,6 +143,7 @@ RISK_FLAGS = ("srm", "leakage", "pii", "external_write", "destructive")   # D8 (
 EST = {"intake.classify": 0.01, "chat.answer": 0.02}          # ponytail: fixed T0 estimates (D23); M3-4's estimator replaces
 QUOTA_WAIT_S = 120.0
 NOT_SURE = "not_sure"                                         # M4b-D4's sentinel default of a question with none
+ESCALATED_NOTE = "Planned (T2): this request needs claims written by the planner"   # M4b Rev 31 F1 item 2 (L-164 R3)
 T1_MAX_PARAM_ROUNDS = 3                                       # M4b Revision 29 ruling 1: equal to T2's MAX_PARAM_ROUNDS
 BUDGET = Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0)
 # T2 planning (draft, review and 3 repairs at frontier price, ~$0.09 reserved per draft) runs under its own budget: INTAKE_STEP's
@@ -190,11 +216,17 @@ def _t1_specs(catalogue: Catalogue) -> list[CookbookSpec]:
             if (spec := loaded.spec).status == "stable" and spec.tier_min == "T1"]
 
 
+def _classifiable(spec: CookbookSpec) -> bool:
+    """Classification may pick a cookbook only when its `match` has an intent or a keyword: one with both empty (`eda.data_card`)
+    is reached by a pin alone (M4b Revision 30 item 1)."""
+    return bool(spec.match.intents or spec.match.keywords)
+
+
 def t1_catalogue_block(catalogue: Catalogue) -> str:
-    """The classify prompt's catalogue block: one JSON line per T1 cookbook (id, title, `match` keywords, params), a pure function
-    of the catalogue."""
+    """The classify prompt's catalogue block: one JSON line per classifiable T1 cookbook (id, title, `match` keywords, params), a
+    pure function of the catalogue."""
     lines = ["T1 catalogue. In `cookbook_candidates` use only these ids, best first; each line is one cookbook:"]
-    for spec in _t1_specs(catalogue):
+    for spec in filter(_classifiable, _t1_specs(catalogue)):
         params = [{"name": name, "type": p.type, "required": bool(p.required or p.required_if is not None),
                    "default": p.default if "default" in p.model_fields_set else None} for name, p in spec.params.items()]
         lines.append(json.dumps({"id": spec.id, "title": spec.title, "keywords": list(spec.match.keywords), "params": params},
@@ -221,8 +253,9 @@ def match_candidates(text: str, catalogue: Catalogue) -> tuple[CookbookCandidate
 
 
 def t1_candidates(cls: Classification, catalogue: Catalogue) -> tuple[str, ...]:
-    """The candidates `t1_selection` would accept (in the catalogue, `stable`, `tier_min` T1), in the classification's order."""
-    usable = {spec.id for spec in _t1_specs(catalogue)}
+    """The candidates `t1_selection` would accept (in the catalogue, `stable`, `tier_min` T1) and classification may pick, in the
+    classification's order."""
+    usable = {spec.id for spec in _t1_specs(catalogue) if _classifiable(spec)}
     return tuple(c.id for c in cls.cookbook_candidates if c.id in usable)
 
 
@@ -267,13 +300,17 @@ def kind_for(media_type: str) -> str:
 class T1Support:
     """What the T1 path needs (the orchestrator wires it): the content catalogue, the policy context the compiler reads, the pin
     file's current image ids (read when a compile starts), the two question timeouts (`questions.timeout_s`,
-    `t1.none_timeout_s`), and the charters folder the compile pins (None: the package's `agents/charters`)."""
+    `t1.none_timeout_s`), the charters folder the compile pins (None: the package's `agents/charters`), and `rows_seen`, the
+    reader of M7 section 32.9's fact (`(run_id, inputs) -> names`, `artifacts.rows_viewed.rows_seen_before_lock` on its own
+    connection), awaited immediately before each compile; None only where no database is wired (`dsa replay --audit`), and
+    then the compile records no fact."""
     catalogue: Catalogue
     policy: PolicyContext
     images: Callable[[], Mapping[str, str]]
     params_timeout_s: int = 14400
     none_timeout_s: int = 3600
     charters_dir: Path | None = None
+    rows_seen: Callable[[str, Sequence[RunInput]], Awaitable[tuple[str, ...]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -468,7 +505,11 @@ class IntakeProgram:
         engines = await self._engines(ctx)
         try:
             forced = run.request.get("tier_forced")
-            if forced == "T1" and self._t1 is not None:               # M4b-D3: classify still runs, the tier stays forced
+            pinned = run.request.get("cookbook")
+            if pinned is not None:                                    # M7 §32.6: the owner's pin; nothing is classified
+                cls = Classification(tier="T1", confidence=1.0, forced=True, signals={"selection": OWNER_PINNED},
+                                     cookbook_candidates=(CookbookCandidate(id=pinned, score=1.0),))   # no params: §32.4
+            elif forced == "T1" and self._t1 is not None:             # M4b-D3: classify still runs, the tier stays forced
                 found = await self._classify(ctx, engines, text, attachments)
                 cls = found.model_copy(update={"tier": "T1", "confidence": 1.0, "forced": True})
             elif forced == "T2" and self._t2 is not None:             # M5b §4 (/plan): as T1's forced rule
@@ -552,19 +593,36 @@ class IntakeProgram:
         images = dict(t1.images())
         prompts = prompt_digests(t1.charters_dir or Path(__file__).parent / "charters")     # M5b Revision 10 item 5
 
-        def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
+        async def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
+            # M7 section 32.9: read right before each compile, so a view while a params question waited is in the fact
+            seen = () if t1.rows_seen is None else await t1.rows_seen(run.run_id, inputs)
             return CompileRequest(run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t1",
                                   goal=text, data_policy=run.data_policy, selection=selection, answers=answers or {},
-                                  inputs=inputs, images=images, engines=engines, prompts=prompts)
+                                  inputs=inputs, images=images, engines=engines, prompts=prompts, rows_seen_before_lock=seen)
 
         rejected: list[tuple[str, str, str]] = []                     # (cookbook id, first violation code, its message)
-        for cookbook_id in t1_candidates(cls, t1.catalogue):
-            own = cls.model_copy(update={"cookbook_candidates": tuple(c for c in cls.cookbook_candidates if c.id == cookbook_id)})
-            given = t1_selection(own, t1.catalogue)
-            result = compile_plan(request(given), t1.catalogue, t1.policy)
+        pinned = run.request.get("cookbook")
+        if pinned is not None:                                        # M7 §32.6: the one selection, never a fallback
+            if pinned not in {spec.id for spec in _t1_specs(t1.catalogue)}:    # §32.12 ruling 3, as the api checks it
+                return self._failed(ctx, cls, f"cookbook_unbindable: {pinned} is not a stable T1 cookbook")
+            params = dict(run.request.get("params") or {})
+            selections = [(pinned, PlannerSelection(
+                tier="T1", cookbooks=(CookbookSelection(id=pinned, params=params),), rationale=OWNER_PINNED))]
+        else:
+            selections = ((cookbook_id, t1_selection(cls.model_copy(update={"cookbook_candidates": tuple(
+                c for c in cls.cookbook_candidates if c.id == cookbook_id)}), t1.catalogue))
+                for cookbook_id in t1_candidates(cls, t1.catalogue))
+        for cookbook_id, given in selections:
+            result = compile_plan(await request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
-            for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
+            for r in range(T1_MAX_PARAM_ROUNDS + 1):                  # Revision 29 ruling 1: a chained required_if asks later
                 if not isinstance(result, NeedsAnswers):
+                    break
+                unaskable = next((q.param for q in result.questions if q.type == "json"), None)
+                if unaskable is not None:                             # Revision 31 F1: never asked, nor a worse candidate
+                    return await self._t1_unaskable(ctx, cls, f"{cookbook_id}.{unaskable}",   # L-164 R6: /task as a pin
+                                                    pinned=pinned is not None or run.request.get("tier_forced") == "T1")
+                if r == T1_MAX_PARAM_ROUNDS:
                     break
                 again = next((q.param for q in result.questions if q.param in answered), None)
                 if again is not None:
@@ -573,40 +631,65 @@ class IntakeProgram:
                     answered = {**answered, **await self._ask_params(ctx, cookbook_id, r, result.questions)}
                 except _Unanswered as unanswered:
                     return self._failed(ctx, cls, str(unanswered))
-                result = compile_plan(request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
+                result = compile_plan(await request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
             if isinstance(result, NeedsAnswers):
                 names = ", ".join(q.param for q in result.questions)
                 return self._failed(ctx, cls,
                                     f"t1_params_unsettled: {cookbook_id} still needs {names} after {T1_MAX_PARAM_ROUNDS} rounds")
+            if not isinstance(result, Compiled) and pinned is not None:
+                return self._pin_failed(ctx, cls, result)
             if not isinstance(result, Compiled):                      # Invalid: the next candidate; the owner sees no code
                 first = result.violations[0]
                 rejected.append((cookbook_id, first.code, first.message))
                 continue
-            rationale = "; ".join([f"t1:{cookbook_id}", *(f"{i}:{code}" for i, code, _ in rejected)])
+            rationale = OWNER_PINNED if pinned is not None else "; ".join(
+                [f"t1:{cookbook_id}", *(f"{i}:{code}" for i, code, _ in rejected)])
             recorded = PlannerSelection(
                 tier="T1", rationale=rationale,
                 cookbooks=(CookbookSelection(id=cookbook_id, params={**given.cookbooks[0].params, **answered}),))
             return await self._t1_planned(ctx, cls, result, recorded, by_name)
         return await self._t1_none(ctx, cls, rejected)
 
+    async def _t1_unaskable(self, ctx: StepContext, cls: Classification, param: str, *, pinned: bool) -> StepResult:
+        """M4b Revision 31 F1: a `json` param (`<cookbook>.<param>`) needs the planner. With `T2Support` and no pin (`pinned`
+        is also a forced T1, L-164 R6), the same attempt plans at T2 (`_t2_plan`, the `escalated` signal in `run.classified`);
+        otherwise the step fails, named."""
+        if self._t2 is None or pinned:
+            return self._failed(ctx, cls, f"t1_param_unaskable: {param} needs the planner (/plan)")
+        missing = cls.missing_params if param in cls.missing_params else (*cls.missing_params, param)
+        return await self._t2_plan(ctx, cls.model_copy(update={
+            "tier": "T2", "missing_params": missing, "signals": {**cls.signals, "escalated": f"t1_param_unaskable:{param}"}}))
+
+    @staticmethod
+    def _pin_failed(ctx: StepContext, cls: Classification, result: Invalid) -> StepResult:
+        """M7 §32.6: a pinned compile that is `Invalid` ends the step; a C005 is `cookbook_unbindable`."""
+        unbound = next((v for v in result.violations if v.code == "C005"), None)
+        first = result.violations[0]
+        message = f"cookbook_unbindable: {unbound.message}" if unbound is not None else f"{first.code}: {first.message}"
+        return IntakeProgram._failed(ctx, cls, message)
+
     @staticmethod
     def _failed(ctx: StepContext, cls: Classification, message: str) -> StepResult:
-        return StepResult("failed", error=AttemptError(failure="error", message=message[:1000]),
+        # AttemptError.message's bound is 500
+        return StepResult("failed", error=AttemptError(failure="error", message=cut_chars(message, 500)),
                           finish=IntakeProgram._classified(ctx, cls))
 
     def _item(self, run_id: str, slot: str, q: ParamQuestion) -> QuestionItem:
-        """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`."""
+        """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`; its `ask` is the
+        parameter as the catalogue holds it now (M7 §32.2)."""
         options = ("true", "false") if q.type == "bool" else q.options
         default = None
         if q.has_default and (q.default is not None or not options):
             default = (("true" if q.default else "false") if q.type == "bool"
                        else str(q.default) if options else json.dumps(q.default, ensure_ascii=False))
-        described = self._t1.catalogue.cookbooks[q.cookbook].spec.params[q.param].description
+        loaded = self._t1.catalogue.cookbooks[q.cookbook]
+        described = loaded.spec.params[q.param].description
         text = f"{q.cookbook}.{q.param}: {q.prompt or described or f'Value for {q.param} ({q.type})'}"
+        ask = param_ask(loaded, q.param)
         if default is None:
             return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, (*options, NOT_SURE) if options else (), NOT_SURE,
-                                "not sure: the run stops")
-        return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}")
+                                NOT_SURE_CONSEQUENCE, ask)
+        return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}", ask)
 
     async def _ask_params(self, ctx: StepContext, cookbook_id: str, r: int,
                           questions: Sequence[ParamQuestion]) -> dict[str, Json]:
@@ -667,7 +750,7 @@ class IntakeProgram:
                                data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
                                      "reason": plan.reason[:500]})
             opened = await gates.open_plan_gate(conn, run.run_id, plan, tier="T1", parent=ctx.plan)
-            if opened == "auto" and reply_to:
+            if opened == "auto" and reply_to and selection.cookbooks[0].id != DATA_CARD:   # UX-6: the data card is the result
                 body = gates.plan_gate_payload(plan, ctx.plan).body
                 card = t1_accepted_card(reply_to["chat_id"], RunView(id=run.run_id, title=run.title, tier="T1", status="running"),
                                         cookbook=selection.cookbooks[0].id, budget_usd=plan.budgets.usd, eta_p50_s=body.eta_s,
@@ -727,7 +810,7 @@ class IntakeProgram:
             await classified(conn, seq)
             await events(conn, seq)
 
-        return StepResult(status, error=AttemptError(failure=failure, message=message[:1000]),  # type: ignore[arg-type]
+        return StepResult(status, error=AttemptError(failure=failure, message=cut_chars(message, 500)),  # type: ignore[arg-type]
                           finish=finish)
 
     async def _t2_none(self, ctx: StepContext, cls: Classification, calls: AttemptCalls, outcome: PlannerOutcome,
@@ -756,7 +839,17 @@ class IntakeProgram:
                            request: RunRequest) -> StepResult:
         """The fenced finish that records the T2 plan and proposes revision 2, as `_t1_planned` does at T1."""
         run, plan, selection = ctx.run, outcome.plan, outcome.selection
-        assert plan is not None and selection is not None
+        assert plan is not None and selection is not None and self._t2 is not None
+        escalated = cls.signals.get("escalated")
+        cooks = self._t2.runtime.catalogue.cookbooks
+        written = any(cooks[c].spec.params[p].type == "json" for c, ps in plan.params.items() if isinstance(ps, dict)
+                      for p in ps if p in cooks[c].spec.params)    # a function of the pinned plan and its catalogue
+        manual = isinstance(escalated, str) or written    # L-164 R2: the owner approves the planner-written claims at the gate
+        notes = (ESCALATED_NOTE,) if isinstance(escalated, str) else ()   # of the classification only: replay keeps the sha
+        if isinstance(escalated, str):                # M4b Revision 31 F1 item 1; the selection is not in the plan digest
+            cookbook, _, param = escalated.removeprefix("t1_param_unaskable:").rpartition(".")
+            rationale = f"{cookbook}:t1_param_unaskable:{param}; {selection.rationale}"
+            selection = selection.model_copy(update={"rationale": rationale})
         sel_bytes = jcs(nfc(selection.model_dump(mode="json")))
         cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
         base = f"art://{run.project_id}/{run.run_id}/{STEP_ID}"
@@ -779,7 +872,8 @@ class IntakeProgram:
             await append_event(conn, run.run_id, "plan.revision_proposed", actor=gates.ORCHESTRATOR,
                                data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
                                      "reason": plan.reason[:500]})
-            await gates.open_plan_gate(conn, run.run_id, plan, tier="T2", parent=ctx.plan, review=review)
+            await gates.open_plan_gate(conn, run.run_id, plan, tier="T2", parent=ctx.plan, review=review, notes=notes,
+                                       manual=manual)
             await events(conn, seq)
 
         return StepResult("succeeded", outputs=outputs, finish=finish)

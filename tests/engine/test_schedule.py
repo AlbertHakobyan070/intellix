@@ -686,7 +686,7 @@ def test_a_lock_revision_continues_its_parent_skips_and_owner_questions():
     actions, st = drive(p, st)
     assert actions == (skipped(p, "t.c", "when_false"),
                        AskOwner(question_id=question_id(RUN, "1:t.x:1:ask_owner"), step_id="t.x", revision=1, attempt=1,
-                                failure="error", prompt="Step t.x failed (error). Retry, skip or abort?"),
+                                failure="error", prompt="Step t.x failed (error). Retry, skip or abort?", step_title="t.x"),
                        LockPreregistration(revision=1, step_id="t.l"))
     locked = lock_revision(p, st.facts, revision=2)
     st = answer(st, "1:t.x:1:ask_owner", "skip")
@@ -867,7 +867,7 @@ def test_budget_exhaustion_applies_on_exhausted_when_nothing_runs_and_nothing_st
     assert actions == (AskOwner(question_id=question_id(RUN, "1:t.a:1:budget:ask_owner"), step_id="t.a", revision=1, attempt=1,
                                 failure="budget",   # POOR leaves llm_usd 1.0 < 5.0; t.a spends no tool calls or CPU (M5b Rev 15)
                                 prompt="Step t.a cannot start: it needs more model spend than the run has left. "
-                                       "Retry, skip or abort?"),)
+                                       "Retry, skip or abort?", step_title="t.a", short_of=("llm_usd",)),)
     p, actions = one("abort")
     assert actions == (FailRun(revision=1, reason="abort:t.a:budget", step_id="t.a"),)
 
@@ -891,6 +891,7 @@ def test_a_budget_card_names_every_short_kind_in_budget_kinds_order():
     (ask,) = schedule(p, mk_state(budget_left=POOR))
     assert ask.prompt == ("Step t.a cannot start: it needs more model spend and tool calls than the run has left. "
                           "Retry, skip or abort?")
+    assert (ask.step_title, ask.short_of) == ("t.a", ("llm_usd", "tool_calls"))        # M7 §32.2: the ask's two fields
 
 
 def test_r2_j2rwes_a_retry_the_budget_leaves_out_names_the_failure_not_budget():
@@ -917,7 +918,7 @@ def test_r2_j2rwes_a_retry_the_budget_leaves_out_names_the_failure_not_budget():
     assert schedule(p, state) == (AskOwner(
         question_id=question_id(p.run_id, slot), step_id="viz.chart.plot", revision=p.revision, attempt=2, failure="budget",
         prompt="Step viz.chart.plot failed (acceptance_failed), and a retry needs more model spend than the run has left. "
-               "Retry, skip or abort?"),)
+               "Retry, skip or abort?", step_title=steps["viz.chart.plot"].title, short_of=("llm_usd",)),)
 
 
 # --- 5. failed steps: retry and on_exhausted ------------------------------------------------------------------------------------
@@ -955,7 +956,7 @@ def test_a_failed_step_that_cannot_retry_follows_its_on_exhausted():
     assert schedule(p, st) == (completed(),)
     p, st, actions = one("ask_owner")
     assert actions == (AskOwner(question_id=question_id(RUN, "1:t.a:1:ask_owner"), step_id="t.a", revision=1, attempt=1,
-                                failure="error", prompt="Step t.a failed (error). Retry, skip or abort?"),)
+                                failure="error", prompt="Step t.a failed (error). Retry, skip or abort?", step_title="t.a"),)
     p, st, actions = one("abort", "budget")
     assert actions == (FailRun(revision=1, reason="abort:t.a:budget", step_id="t.a"),)
 
@@ -1162,7 +1163,7 @@ def order_case():
         MarkDegraded(step_id="t.s3", revision=2, attempt=2, resource="batch", step_key=k["t.s3"], failed_attempt=1,
                      degradation="fallback"),
         AskOwner(question_id=question_id(RUN, "2:t.s4:1:ask_owner"), step_id="t.s4", revision=2, attempt=1, failure="error",
-                 prompt="Step t.s4 failed (error). Retry, skip or abort?"),
+                 prompt="Step t.s4 failed (error). Retry, skip or abort?", step_title="t.s4"),
         RequestReplan(revision=2, failures=(ReplanFailure(step_id="t.s5", attempt=1, failure="error"),
                                             ReplanFailure(step_id="t.s6", attempt=1, failure="timeout"))),
         OpenGate(gate_id=gate_id(RUN, f"t.s7:{k['t.s7']}:before:approve_l3"), gate_kind="approve_l3", step_id="t.s7", revision=2,
@@ -1308,7 +1309,7 @@ def test_apply_action_keeps_the_reference_bookkeeping():
     with pytest.raises(ValueError):
         apply_action(p, expired, ExpireGate(gate_id=gate_id(RUN, "s"), action="reject"))
     asked = apply_action(p, st, AskOwner(question_id=question_id(RUN, "q"), step_id="t.a", revision=1, attempt=1, failure="error",
-                                         prompt="x"))
+                                         prompt="x", step_title="t.a"))
     assert asked.questions == (QuestionState(question_id=question_id(RUN, "q"), status="open"),)
     assert apply_action(p, st, RequestReplan(revision=1, failures=(ReplanFailure(step_id="t.a", attempt=1, failure="error"),))
                         ).replan_pending
@@ -1439,3 +1440,13 @@ def test_the_action_schema_is_a_union_discriminated_on_kind():
         "start_step", "cancel_attempt", "open_gate", "expire_gate", "mark_succeeded", "mark_skipped", "mark_degraded",
         "request_replan", "ask_owner", "lock_preregistration", "ready_step", "complete_run", "fail_run"}
     assert set(RunState.model_json_schema()["required"]) == {"run_id", "revision", "now", "budget_left"}
+
+
+# --- M7 Revision 14 section 32.2: the owner question's step title and short kinds -------------------------------------------
+
+
+def test_an_owner_question_names_the_plans_step_title_and_a_failed_step_is_short_of_nothing():
+    p = mk_plan(mk_step("t.a", on_exhausted="ask_owner").model_copy(update={"title": "Fit the model"}))
+    (ask,) = schedule(p, mk_state(steps=[ss("t.a", att(1, 1, "failed", key_of(p, "t.a"), failure="error"))]))
+    assert (ask.step_title, ask.short_of) == ("Fit the model", ())
+    assert ask.prompt == "Step t.a failed (error). Retry, skip or abort?"           # the stored text does not change

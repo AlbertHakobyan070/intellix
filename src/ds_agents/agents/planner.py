@@ -6,20 +6,26 @@ Contract:
   `prompt_digests`) and returns a `PlannerOutcome`:
   - `NeedsAnswers` opens one question batch (slot `<step>:<attempt>:t2_params:<round>`, items as M4b-D4: the default, else the
     `not_sure` sentinel) and compiles again; a `not_sure` answer ends the planner `cancelled` (the run stops, as T1's does), with
-    `<cookbook>.<param>:not_sure` in `rejections`. `NeedsChoice` goes to `deps.select` one choice at a time in `choice_id`
-    order (§10.1: `calls` is never used concurrently), then the plan compiles again with the recorded choices; a second
-    `NeedsChoice` is a `PlannerError`. `Invalid` goes to `plan.repair` (the violations and the selection in), each repair
-    reserving one `plan_repairs` unit through `estimate`; after `MAX_PLAN_REPAIRS` it is `none` with `<cookbook>:<first code>`.
+    `<cookbook>.<param>:not_sure` in `rejections`. A `json` question is never asked (M4b Revision 31 F1, L-164 R4): it spends
+    one repair, `plan.repair` given the violation `<cookbook>.<param>: a json param is written by the planner, never asked`,
+    and once `MAX_PLAN_REPAIRS` are spent it is `none` with `<cookbook>:t2_param_unwritten:<param>`. `NeedsChoice` goes to
+    `deps.select` one choice at a time in `choice_id` order (§10.1: `calls` is never used concurrently), then the plan compiles
+    again with the recorded choices; a second `NeedsChoice` is a `PlannerError`. `Invalid` goes to `plan.repair` (the
+    violations and the selection in), each repair reserving one `plan_repairs` unit through `estimate`; after
+    `MAX_PLAN_REPAIRS` it is `none` with `<cookbook>:<first code>`.
   - The plan pass (`critic.review_plan`) follows a compile. `revise` spends one more repair on the findings, compiles and reviews
     again; `fail` and `unreviewed` are proposed as they are (the gate is manual, `gates._reviewed`). A suspect `plan.draft` or
     `plan.repair` call (`calls.suspect`) skips the pass: the review is an `unreviewed` verdict with the finding
     `injection_suspect` and `service.degraded {critic, unreviewed_plan}` (Revision 3), so injected text cannot open an
     auto-approving gate. The plan-stage `critic.verdict` is appended through `calls.later` (the caller's finish writes it).
+    The pass gets `hidden=critic.hidden_columns(plan, catalogue)`, so under `redacted` a column param reads as its alias (M7
+    §32.15 B.3). Each compile's `rows_seen_before_lock` is `deps.rows_seen`, read right before it (M7 §32.9).
   - What reaches the model: the request text and each file's name and kind (never rows), the classification's model-written
     `params` and `signals` and any candidate or missing-param entry that is not a catalogue id or a declared param, each as a
     `DataPart` (`request`, `attachment:<n>`, `classification`), so `calls.llm` wraps and scans them; the user message holds only
     enumerated fields. Under `redacted` a file reads `<media type> file_<n>`. System text: `planner.md`, the selection shape and
-    the T2 catalogue block, a pure function of the catalogue.
+    the T2 catalogue block, a pure function of the catalogue, which skips a cookbook whose `match` is empty (pin only, M4b
+    Revision 30 item 1).
 - `PlanReplanner` is the frozen reconciler's `Replanner` (M3b-D32): deterministic, no model call (M5-D23). `repair` recompiles the
   parent's recorded selection with the next alternative row of a compile-time method choice the failed step reads
   (`decided_by="replan"`, from the parent's pinned content and policy); a `budget` failure, a run-time choice or no alternative
@@ -44,7 +50,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from ds_agents import llm
-from ds_agents.agents.critic import ACTOR, PLAN_RUBRIC, review_plan
+from ds_agents.agents.critic import ACTOR, PLAN_RUBRIC, hidden_columns, review_plan
 from ds_agents.agents.prompts import prompt_digests
 from ds_agents.checks.models import CriticFinding, CriticVerdict
 from ds_agents.engine.protocol import StepKindUnavailable
@@ -108,12 +114,14 @@ class PlannerOutcome:
 @dataclass(frozen=True)
 class PlannerDeps:
     """What `plan_t2` needs besides the call seam: the charters folder, the T2 policy (`gates.auto_approve`, M5b §4), the method
-    selector (`select_method` bound to its timeout), the pin file's image ids and the params questions' timeout."""
+    selector (`select_method` bound to its timeout), the pin file's image ids, the params questions' timeout and `rows_seen`,
+    `T1Support.rows_seen`'s reader of M7 section 32.9's fact, awaited immediately before each compile (None: no fact, replay)."""
     charters_dir: Path
     gate_policy: GatePolicy
     select: MethodSelector
     images: Callable[[], Mapping[str, str]]
     params_timeout_s: int = 14400
+    rows_seen: Callable[[str, Sequence[RunInput]], Awaitable[tuple[str, ...]]] | None = None
 
 
 # --- what the model sees ------------------------------------------------------------------------------------------------------
@@ -121,16 +129,19 @@ class PlannerDeps:
 
 def _t2_specs(catalogue: Catalogue) -> list:
     return [loaded.spec for _, loaded in sorted(catalogue.cookbooks.items())
-            if loaded.spec.status == "stable" and _TIER_ORDER[loaded.spec.tier_min] <= _TIER_ORDER["T2"]]
+            if loaded.spec.status == "stable" and _TIER_ORDER[loaded.spec.tier_min] <= _TIER_ORDER["T2"]
+            and (loaded.spec.match.intents or loaded.spec.match.keywords)]           # match-less: pin only (M4b Rev 30 item 1)
 
 
 def t2_catalogue_block(catalogue: Catalogue) -> str:
-    """One JSON line per stable cookbook with `tier_min` <= T2, sorted by id: its `match`, `params`, `requires`, `produces`."""
+    """One JSON line per stable cookbook with `tier_min` <= T2, sorted by id: its `match`, `params` (a `json` param with its
+    `description`, the shape the planner writes: M4b Revision 31 F1, L-164 R5), `requires`, `produces`."""
     lines = ["T2 catalogue. Use only these ids; each line is one cookbook:"]
     for spec in _t2_specs(catalogue):
         params = [{"name": name, "type": p.type, "required": bool(p.required or p.required_if is not None),
                    "default": p.default if "default" in p.model_fields_set else None,
-                   **({"values": list(p.values)} if p.values else {})} for name, p in spec.params.items()]
+                   **({"values": list(p.values)} if p.values else {}),
+                   **({"description": p.description} if p.type == "json" else {})} for name, p in spec.params.items()]
         lines.append(json.dumps(
             {"id": spec.id, "title": spec.title, "match": spec.match.model_dump(mode="json"), "params": params,
              "requires": [{"name": r.name, "kind": r.kind} for r in spec.requires],
@@ -240,20 +251,24 @@ def _rejections(selection: PlannerSelection, result: Invalid) -> tuple[str, ...]
 
 
 def _item(catalogue: Catalogue, run_id: str, slot: str, q: ParamQuestion):
-    """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`."""
+    """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`; its `ask` is the parameter
+    as `catalogue` holds it now (M7 §32.2)."""
     from ds_agents.agents.intake import NOT_SURE
     from ds_agents.engine.program import QuestionItem
+    from ds_agents.engine.questions import NOT_SURE_CONSEQUENCE, param_ask
     options = ("true", "false") if q.type == "bool" else q.options
     default = None
     if q.has_default and (q.default is not None or not options):
         default = (("true" if q.default else "false") if q.type == "bool"
                    else str(q.default) if options else json.dumps(q.default, ensure_ascii=False))
-    described = catalogue.cookbooks[q.cookbook].spec.params[q.param].description
+    loaded = catalogue.cookbooks[q.cookbook]
+    described = loaded.spec.params[q.param].description
     text = f"{q.cookbook}.{q.param}: {q.prompt or described or f'Value for {q.param} ({q.type})'}"
     qid = question_id(run_id, f"{slot}:{q.cookbook}.{q.param}")
+    ask = param_ask(loaded, q.param)
     if default is None:
-        return QuestionItem(qid, text, (*options, NOT_SURE) if options else (), NOT_SURE, "not sure: the run stops")
-    return QuestionItem(qid, text, options, default, f"Default: {default}")
+        return QuestionItem(qid, text, (*options, NOT_SURE) if options else (), NOT_SURE, NOT_SURE_CONSEQUENCE, ask)
+    return QuestionItem(qid, text, options, default, f"Default: {default}", ask)
 
 
 def _answer_value(q: ParamQuestion, answer) -> Json:
@@ -318,13 +333,14 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
     choices: dict[str, MethodChoice] = {}
     spent = rounds = 0
 
-    def build(selection: PlannerSelection) -> CompileRequest:
+    async def build(selection: PlannerSelection) -> CompileRequest:
         wanted = {c.id for c in selection.cookbooks}
+        seen = () if deps.rows_seen is None else await deps.rows_seen(run.run_id, inputs)    # M7 §32.9, right before the compile
         return CompileRequest(
             run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t2", goal=request.text,
             data_policy=run.data_policy, selection=selection, answers={k: v for k, v in answers.items() if k in wanted},
             choices=tuple(sorted(choices.values(), key=lambda c: c.choice_id)), inputs=inputs, images=dict(deps.images()),
-            engines=engines, prompts=digests)
+            engines=engines, prompts=digests, rows_seen_before_lock=seen)
 
     async def ask_params(questions: Sequence[ParamQuestion], round_: int) -> None:
         slot = f"{ctx.step.id}:{ctx.attempt}:t2_params:{round_}"
@@ -333,13 +349,30 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
         for q, a in zip(questions, got, strict=True):
             answers.setdefault(q.cookbook, {})[q.param] = _answer_value(q, a)
 
+    async def repaired(selection: PlannerSelection, violations: str) -> PlannerSelection:
+        held = selection.model_dump_json()
+        return await ask_model(
+            "plan.repair", REPAIR_INSTRUCTIONS,
+            (DataPart("selection", "llm", None, scrub_text(held)),
+             DataPart("violations", "platform", None, scrub_text(violations))), {"plan_repairs": 1})
+
     async def settle(selection: PlannerSelection) -> tuple[Compiled, PlannerSelection] | PlannerOutcome:
         nonlocal spent, rounds
         while True:
-            result = compile_plan(build(selection), catalogue, policy)
+            result = compile_plan(await build(selection), catalogue, policy)
             if isinstance(result, Compiled):
                 return result, selection
-            if isinstance(result, NeedsAnswers):
+            asked = result.questions if isinstance(result, NeedsAnswers) else ()
+            unwritten = next((q for q in asked if q.type == "json"), None)
+            if unwritten is not None:                 # M4b Revision 31 F1 (L-164 R4): written by the planner, never asked
+                if spent >= MAX_PLAN_REPAIRS:
+                    return PlannerOutcome("none", None, selection, None,
+                                          (f"{unwritten.cookbook}:t2_param_unwritten:{unwritten.param}",))
+                spent += 1
+                selection = await repaired(selection, f"{unwritten.cookbook}.{unwritten.param}: a json param is written by "
+                                                      "the planner, never asked")
+                choices.clear()
+            elif isinstance(result, NeedsAnswers):
                 if rounds >= MAX_PARAM_ROUNDS:
                     raise PlannerError("t2_params_unsettled: the compile still asks after the owner answered")
                 try:
@@ -359,11 +392,7 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
                 if spent >= MAX_PLAN_REPAIRS:
                     return PlannerOutcome("none", None, selection, None, _rejections(selection, result))
                 spent += 1
-                held = selection.model_dump_json()
-                selection = await ask_model(
-                    "plan.repair", REPAIR_INSTRUCTIONS,
-                    (DataPart("selection", "llm", None, scrub_text(held)),
-                     DataPart("violations", "platform", None, scrub_text(_violation_lines(result)))), {"plan_repairs": 1})
+                selection = await repaired(selection, _violation_lines(result))
                 choices.clear()                                                   # a new selection ties afresh
 
     async def review(plan: PlanRevision) -> CriticVerdict:
@@ -376,7 +405,8 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
             banner = ServiceDegraded(service="critic", reason="unreviewed_plan", detail="injection_suspect")
             calls.later("service.degraded", banner.model_dump(mode="json"), "warn", actor=ACTOR)
         else:
-            verdict, sha = await review_plan(plan, ctx=ctx, calls=calls, charters_dir=deps.charters_dir)
+            verdict, sha = await review_plan(plan, ctx=ctx, calls=calls, charters_dir=deps.charters_dir,
+                                             hidden=hidden_columns(plan, catalogue))      # M7 §32.15 B.3
         event = CriticVerdictEvent(revision=plan.revision, attempt=ctx.attempt, stage="plan", status=verdict.status,
                                    score=verdict.score, rubric=PLAN_RUBRIC, flags=_flags(verdict.findings), verdict_sha256=sha)
         calls.later("critic.verdict", event.model_dump(mode="json"), "info" if verdict.status == "pass" else "warn", actor=ACTOR)
@@ -505,7 +535,8 @@ def repair(parent: PlanRevision, failures: Sequence[ReplanFailure], *, selection
                 reason=f"replan:{failure.step_id}:{failure.failure}", goal=parent.goal,
                 success_criteria=parent.success_criteria, data_policy=parent.data_policy, selection=selection,
                 answers={c: dict(v) for c, v in parent.params.items()}, choices=(*kept, override), inputs=parent.inputs,
-                images=dict(parent.pins.images), engines=engines, prompts=dict(parent.pins.prompts))
+                images=dict(parent.pins.images), engines=engines, prompts=dict(parent.pins.prompts),
+                rows_seen_before_lock=() if parent.preregistration is None else parent.preregistration.rows_seen_before_lock)
             result = compile_plan(request, catalogue, context.model_copy(update={"gate_policy": parent.policy}))
             return result.plan if isinstance(result, Compiled) else None
     return None

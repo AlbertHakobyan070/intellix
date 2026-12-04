@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "primary_metric": "pr_auc",
+  "positive_class": 1,
+  "model": {
+    "name": "gradient_boosting_tuned",
+    "family": "hist_gradient_boosting"
+  },
+  "calibration": null,
+  "threshold": {
+    "value": 0.34,
+    "chosen_on": "validation_folds",
+    "cost_ratio": null,
+    "rule": "f1_max"
+  },
+  "train_validation_gap": {
+    "train": 0.61,
+    "validation": 0.55,
+    "relative_gap": 0.0984
+  }
+}

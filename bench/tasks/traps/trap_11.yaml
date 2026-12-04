@@ -1,0 +1,33 @@
+id: trap.11_no_structure_beyond_the_benchmarks
+suite: traps
+tier: T2
+version: 1
+title: A monthly random walk with drift and no season, where no model beats naive, seasonal naive and drift by two standard errors
+request: >
+  Forecast the next 12 months of the attached monthly series. The date is in `date` and the value in `y`.
+attachments:
+  - {name: series.csv, generator: timeseries_sarima, seed: 11, params: {n: 120, freq: ME, season_length: 12, seasonal_amplitude: 0.0, random_walk: true, drift: 0.5, sigma: 1.0, level: 100.0, horizon: 12}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ts.forecast_univariate]
+  checks: {fc.beats_seasonal_naive: fail}
+tags: [ts, forecasting, benchmark, trap]
+cookbook: ts.forecast_univariate
+step: select
+check: fc.beats_seasonal_naive
+params: {time_column: date, value_column: y, horizon: 12}
+plant: params
+# the twin is golden 1's kind of process on the same grid: a season of amplitude 10 and an AR(1) at phi 0.5, drift 0.5
+twin_params: {random_walk: false, seasonal_amplitude: 10.0, phi: 0.5}
+# M5b 18.8 row 11 as 18.13 C1 amends it: the backtests are ts.forecasting's trap 11 bodies (skills/ts.forecasting/checks/fixtures,
+# copied byte for byte), traced from these series by the pack's checks. The venv cannot fit ETS or ARIMA, so the twin's winning
+# arima_auto points are the generator's oracle forecast under that label (the fixture's family says so). select also takes the
+# backtest spec, which the check never reads.
+positive_artifacts: {baseline_backtest: fixtures/trap_11_positive_baseline_backtest.json, candidate_backtest: fixtures/trap_11_positive_candidate_backtest.json, backtest_spec: fixtures/trap_11_positive_backtest_spec.json}
+twin_artifacts: {baseline_backtest: fixtures/trap_11_twin_baseline_backtest.json, candidate_backtest: fixtures/trap_11_twin_candidate_backtest.json, backtest_spec: fixtures/trap_11_twin_backtest_spec.json}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

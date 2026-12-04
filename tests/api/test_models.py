@@ -29,6 +29,7 @@ from ds_agents.api import models as m
 from ds_agents.api import policy, routes
 from ds_agents.engine.gates import GatePayload
 from ds_agents.plan.ir import Frozen
+from ds_agents.render.data_card import data_card
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCHEMAS = ROOT / "contracts" / "schemas"
@@ -85,9 +86,66 @@ def contract_block(file: str = "M7.md", start: str = "### 3.3 Models", end: str 
     return block
 
 
+def amended_by_32_8(classes: dict[str, tuple]) -> dict[str, tuple]:
+    """M7 section 32.8 (Revision 14) replaces section 3.3's `TablePreview` and `TablePreviewDoc` with its first block's classes
+    (`PreviewRow`, `TablePreviewDoc`, `PreviewRowView`, `TablePreview`), in the block's order, where `TablePreview` stood."""
+    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
+    section = text[text.index("### 32.8 "):text.index("### 32.9 ")]
+    _, new = declarations(re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)[0])
+    assert list(new) == ["PreviewRow", "TablePreviewDoc", "PreviewRowView", "TablePreview"]
+    out: dict[str, tuple] = {}
+    for name, value in classes.items():
+        if name == "TablePreview":
+            out |= new
+        elif name != "TablePreviewDoc":
+            out[name] = value
+    return out
+
+
+def amended_by_32_3(classes: dict[str, tuple]) -> dict[str, tuple]:
+    """M7 section 32.3 (Revision 14) puts its block's `ValueChoice`, `ColumnChoice` and `FieldView` before section 3.3's
+    `QuestionView`, which gains the block's `field` last (every existing field unchanged)."""
+    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
+    section = text[text.index("### 32.3 "):text.index("### 32.4 ")]
+    _, new = declarations(re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)[0])
+    assert list(new) == ["ValueChoice", "ColumnChoice", "FieldView", "QuestionView"]
+    out: dict[str, tuple] = {}
+    for name, value in classes.items():
+        if name == "QuestionView":
+            out |= {added: new[added] for added in ("ValueChoice", "ColumnChoice", "FieldView")}
+            value = (value[0], value[1] + new["QuestionView"][1])
+        out[name] = value
+    return out
+
+
+def amended_by_32_6_and_32_7(classes: dict[str, tuple]) -> dict[str, tuple]:
+    """M7 sections 32.6 and 32.7 (Revision 14, UX-7): `StartRunIn` and `DryRunIn` gain 32.6's fields last; 32.7's
+    `CompilePreviewIn` is written out whole, its new `LateChoice` stands before `CompilePreviewOut`, which gains its fields
+    last."""
+    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
+    _, pin = declarations(re.findall(r"```python\n(.*?)```", text[text.index("### 32.6 "):text.index("### 32.7 ")],
+                                     flags=re.DOTALL)[0])
+    _, preview = declarations(re.findall(r"```python\n(.*?)```", text[text.index("### 32.7 "):text.index("### 32.8 ")],
+                                         flags=re.DOTALL)[0])
+    assert list(preview) == ["CompilePreviewIn", "LateChoice", "CompilePreviewOut"]
+    out: dict[str, tuple] = {}
+    for name, value in classes.items():
+        if name in ("StartRunIn", "DryRunIn"):
+            value = (value[0], value[1] + pin[name][1])
+        elif name == "CompilePreviewIn":
+            value = preview[name]
+        elif name == "CompilePreviewOut":
+            out["LateChoice"] = preview["LateChoice"]
+            value = (value[0], value[1] + preview[name][1])
+        out[name] = value
+    return out
+
+
 def contract_declarations() -> tuple[dict[str, str], dict[str, tuple]]:
-    """M7 section 3.3's block, then M8 section 4.2's, whose trailing `# <Class> gains (additive): ...` comments add a field."""
+    """M7 section 3.3's block as sections 32.3, 32.6, 32.7 and 32.8 amend it, then M8 section 4.2's, whose trailing
+    `# <Class> gains (additive): ...` comments add a field."""
     aliases, classes = declarations(contract_block())
+    classes = amended_by_32_8(amended_by_32_6_and_32_7(amended_by_32_3(classes)))
     m8_block = contract_block("M8.md", "### 4.2 `OpsView` additions", "### 4.3 ")
     m8_aliases, m8_classes = declarations(m8_block)
     aliases, classes = aliases | m8_aliases, classes | m8_classes
@@ -175,6 +233,17 @@ COOKBOOK = {"cookbook_id": "stats.hypothesis_test", "title": "Hypothesis test", 
             "status": "stable", "tier_min": "T1"}
 RECIPE = {"area": "stats", "recipe": {"id": "welch_t", "title": "Welch's t-test", "fit": ["two groups", "unequal variance"]}}
 ALIAS = f"sales-2026/{RUN}/analyst.test/result"
+# TablePreview.flags (M7 section 32.8): render.data_card's card of the example's three columns
+TABLE_FLAGS = data_card({
+    "schema_v": 1, "input": "data", "sha256": SHA, "media_type": "text/csv", "n_rows": 1200, "outcome_blind": True,
+    "profiler": "dsa_kernel.profile 1.1.0", "image_digest": "sha256:" + "1" * 64, "columns": [
+        {"name": "month", "dtype": "string", "role": "categorical", "n_non_null": 1200, "n_null": 0, "n_unique": 12,
+         "numeric": None, "pii": []},
+        {"name": "email", "dtype": "string", "role": "text", "n_non_null": 1197, "n_null": 3, "n_unique": None, "numeric": None,
+         "pii": ["EMAIL_ADDRESS"]},
+        {"name": "amount", "dtype": "float", "role": "numeric", "n_non_null": 1199, "n_null": 1, "n_unique": 1100,
+         "numeric": {"q25": 10.0, "q50": 20.5, "q75": 31.0, "mean": 21.2, "std": 9.9, "min": 0.5, "max": 99.0}, "pii": []}]},
+).model_dump(mode="json")
 
 # one OpsMetrics body (M8 section 4.2) holding one instance of every nested model
 OPS_METRICS = {
@@ -230,7 +299,12 @@ EXAMPLES: dict[str, dict] = {
          "consequence": "the default 0.05 is used", "status": "open", "hidden": False, "answer": None},
         {"question_id": "q_tail", "name": "2", "text": "One or two tails?", "default_option": "two",
          "options": [{"id": "one", "label": "One tail"}, {"id": "two", "label": "Two tails"}],
-         "consequence": "two tails", "status": "answered", "hidden": False, "answer": "two"}]},
+         "consequence": "two tails", "status": "answered", "hidden": False, "answer": "two",
+         "field": {"kind": "param", "label": "Tails", "plain": "Whether a difference in either direction counts.",
+                   "technical": "sided: two-sided or one-sided alternative.", "note": None, "param": "stats.ab_test.sided",
+                   "type": "enum", "min": None, "max": None,
+                   "values": [{"value": "one", "label": "One tail"}, {"value": "two", "label": "Two tails"}],
+                   "default": "two", "default_label": "Two tails", "columns": [], "columns_state": None}}]},
     "PlanView": {"revision": 2, "parent_revision": 1, "digest": None, "status": "gated", "reason": "the owner's edit",
                  "created_at": T0, "approved_by": None, "locked_at": None, "steps": [LOCAL_STEP], "gate": GATE_VIEW,
                  "ir": None, "withheld": ["digest", "ir", "steps[*].outputs[*].sha256"]},
@@ -267,14 +341,16 @@ EXAMPLES: dict[str, dict] = {
                               "name": "result", "created_at": T1, "published_path": None, "checks_passed": ["fig.readable"]},
                      "viewer": "figure", "content_url": f"/api/artifacts/{ALIAS}/download?exp=1763457000&sig=c2ln&inline=1",
                      "download_url": f"/api/artifacts/{ALIAS}/download?exp=1763457000&sig=c2ln", "html": None, "verify": None},
-    "TablePreview": {"ref": ALIAS, "n_rows": 1200, "rows": [["2026-01", "***", None]], "columns": [
+    "TablePreview": {"ref": ALIAS, "n_rows": 1200, "head": [{"n": 1, "cells": ["2026-01", "***", None]}],
+                     "tail": [{"n": 1200, "cells": ["2026-12", "***", "31.0"]}], "flags": TABLE_FLAGS, "columns": [
         {"name": "month", "dtype": "string", "pii": False, "masked": False, "n_null": 0, "n_unique": 12, "numeric": None},
         {"name": "email", "dtype": "string", "pii": True, "masked": True, "n_null": 3, "n_unique": None, "numeric": None},
         {"name": "amount", "dtype": "float64", "pii": False, "masked": False, "n_null": 1, "n_unique": 1100,
          "numeric": {"q25": 10.0, "q50": 20.5, "q75": 31.0, "mean": 21.2, "std": 9.9, "min": 0.5, "max": None}}]},
     "UploadOut": {"upload_id": UPLOAD, "file_name": "sales 2026.csv", "size_bytes": 1048576, "received": 1048576,
                   "status": "finished", "expires_at": T1, "command_id": 18, "withheld": ["file.ref"],
-                  "file": {"ref": None, "file_name": "sales 2026.csv", "media_type": "text/csv", "size_bytes": 1048576}},
+                  "file": {"ref": None, "file_name": "sales 2026.csv", "media_type": "text/csv", "size_bytes": 1048576},
+                  "columns_state": "withheld:local_only"},
     "RecipeList": {"recipes": [RECIPE]},
     "RecipeView": RECIPE | {"body_html": "<h2>When to use</h2>"},
 }
@@ -388,6 +464,19 @@ def test_start_run_in_refuses_a_21st_upload_and_takes_uploads_without_a_project(
     refused(m.StartRunIn, text="go", project_id="Sales 2026")
 
 
+def test_start_run_in_takes_params_only_with_a_cookbook_and_the_refusal_names_params():
+    pinned = m.StartRunIn(text="go", cookbook="stats.hypothesis_test", params={"alpha": 0.05})
+    assert (pinned.cookbook, pinned.params) == ("stats.hypothesis_test", {"alpha": 0.05})
+    assert m.StartRunIn(text="go").params == {} and m.StartRunIn(text="go").cookbook is None
+    with pytest.raises(ValidationError) as err:
+        m.StartRunIn(text="go", params={"alpha": 0.05})
+    assert [e["loc"] for e in err.value.errors()] == [("params",)]                 # the route's 400 names `params`
+    refused(m.StartRunIn, text="go", cookbook="Not An Id")
+    refused(m.StartRunIn, text="go", cookbook="stats.hypothesis_test", params={"Bad-Name": 1})
+    assert m.DryRunIn(text="go", cookbook="stats.hypothesis_test").cookbook == "stats.hypothesis_test"
+    refused(m.CompilePreviewIn, uploads=tuple(f"up_{n:026d}" for n in range(21)))
+
+
 @pytest.mark.parametrize("text", ["", "   \n", "x" * 4097])
 def test_start_run_in_keeps_start_runs_text_rule(text):
     refused(m.StartRunIn, text=text)
@@ -442,7 +531,7 @@ def test_small_request_bodies():
     assert m.DryRunIn(text="x", attachments=20).project_id is None and m.DryRunIn(text="x").attachments == 0
     refused(m.DryRunIn, text="x", attachments=21)
     refused(m.DryRunIn, text="x", attachments=-1)
-    assert m.CompilePreviewIn().model_dump() == {"params": {}, "tier": "T1", "project_id": None}
+    assert m.CompilePreviewIn().model_dump() == {"params": {}, "tier": "T1", "project_id": None, "uploads": ()}
     assert m.SettingIn(key="budget.daily_usd", value=5).value == 5
     refused(m.SettingIn, key="engines.profile", value="local")
     refused(m.SettingIn, key="budget.daily_usd", value=float("inf"))
@@ -480,11 +569,29 @@ def test_upload_out_defaults_and_id():
             expires_at="2026-11-18T09:05:00")                                    # a time carries its zone
 
 
-def test_table_preview_doc_holds_at_most_50_rows_of_cells_of_64_characters():
-    doc = m.TablePreviewDoc(sha256=SHA, columns=("a", "b"), masked=("b",), rows=(("x" * 64, "***"),) * 50)
-    assert len(doc.rows) == 50
-    refused(m.TablePreviewDoc, sha256=SHA, columns=("a", "b"), masked=(), rows=(("x", None),) * 51)
-    refused(m.TablePreviewDoc, sha256=SHA, columns=("a", "b"), masked=(), rows=(("x" * 65, None),))
+def rows(first: int, last: int, cells: tuple = ("x", None)) -> tuple[dict, ...]:
+    return tuple({"n": n, "cells": cells} for n in range(first, last + 1))
+
+
+def test_table_preview_doc_holds_a_head_and_a_tail_of_at_most_25_rows_of_cells_of_64_characters():
+    doc = m.TablePreviewDoc(sha256=SHA, columns=("a", "b"), masked=("b",), n_rows=1000, head=rows(1, 25, ("x" * 64, "***")),
+                            tail=rows(976, 1000))
+    assert (len(doc.head), len(doc.tail), doc.tail[-1].n) == (25, 25, 1000)
+    for fields in (dict(n_rows=1000, head=rows(1, 26), tail=()),                        # a head of 26
+                   dict(n_rows=1000, head=rows(1, 10), tail=rows(975, 1000)),           # a tail of 26
+                   dict(n_rows=5, head=rows(2, 5), tail=()),                            # a head not from 1
+                   dict(n_rows=5, head=rows(1, 2) + rows(4, 4), tail=()),               # a head with a gap
+                   dict(n_rows=5, head=rows(1, 6), tail=()),                            # a head past n_rows
+                   dict(n_rows=20, head=rows(1, 10), tail=rows(11, 19)),                # a tail not ending at n_rows
+                   dict(n_rows=20, head=rows(1, 10), tail=rows(10, 20)),                # a tail overlapping the head
+                   dict(n_rows=20, head=rows(1, 10), tail=rows(12, 15) + rows(17, 20)),  # a tail with a gap
+                   dict(n_rows=1, head=rows(1, 1, ("x" * 65, None)), tail=()),          # a 65-character cell
+                   dict(n_rows=1, head=rows(1, 1, ("x",)), tail=()),                    # a row of another width
+                   dict(n_rows=1, head=({"n": 0, "cells": ("x", None)},), tail=())):    # a row number below 1
+        refused(m.TablePreviewDoc, sha256=SHA, columns=("a", "b"), masked=(), **fields)
+    assert m.TablePreviewDoc(sha256=SHA, columns=("a",), masked=(), n_rows=0, head=(), tail=()).n_rows == 0
+    split = m.TablePreviewDoc(sha256=SHA, columns=("a", "b"), masked=(), n_rows=21, head=rows(1, 10), tail=rows(12, 21))
+    assert split.tail[0].n == 12
 
 
 def test_views_refuse_an_unknown_status_and_a_malformed_id():

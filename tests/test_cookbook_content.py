@@ -38,12 +38,9 @@ SCHEMA = ROOT / "skills" / "stats.test_selection" / "templates" / "hypothesis_re
 # the owner's fix removes the entry. Reported to the lead (M4b Revision 16).
 KNOWN_GAPS: dict[str, dict[str, str]] = {
     "ml/tabular_classification": {
-        "exec_cpu": "split, features, evaluate, explain author no sandbox_cpu_s (the step ends budget)",
-        "profiler_cpu": "its profiler.profile step authors no sandbox_cpu_s",
-    },
-    "ts/forecast_univariate": {
-        "exec_cpu": "diagnostics, forecast author no sandbox_cpu_s",
-        "profile_first": "a T1 cookbook that requires dataset.tabular has no profiler.profile step",
+        # every sandbox.exec step authors CPU; tune's is the expression tune_budget_minutes * 120, which _cpu_ok does not
+        # evaluate (the compile gives 120 to 1080: tests/content/test_tabular_t2.py)
+        "exec_cpu": "tune's sandbox_cpu_s is a params expression this test does not evaluate",
     },
 }
 

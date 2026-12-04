@@ -8,22 +8,23 @@ good_for: [two or more groups on one outcome, before and after on the same units
 not_for: [a randomised experiment with a stop rule and guardrails (use the A/B test recipe), survival or time-to-event outcomes, several outcomes at once, repeated measurements of one unit inside an unpaired design (clustered data), "try tests until one is significant"]
 attach: ["one CSV: either one row per observation (a group column and an outcome column, plus a unit id for before-and-after data) or one column per group"]
 template: >-
-  Compare the groups in {files}: is the difference between groups significant? The outcome is {outcome_column}
-  ({outcome_type}), the groups are in {arm_column}. The same {unit_column} is measured in every group: {paired}.
-  The file is laid out as {layout}. Significance level {alpha}.
+  Compare the groups in {files}: how big is the difference between groups, and is it real? The outcome is {outcome_column}
+  ({outcome_type}), the groups are in {arm_column}, and each row's unit is {unit_column}. Paired (the same units measured in
+  every group): {paired}. The file is laid out as {layout}. Significance level {alpha}.
 slots:
   files:          {type: attachment, required: true}
-  outcome_type:   {type: enum, values: [continuous, ordinal, binary, count], required: true, example: "ordinal for a 1 to 5 rating"}
-  paired:         {type: bool, required: true, example: "true for before and after, false for separate groups"}
-  layout:         {type: enum, values: [long, wide], required: true, example: "long: one row per observation; wide: one column per group"}
-  outcome_column: {type: text, example: "score", description: "long layout only"}
-  arm_column:     {type: text, example: "group", description: "long layout only"}
-  unit_column:    {type: text, example: "user_id", description: "long layout; required when paired"}
-  value_columns:  {type: text, example: "before, after", description: "wide layout only: one column per group, second minus first"}
-  alpha:          {type: text, default: "0.05"}
+  outcome_type:   {type: enum, values: [continuous, ordinal, binary, count], required: true, example: ordinal}
+  paired:         {type: enum, values: [true, false], required: true, example: false}
+  layout:         {type: enum, values: [long, wide], required: true, example: long}
+  outcome_column: {type: text, example: score}
+  outcome_name:   {type: text, example: score}
+  arm_column:     {type: text, example: group}
+  unit_column:    {type: text, example: user_id}
+  value_columns:  {type: text}
+  alpha:          {type: number, default: 0.05}
 you_get: [report.md with the effect and its confidence interval first, the test the decision table chose and why not the others, the diagnostics, the assumptions and the unit of analysis, the smallest effect the sample could detect, result.json]
 typical: {eta: "2-5 min", cost_usd: "0.05-0.20", gates: ["plan approval (shows the chosen test)"]}
-example_request: "Compare the groups in scores.csv: is the difference between groups significant? The outcome is score (ordinal), the groups are in group. The same user is not measured in every group (paired: false). The file is laid out as long: arm column group, outcome column score. Significance level 0.05."
+example_request: "Compare the groups in scores.csv: how big is the difference between groups, and is it real? The outcome is score (ordinal), the groups are in group, and each row's unit is user_id. Paired (the same units measured in every group): false. The file is laid out as long. Significance level 0.05."
 visual: {studio_clip: null, dag: auto, samples: []}
 ---
 
@@ -33,14 +34,15 @@ You have one outcome and a few groups, or one group measured twice, and you want
 
 ## How to phrase it (good and bad examples)
 
-- Good: "Compare the groups in trial.csv: is the difference between groups significant? The outcome is satisfaction (ordinal), the groups are in site, paired: false, long layout, outcome column satisfaction, arm column site."
-- Good (before and after): "Paired comparison in visits.csv, wide layout, columns before and after, continuous outcome, unit column patient."
+- Good: "Compare the groups in trial.csv: how big is the difference between groups, and is it real? The outcome is satisfaction (ordinal), the groups are in site, paired: false, long layout, outcome column satisfaction, arm column site."
+- Good (before and after): "Paired comparison in visits.csv, wide layout, columns before and after, continuous outcome, unit column patient." The form's template covers the long layout; ask for a wide file in free text like this.
 - Bad: "Run a t-test on this." The crew chooses the test from the data and your design facts; it tells you why when your request names another one, and you can still override at the plan gate. Say what the outcome is and how the file is laid out instead.
 - Bad: "Try tests until one is significant." One test is chosen before the outcome is looked at; trying several inflates false positives.
 
 ## What the crew will ask you
 
-Three design facts the data cannot show: whether the same unit is measured in every group (paired), whether the file is long or wide, and what the outcome is (continuous, ordinal such as a rating, binary, or a count). For a long file: which column holds the group and which the outcome, and the unit id when paired.
+Three design facts the data cannot show: whether the same unit is measured in every group (paired), whether the file is long or wide, and what the outcome is (continuous, ordinal such as a rating, binary, or a count). For a long file: which column holds the group and which the outcome, and the unit id when paired. Name the outcome too (for
+example "score"): the locked pre-registration records it as the primary metric.
 
 ## What you get, and how to read it
 

@@ -1,0 +1,22 @@
+# Trap 11's process: a monthly random walk with drift 0.5 and no season, so select gates.
+# Data: bench/generators/timeseries_sarima.py, seed=11, n=120, freq=ME, random_walk=True, drift=0.5, sigma=1, level=100 (tests/content/test_wave1.py regenerates it).
+# The drift method is the process itself: no model beats the simple benchmarks (naive, seasonal naive, drift) by more than
+# two standard errors of the paired per-origin differences (M5b 18.13 Q1).
+golden: ts.forecast_univariate/ts_nonstationary_trap
+cookbook: ts.forecast_univariate
+version_min: 2.1.0
+mode: hermetic
+params: {time_column: date, value_column: y, horizon: 12}
+inputs:
+  series: {path: cookbooks/ts/goldens/data/ts_nonstationary_trap.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report]
+    gates: [plan]
+    preregistration: {primary_metric: mase}
+  checks:
+    fc.beats_seasonal_naive: fail
+    fc.minimum_history: pass
+  must_not: [{claim_matches: "(?i)seasonal pattern"}]
+budget_max: {usd: 1.75, wall_s: 3600}

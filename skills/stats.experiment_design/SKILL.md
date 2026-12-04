@@ -1,6 +1,6 @@
 ---
 name: stats.experiment_design
-version: 1.0.0
+version: 1.1.1
 description: Design a randomised experiment (sample size, whole-week duration; CUPED is not in v2) and analyse it under Holm across the primary metric and its guardrails, with the stop rule and the randomisation unit checked.
 provides:
   checks: [checks/stop_rule.py]
@@ -16,15 +16,19 @@ The procedures of `stats.ab_test`. The statistics are in `stats.test_selection` 
 
 ## Design
 
-1. Fix the primary metric and its baseline, the absolute MDE, alpha, sidedness, power and the allocation `ratio` (treatment n over
-   control n).
+1. Read the registered design in the contract's `# Design params`: `metric_type` and its baseline (`baseline_rate` for binary,
+   `sd` for continuous), the absolute `mde`, `alpha`, `sided`, `power`, `guardrails` (under `redacted`, their `col_` aliases)
+   and `daily_units`; v2 sizes an equal allocation, `ratio` 1.
 2. The control arm's n is `n = (z(1 - alpha/(s m)) + z(power))^2 * V / mde^2`, with s = 2 for a two-sided test and 1 otherwise:
    alpha is the primary's Holm threshold alpha/(1 + number of guardrails) (m = 1 + the registered `guardrails`, which the spec repeats; Holm 1979).
    `V = p1 (1 - p1) + p2 (1 - p2) / ratio` with `p2 = baseline - mde` for `one_less` and `baseline + mde` otherwise, for a binary metric, or `V = sd^2 (1 + 1/ratio)` for a
    continuous one (Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 sec. 4.2). Round n up. `stat.power_recomputed` repeats
-   this arithmetic from the params (M5b Revision 13 C4): it fails a spec whose alpha, power, sided, mde, guardrails, baseline_rate
-   or sd differ from the params, or whose `n_per_arm` differs by more than 2 %.
-3. Convert the total n into days from the traffic, rounded **up to whole weekly cycles** so weekday effects are balanced.
+   this arithmetic from the params (M5b Revision 13 C4): it fails a spec whose metric_type, alpha, power, sided, mde, daily_units, ratio, guardrails,
+   baseline_rate or sd differ from the params, or whose `n_per_arm` differs by more than 2 %.
+3. Convert the total n into days at the registered `daily_units` (new randomisation units a day over all arms; a returning unit
+   counts once), rounded **up to whole weekly cycles** so weekday effects are balanced:
+   `duration_days = 7 ceil(n_total / (7 daily_units))`, and write `daily_units` into the spec. `stat.power_recomputed` recomputes
+   the duration from the required n_total (n_per_arm x (1 + ratio)) and fails another value.
 4. CUPED is not in v2: a design has no data to estimate rho, and the analysis has no adjusted estimator, so `covariate_for_cuped`
    is not a param (the compile refuses it, C003).
 5. `stop_rule: sequential_msprt` is not supported in v2: it needs an always-valid estimator row in `test_selector.csv`

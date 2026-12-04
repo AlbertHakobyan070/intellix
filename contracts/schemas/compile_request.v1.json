@@ -209,6 +209,19 @@
               "type": "string"
             },
             {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "propertyNames": {
+                "enum": [
+                  "T1",
+                  "T2",
+                  "T3"
+                ]
+              },
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],
@@ -699,7 +712,8 @@
             "engines_snapshot.json",
             "file.blob",
             "report.html",
-            "report.pdf"
+            "report.pdf",
+            "table_preview.json"
           ],
           "title": "Kind",
           "type": "string"
@@ -903,7 +917,8 @@
             "engines_snapshot.json",
             "file.blob",
             "report.html",
-            "report.pdf"
+            "report.pdf",
+            "table_preview.json"
           ],
           "title": "Kind",
           "type": "string"
@@ -1361,6 +1376,15 @@
       "minimum": 1,
       "title": "Revision",
       "type": "integer"
+    },
+    "rows_seen_before_lock": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Rows Seen Before Lock",
+      "type": "array"
     },
     "run_id": {
       "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",

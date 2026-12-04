@@ -2,15 +2,21 @@
 
 Runs on M1's throwaway databases (the `pg` marker): the SQL entry points through a connection and `handle_answer` through the real
 `CommandPump`, with the harness of `test_gates.py`."""
+import functools
 import json
+from datetime import UTC, timedelta
+from pathlib import Path
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from ds_agents.engine import questions
 from ds_agents.engine.actions import AskOwner
-from ds_agents.engine.program import QuestionBatch, QuestionItem
+from ds_agents.engine.program import Explain, ParamAsk, QuestionBatch, QuestionItem, StepFailedAsk
 from ds_agents.engine.state import CROCKFORD, question_id
+from ds_agents.plan.catalogue import load_catalogue
 from ds_agents.plan.compiler import ParamQuestion
+from ds_agents.policy.data_policy import column_alias
 from tests.engine.support import run_id as support_run_id
 from tests.engine.test_gates import RUN, Env
 
@@ -80,7 +86,7 @@ def test_batch_ids_are_b_plus_a_slot_hash():
 
 def test_an_ask_owner_is_a_one_question_batch_whose_id_hashes_the_same_slot():
     action = AskOwner(question_id=qid("1:t.a:1:ask_owner"), step_id="t.a", revision=1, attempt=1, failure="error",
-                      prompt="Step t.a failed (error). Retry, skip or abort?")
+                      prompt="Step t.a failed (error). Retry, skip or abort?", step_title="t.a")
     batch = questions.questions_for(action, 600)
     assert batch.batch_id == questions.batch_id(RUN, "1:t.a:1:ask_owner") and batch.timeout_s == 600
     (item,) = batch.items
@@ -106,6 +112,19 @@ async def test_a_batch_is_one_card_and_one_event_per_question(env):
                       "Default: auc", STEP, None, True)
     (_, actor, data), *_ = env.events("question.asked")
     assert actor == "service:orchestrator" and data["batch_id"] == batch.batch_id and data["owner_attempt"] is None
+
+
+async def test_the_card_states_the_rows_deadline_and_how_long_after_the_ask_it_is(env):
+    """F2 (2026-11-26): the intake params batch (14400 s) asked at 00:46Z said "Defaults apply at 04:46 UTC"; it was read as
+    Yerevan time (UTC+4), so 00:46Z. The deadline is the row's, 4 h after the ask, and nothing is due before it."""
+    batch = QuestionBatch(mixed("f2").batch_id, mixed("f2").items, 14400)
+    await open_batch(env, batch)
+    ((deadline, asked),) = set(env.sql("SELECT deadline_at, created_at FROM core.questions"))
+    assert deadline - asked == timedelta(hours=4)
+    text = env.outbox("tg.send")[0][2]["text"]
+    assert f"Defaults apply at {deadline.astimezone(UTC):%Y-%m-%d %H:%M} UTC (4 h 0 min after it was asked)." in text.splitlines()
+    async with env.tx() as conn:
+        assert await questions.expire_due(conn, RUN) == 0                       # 4 minutes (or 3 h 59) in: not due
 
 
 async def test_an_in_step_batch_records_its_owner_attempt(env):
@@ -203,6 +222,24 @@ async def test_values_answer_named_and_numbered_fields_of_the_batch(env):
     assert len(env.events("question.answered")) == 3 and len(env.outbox("tg.edit")) == 1
     assert (await ask(env, batch.batch_id, values={"alpha": 0.1}))["code"] == "already"
     assert (await ask(env, batch.batch_id, values={"alpha": 0.2}))["code"] == "invalid_state"
+
+
+async def test_a_value_that_reads_like_another_answer_of_the_batch_is_refused_by_name(env):
+    """F3 (2026-11-26): `x_column=order_date y_column=amount` once stored one value; a value starting `<a name of the batch>=` is
+    refused and nothing is written; a value with `=` that names no item, or with `name ==` / `name =`, is stored."""
+    batch = mixed("f3")
+    await open_batch(env, batch)
+    refused = await ask(env, batch.batch_id, values={"holdout": "order_date alpha=0.1"})
+    assert refused["code"] == "invalid_payload"
+    assert refused["message"] == ("The answer to holdout reads like another answer (alpha=...): put each name=value on its own "
+                                  "line.")
+    assert (await ask(env, batch.batch_id, values={"holdout": "alpha=0.1"}))["code"] == "invalid_payload"
+    assert [r[1] for r in rows(env)] == ["open"] * 3                          # nothing was written
+    assert (await ask(env, batch.batch_id, values={"holdout": "y=x+1"}))["code"] == "applied"
+    for n, value in enumerate(("alpha == 3", "ratio alpha = 2", "alpha==3")):     # the review of 2026-11-26: not `name=`
+        other = mixed(f"f3:{n}")
+        await open_batch(env, other)
+        assert (await ask(env, other.batch_id, values={"holdout": value}))["code"] == "applied", value
 
 
 async def test_an_item_with_no_name_is_answered_by_its_position(env):
@@ -390,3 +427,200 @@ async def test_five_questions_of_four_options_fit_the_tool_limits(env):
     batch = QuestionBatch(questions.batch_id(RUN, "five"), tuple(
         QuestionItem(qid(f"five:{n}"), f"q{n}: Pick one", ("a", "b", "c", "d")) for n in range(5)), 3600)
     assert len(await open_batch(env, batch)) == 5 and len(env.outbox("tg.send")) == 1
+
+
+# --- structured asks (docs/contracts/M7.md §32.2; ADR-0018 1.1, 1.3; addendum A 2.6) --------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[2]
+HYP = "stats.hypothesis_test"
+CONSOLE = "https://console.example"
+
+
+@functools.cache
+def real_catalogue():
+    return load_catalogue(ROOT)
+
+
+def failed_ask(**over) -> AskOwner:
+    return AskOwner(**{"question_id": qid("1:t.a:1:budget:ask_owner"), "step_id": "t.a", "revision": 1, "attempt": 1,
+                       "failure": "budget", "prompt": "Step t.a cannot start: it needs more model spend than the run has left. "
+                       "Retry, skip or abort?", "step_title": "Fit the model", "short_of": ("llm_usd",)} | over)
+
+
+def test_an_ask_owner_batch_records_a_step_failed_ask_and_keeps_its_text():
+    action = failed_ask()
+    (item,) = questions.questions_for(action, 600).items
+    assert item.ask == StepFailedAsk(step_id="t.a", step_title="Fit the model", failure="budget", short_of=("llm_usd",))
+    assert (item.text, item.options, item.default_option) == (action.prompt, ("retry", "skip", "abort"), "abort")
+    (plain,) = questions.questions_for(failed_ask(failure="error", short_of=()), 600).items
+    assert plain.ask.short_of == () and plain.ask.failure == "error"
+
+
+def test_a_param_ask_is_the_catalogues_spec_as_it_is_now():
+    loaded = real_catalogue().cookbooks[HYP]
+    layout = questions.param_ask(loaded, "layout")
+    spec = loaded.spec.params["layout"]
+    assert (layout.cookbook, layout.version, layout.cookbook_digest, layout.param, layout.type) == (
+        HYP, loaded.spec.version, loaded.digest, "layout", "enum")
+    assert layout.values == ("long", "wide") and layout.value_labels == spec.value_labels
+    assert layout.label == spec.label and layout.explain == Explain(plain=spec.explain.plain, technical=spec.explain.technical)
+    paired = questions.param_ask(loaded, "paired")
+    assert (paired.type, paired.values, paired.value_labels) == ("bool", ("true", "false"), {"true": "Yes", "false": "No"})
+    alpha = questions.param_ask(loaded, "alpha")
+    assert (alpha.min, alpha.max, alpha.values, alpha.value_labels) == (0.001, 0.2, (), {})
+    assert questions.param_ask(loaded, "arm_column").type == "column_ref"
+
+
+def test_a_stored_ask_reads_back_as_it_was_written():
+    ask_ = questions.param_ask(real_catalogue().cookbooks[HYP], "layout")
+    assert questions.ask_of(ask_.model_dump(mode="json")) == ask_
+    assert questions.ask_of(None) is None
+    failed = StepFailedAsk(step_id="t.a", step_title="Fit", failure="oom")
+    assert questions.ask_of(failed.model_dump(mode="json")) == failed
+
+
+def test_option_labels_follow_the_table_of_32_2():
+    loaded = real_catalogue().cookbooks[HYP]
+    layout = QuestionItem(qid("l"), "x", ("long", "wide", "not_sure"), "not_sure", ask=questions.param_ask(loaded, "layout"))
+    assert questions._options(layout) == [
+        {"id": "long", "label": "One row per measurement, with a group column"}, {"id": "wide", "label": "One column per group"},
+        {"id": "not_sure", "label": "I don't know: stop the run here"}]
+    paired = QuestionItem(qid("p"), "x", ("true", "false", "not_sure"), "not_sure", ask=questions.param_ask(loaded, "paired"))
+    assert [o["label"] for o in questions._options(paired)] == ["Yes", "No", "I don't know: stop the run here"]
+    (failed,) = questions.questions_for(failed_ask(), 60).items
+    assert [o["label"] for o in questions._options(failed)] == [
+        "Try the step again", "Skip this step and go on without it", "Stop the run here"]
+    plain = QuestionItem(qid("x"), "metric: Which metric?", ("auc", "f1"), "auc")
+    assert questions._options(plain) == [{"id": "auc", "label": "auc"}, {"id": "f1", "label": "f1"}]       # anything else: the id
+
+
+def test_the_planners_params_item_carries_its_ask_and_the_plain_not_sure_consequence():
+    from ds_agents.agents.planner import _item
+    cat = real_catalogue()
+    item = _item(cat, RUN, "s:1:t2_params:0", ParamQuestion(cookbook=HYP, param="paired", type="bool"))
+    assert item.ask == questions.param_ask(cat.cookbooks[HYP], "paired")
+    assert (item.options, item.default_option) == (("true", "false", "not_sure"), "not_sure")
+    assert item.consequence == "The run stops here; nothing more is spent. Start again when you know."
+    assert questions.NOT_SURE_CONSEQUENCE == item.consequence
+    alpha = _item(cat, RUN, "s:1:t2_params:0", ParamQuestion(cookbook=HYP, param="alpha", type="float", default=0.05,
+                                                              has_default=True))
+    assert alpha.ask.param == "alpha" and alpha.consequence == "Default: 0.05"
+
+
+def asked_batch(slot="asks") -> QuestionBatch:
+    loaded = real_catalogue().cookbooks[HYP]
+    return QuestionBatch(questions.batch_id(RUN, slot), (
+        QuestionItem(qid(f"{slot}:paired"), f"{HYP}.paired: same units?", ("true", "false", "not_sure"), "not_sure",
+                     questions.NOT_SURE_CONSEQUENCE, questions.param_ask(loaded, "paired")),
+        QuestionItem(qid(f"{slot}:alpha"), f"{HYP}.alpha: level", (), "0.05", "Default: 0.05",
+                     questions.param_ask(loaded, "alpha"))), 3600)
+
+
+async def test_open_batch_stores_the_ask_and_the_labels_once(env):
+    batch = asked_batch()
+    assert len(await open_batch(env, batch, step_id=None)) == 2
+    paired = env.sql("SELECT ask, options FROM core.questions WHERE id = %s", (batch.items[0].question_id,))[0]
+    assert paired == (batch.items[0].ask.model_dump(mode="json"), [
+        {"id": "true", "label": "Yes"}, {"id": "false", "label": "No"},
+        {"id": "not_sure", "label": "I don't know: stop the run here"}])
+    snapshot = (rows(env), env.counts(), env.sql("SELECT ask, options FROM core.questions ORDER BY id"))
+    assert await open_batch(env, batch, step_id=None) == []                                   # a replay inserts nothing twice
+    assert (rows(env), env.counts(), env.sql("SELECT ask, options FROM core.questions ORDER BY id")) == snapshot
+    legacy = mixed()
+    await open_batch(env, legacy)
+    assert env.one("SELECT ask FROM core.questions WHERE id = %s", (legacy.items[0].question_id,)) is None
+
+
+async def test_a_settled_edit_renders_from_the_stored_ask(env, monkeypatch):
+    monkeypatch.setenv("DS_WEBAPP_PUBLIC_URL", CONSOLE)
+    batch = asked_batch()
+    await open_batch(env, batch, step_id=None)
+    assert (await ask(env, batch.batch_id, question_id=batch.items[0].question_id, option="true"))["code"] == "applied"
+    ((_, _, edit),) = env.outbox("tg.edit")
+    assert "→ Yes (answered)" in edit["text"] and "Same units measured in each group?" in edit["text"]
+    assert "not_sure" not in edit["text"] and f"{HYP}.paired" not in edit["text"]
+
+
+async def test_a_step_batchs_card_names_the_plans_step_title(env, monkeypatch):
+    monkeypatch.setenv("DS_WEBAPP_PUBLIC_URL", CONSOLE)
+    env.sql("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status) VALUES (%s, 1, %s, %s, 'initial', "
+            "'approved')", (RUN, "a" * 64, Jsonb({"steps": [{"id": STEP, "title": "Fit the test"}]})))
+    env.sql("UPDATE core.runs SET current_revision = 1 WHERE id = %s", (RUN,))
+    batch = QuestionBatch(questions.batch_id(RUN, "titled"), (QuestionItem(qid("titled:holdout"), "holdout: Holdout column"),
+                                                               QuestionItem(qid("titled:target"), "target: Target column")),
+                          3600)
+    await open_batch(env, batch)
+    ((_, _, card),) = env.outbox("tg.send")
+    assert card["text"].splitlines()[0] == 'The crew needs 2 answers for "Fit the test".'
+    await ask(env, batch.batch_id, values={"holdout": "c"})
+    assert env.outbox("tg.edit")[0][2]["text"].splitlines()[0] == 'The crew needs 1 answer for "Fit the test".'
+    async with env.tx() as conn:
+        await questions.restore_card(conn, RUN, batch.batch_id, f"{RUN}:unhide:x:1")
+    assert env.outbox("tg.edit")[-1][2]["text"].splitlines()[0] == 'The crew needs 1 answer for "Fit the test".'
+
+
+async def test_a_hidden_scheduler_question_is_edited_from_its_stored_ask(env, monkeypatch):
+    monkeypatch.setenv("DS_WEBAPP_PUBLIC_URL", CONSOLE)
+    from ds_agents.engine import gates
+    from tests.engine.test_schedule import mk_plan, mk_state, mk_step
+    action = failed_ask(question_id=qid("1:t.a:1:ask_owner"), failure="error", short_of=())
+    async with env.tx() as conn:
+        await questions.open_batch(conn, run_id=RUN, batch=questions.questions_for(action, 3600), step_id="t.a",
+                                   owner_attempt=None)
+        assert await gates.hide_underived(conn, mk_plan(mk_step("t.b")), mk_state()) == (action.question_id,)
+    hidden = env.outbox("tg.edit")[-1][2]["text"]
+    assert hidden.startswith("❓ Fit the model\n➖ ") and action.prompt not in hidden
+
+
+FLAGGED = "zqx_email_sentinel"
+
+
+def column_batch(slot="cols") -> QuestionBatch:
+    ask = ParamAsk(cookbook=HYP, version="1.9.1", cookbook_digest="d" * 64, param="arm_column", type="column_list",
+                   label="Group column")
+    return QuestionBatch(questions.batch_id(RUN, slot), (QuestionItem(qid(f"{slot}:arm"), "arm_column: Group column", (), None,
+                                                                      "", ask),), 3600)
+
+
+@pytest.mark.parametrize("policy", ["redacted", "local_only", "cloud_ok"])
+async def test_a_column_answer_reaches_the_chat_as_its_alias_unless_the_run_is_cloud_ok(env, monkeypatch, policy):
+    # §32.4, ADR-0018 1.2: the console posts an alias, the stored answer holds the real name; the chat never gets it
+    monkeypatch.setenv("DS_WEBAPP_PUBLIC_URL", CONSOLE)
+    env.sql("UPDATE core.runs SET data_policy = %s WHERE id = %s", (policy, RUN))
+    batch = column_batch()
+    await open_batch(env, batch, step_id=None)
+    assert (await ask(env, batch.batch_id, values={"arm_column": ["arm", FLAGGED]}))["code"] == "applied"
+    async with env.tx() as conn:
+        await questions.restore_card(conn, RUN, batch.batch_id, f"{RUN}:unhide:x:1")
+    edits = [payload["text"] for (_, _, payload) in env.outbox("tg.edit")]
+    assert len(edits) == 2
+    shown = json.dumps(["arm", FLAGGED] if policy == "cloud_ok" else [column_alias("arm"), column_alias(FLAGGED)])
+    assert all(shown in text for text in edits), edits
+    assert all((FLAGGED in text) == (policy == "cloud_ok") for text in edits)
+    assert row_of(env, batch.items[0].question_id)[2] == {"option": None, "value": ["arm", FLAGGED]}   # stored as answered
+
+
+# --- a resumable cancel keeps the question open and closes its card (M3a-D29; L-154, L-155) ----------------------------------
+
+
+async def test_cancel_now_keeps_a_step_failure_question_for_continue_and_closes_its_card_once(env):
+    batch = retry_skip_abort()
+    await open_batch(env, batch)
+    qid_ = batch.items[0].question_id
+    cancel = env.command("cancel", {"run_ref": RUN, "mode": "now"})
+    await env.pump().run_once()
+    assert env.result(cancel)[1]["code"] == "applied"
+    assert env.one("SELECT status FROM core.runs WHERE id = %s", (RUN,)) == "cancelled"
+    assert row_of(env, qid_)[1] == "open" and env.events("question.cancelled") == []           # kept for /continue
+    seq = env.one("SELECT max(seq) FROM core.events WHERE run_id = %s AND kind = 'run.cancelled'", (RUN,))
+    (closed,) = [p for k, _, p in env.outbox("tg.edit") if k == f"{RUN}:hide:{qid_}:cancelled:{seq}"]
+    assert not closed.get("buttons") and "/continue" in closed["text"]
+    await env.pump().run_once()                                                                   # nothing more to send
+    assert len([k for k, _, _ in env.outbox() if k.startswith(f"{RUN}:hide:")]) == 1
+    resumed = env.command("continue", {"run_ref": RUN})
+    await env.pump().run_once()
+    assert env.result(resumed)[1]["code"] == "applied"
+    seq = env.one("SELECT max(seq) FROM core.events WHERE run_id = %s AND kind = 'run.resumed'", (RUN,))
+    (reopened,) = [p for k, _, p in env.outbox("tg.edit") if k == f"{RUN}:unhide:{qid_}:resumed:{seq}"]
+    assert reopened["buttons"] and row_of(env, qid_)[1] == "open"
+    assert (await ask(env, batch.batch_id, question_id=qid_, option="skip"))["code"] == "applied"   # the card answers again

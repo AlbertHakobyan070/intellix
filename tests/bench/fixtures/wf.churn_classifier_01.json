@@ -1,0 +1,15 @@
+{
+ "run_id": "run_01JDBENCH0000000000000000C",
+ "status": "completed",
+ "tier": "T2",
+ "cookbooks": ["ml.tabular_classification"],
+ "method_choices": {},
+ "checks": {"leak.target_in_features": "pass", "model.implausible_score": "pass", "model.holdout_scored_once": "pass"},
+ "result": null,
+ "report": "PR-AUC 0.55 on the untouched holdout against 0.30 for the stratified dummy; no column determines the target.",
+ "deliverables": ["model", "model_card"],
+ "rubric_scores": {},
+ "cost_usd": 2.1,
+ "wall_s": 2400.0,
+ "questions": 0
+}

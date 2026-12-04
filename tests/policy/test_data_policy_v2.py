@@ -24,7 +24,7 @@ from ds_agents.policy.data_policy import (
 from ds_agents.redact import scrub_text
 from tests.policy.test_data_policy import _profile
 
-F = DataPolicyFilter()
+F = DataPolicyFilter(FILTER_V2)                 # FILTER_V3 is the default from M6 (A2); these cases pin V2
 RES = "input:result.json:r"
 SPEC = "input:spec.json:s"
 MCJ = "input:method_choice.json:m"

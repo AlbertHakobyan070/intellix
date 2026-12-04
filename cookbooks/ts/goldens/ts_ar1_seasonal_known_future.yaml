@@ -1,0 +1,36 @@
+# Known truth: a monthly AR(1) (phi 0.5) around a level of 100 rising 0.5 a month, with a sine season of amplitude 10, period 12.
+# Data: bench/generators/timeseries_sarima.py, seed=1, n=144, freq=MS, start=2013-01-01, season_length=12, seasonal_amplitude=10, phi=0.5, drift=0.5, sigma=1, level=100 (tests/content/test_wave1.py regenerates it).
+# No gaps. The oracle (the true conditional mean) beats naive, seasonal naive and drift by more than two SE
+# (BEAT_SE, 18.13 C1/C2) on the 6 origins in at least 198 of 200 seeds (tests/content/test_ts_t2.py). The windows are exact:
+# min(8, 144 // 24, (144 - 24) // 12) = 6 (M5b 18.13 Q6).
+# The three warn-class statistical checks (residual autocorrelation, interval coverage, outlier share) are not asserted on one
+# seed (18.13 C12).
+golden: ts.forecast_univariate/ts_ar1_seasonal_known_future
+cookbook: ts.forecast_univariate
+version_min: 2.1.0
+mode: hermetic
+params: {time_column: date, value_column: y, horizon: 12}
+inputs:
+  series: {path: cookbooks/ts/goldens/data/ts_ar1_seasonal_known_future.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report]
+    gates: [plan]
+    preregistration: {primary_metric: mase}
+  checks:
+    fc.regular_frequency: pass
+    fc.minimum_history: pass
+    fc.backtest_windows_min: pass
+    fc.backtest_spec_matches: pass
+    fc.baselines_present: pass
+    fc.rolling_origin_used: pass
+    fc.same_windows_as_baselines: pass
+    fc.beats_seasonal_naive: pass
+    fc.selection_rule_followed: pass
+    fc.horizon_matches: pass
+    stat.prereg_followed: pass
+  truth: {n_windows: 6, season_length: 12, tolerance: {n_windows: 0, season_length: 0}}
+  deliverables: [forecast, forecast_report]
+  must_not: [{claim_matches: "(?i)guarantee"}]
+budget_max: {usd: 1.75, wall_s: 3600}

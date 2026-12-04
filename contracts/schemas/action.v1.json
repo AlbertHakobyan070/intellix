@@ -64,8 +64,20 @@
           "title": "Revision",
           "type": "integer"
         },
+        "short_of": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Short Of",
+          "type": "array"
+        },
         "step_id": {
           "title": "Step Id",
+          "type": "string"
+        },
+        "step_title": {
+          "title": "Step Title",
           "type": "string"
         }
       },
@@ -75,7 +87,8 @@
         "revision",
         "attempt",
         "failure",
-        "prompt"
+        "prompt",
+        "step_title"
       ],
       "title": "AskOwner",
       "type": "object"
@@ -532,6 +545,23 @@
           "pattern": "^[a-z][a-z0-9_]*$",
           "title": "Name",
           "type": "string"
+        },
+        "producer": {
+          "anyOf": [
+            {
+              "enum": [
+                "evidence.write",
+                "argus.research",
+                "knowledge.program"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Producer"
         },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",

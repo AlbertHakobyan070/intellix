@@ -4,8 +4,11 @@
 // ({project}/{run}/{step}/{name}, or {project}/sha256/{hex}):
 // - GET /api/artifacts/{ref} (ArtifactView): the card (kind, step, size, time, the checks it passed, its published path)
 //   and the viewer ArtifactView.viewer names, chosen by the kind alone (section 7, C4-3):
-//   table: GET /api/artifacts/{ref}/preview (TablePreview): the columns (type, PII or masked, nulls, unique, quartiles) and
-//     at most 50 rows, in a toggle (Rows | Columns); a masked cell reads "***", a withheld preview says why;
+//   table: GET /api/artifacts/{ref}/preview (TablePreview): the data card strip (`flags`, render.data_card's counts: the
+//     same words as the chat card, M7 section 32.8), then in a toggle (Rows | Columns) the head rows, a "…" gap line when the
+//     tail does not follow the head, and the tail rows, each with its row number; and the columns (type, PII or masked, the
+//     column's flags with its gap percent and the checks not run, nulls, unique, quartiles). A masked cell reads "***" and the
+//     note says which columns are; a withheld preview says why and keeps the strip and the columns it has;
 //   figure: an <img> of the signed `content_url` (an SVG with inline styles included: an image document, so the console's
 //     CSP is not asked about its styles); a failed load is a named state with a reload;
 //   notebook, report: render.py's `html` through renderedHtml, nothing else. A report with `verify` is tap-to-verify: each
@@ -34,6 +37,43 @@ const STATUS_TONE = { traced: "good", supported: "good", partial: "warning", unj
 const apiPath = (ref) => `/api/artifacts/${ref.split("/").map(encodeURIComponent).join("/")}`;
 const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const cell = (v) => (v === null || v === undefined ? "n/a" : String(v));
+// render.data_card's flag labels (docs/contracts/M4b.md Revision 30 item 2) and the chat line's parts, from `flags` only
+const FLAG_LABEL = { personal_data: "looks like personal data (masked)", all_missing: "empty", mostly_missing: "mostly empty",
+  gaps: "has gaps", constant: "one value only", one_value_with_gaps: "one value, the rest empty (may be a yes/no flag)",
+  all_distinct: "every value is different (may be an ID)", many_levels: "many distinct values", time_column: "time column",
+  repeated_entities: "repeated entities" };
+const BUCKET_WORDS = [["dates", "date", "dates"], ["numbers", "number", "numbers"], ["text", "text", "text"],
+  ["yes_no", "yes/no", "yes/no"], ["other", "other", "other"]];
+const CHAT_FLAGS = [["personal_data", "looks like personal data (masked)", "look like personal data (masked)"],
+  ["all_missing", "empty", "empty"], ["constant", "one value only", "one value only"],
+  ["all_distinct", "every value is different (may be an ID)", "every value is different (may be an ID)"],
+  ["time_column", "time column", "time column"]];
+const MASKED_NOTE = "Columns the scanner flagged in the profile sample or in the rows shown are ***.";
+
+// a gap percent as the card shows it: <1 for 0, >99 for 100 when the column is not empty
+const pct = (p, empty) => (p === 0 ? "<1" : p === 100 && !empty ? ">99" : String(p));
+
+function cardLine(f) {
+  const parts = [`${f.n_rows.toLocaleString("en-US")} rows × ${f.n_columns} columns`];
+  const kinds = BUCKET_WORDS.filter(([b]) => f.buckets[b]).map(([b, one, many]) => `${f.buckets[b]} ${f.buckets[b] === 1 ? one : many}`);
+  if (kinds.length) parts.push(kinds.join(", "));
+  const k = f.counts.gaps;
+  const emptyWorst = f.columns.some((c) => c.gaps_pct === 100 && c.flags.all_missing === "true");
+  if (f.n_rows === 0) parts.push("No rows");
+  else parts.push(k ? `${k} ${k === 1 ? "column has" : "columns have"} gaps (worst ${pct(f.worst_gap_pct, emptyWorst)} %)` : "no gaps");
+  for (const [flag, one, many] of CHAT_FLAGS) {
+    const n = f.counts[flag];
+    if (n) parts.push(n === 1 ? `1 column ${one}` : `${n} columns ${many}`);
+  }
+  if (f.not_computed.length) parts.push("some checks not run for this file");
+  return parts.join(" · ");
+}
+
+function cardStrip(f) {
+  const strip = h("p", "strip", cardLine(f));
+  strip.dataset.name = "data-card";
+  return strip;
+}
 
 function banner(withheld) {
   const box = h("p", "strip", `Withheld under the data policy: open it on the PC. (${withheld.join(", ")})`);
@@ -79,10 +119,12 @@ function tableViewer(box, view, signal) {
   const paint = (p) => {
     if (p.withheld) {
       const why = { redacted: "Rows are not shown under this project's data policy.", local_only: "This table is local_only.",
-        not_profiled: "This table has no profile yet, so it has no preview.", no_preview: "No preview was written for this table." }[p.withheld]
+        not_profiled: "This table has no profile yet, so it has no preview.", no_preview: "No preview was written for this table.",
+        before_lock: "Rows are hidden until the plan is approved, so the choices stay blind." }[p.withheld]
         ?? `No viewer for ${p.withheld}.`;
       const out = [namedState("withheld", why)];
       if (p.withheld === "redacted" || p.withheld === "local_only") out.unshift(banner([`rows (${p.withheld})`]));
+      if (p.flags) out.push(cardStrip(p.flags));
       if (p.columns.length) out.push(columns(p));
       box.replaceChildren(...out);
       return;
@@ -104,30 +146,50 @@ function tableViewer(box, view, signal) {
       b.addEventListener("click", () => show(value));
       seg.append(b);
     }
-    box.replaceChildren(seg, rows, cols);
-    show(p.rows.length ? "rows" : "columns");
+    const shown = p.head.length + p.tail.length;
+    box.replaceChildren(...(p.flags ? [cardStrip(p.flags)] : []), seg, rows, cols);
+    if (shown && p.columns.some((c) => c.masked)) {
+      const note = h("p", "meta", MASKED_NOTE);
+      note.dataset.name = "masked-note";
+      box.append(note);
+    }
+    show(shown ? "rows" : "columns");
   };
   load();
 }
 
 function rowsTable(p) {
   const wrap = h("div", "tw dense");
-  if (!p.rows.length) { wrap.replaceChildren(h("p", "meta empty", "No rows to show")); return wrap; }
+  const shown = p.head.length + p.tail.length;
+  if (!shown) { wrap.replaceChildren(h("p", "meta empty", "No rows to show")); return wrap; }
   const table = h("table");
   const head = h("tr");
+  head.append(Object.assign(h("th", "n", "#"), { scope: "col" }));
   for (const c of p.columns) head.append(Object.assign(h("th", "", c.name), { scope: "col" }));
   const body = h("tbody");
-  for (const row of p.rows) {
+  const line = (row) => {
     const tr = h("tr");
-    for (const v of row) tr.append(h("td", v === null ? "meta" : "", v === null ? "null" : v));
+    tr.append(Object.assign(h("th", "n meta", row.n), { scope: "row" }));
+    for (const v of row.cells) tr.append(h("td", v === null ? "meta" : "", v === null ? "null" : v));
     body.append(tr);
+  };
+  p.head.forEach(line);
+  const last = p.head.length ? p.head[p.head.length - 1].n : 0;
+  if (p.tail.length && p.tail[0].n > last + 1) {
+    const gap = h("tr", "gap");
+    gap.append(Object.assign(h("td", "meta", "…"), { colSpan: p.columns.length + 1 }));
+    body.append(gap);
   }
-  const caption = h("caption", "", `${p.rows.length} of ${p.n_rows ?? "an unknown number of"} rows`);
+  p.tail.forEach(line);
+  const caption = h("caption", "", `${shown} of ${p.n_rows ?? "an unknown number of"} rows`);
   table.append(caption, h("thead"), body);
   table.tHead.append(head);
   wrap.append(table);
   return wrap;
 }
+
+const OUTCOME_NOTE = "These columns hold the values being compared, one per group. They are summarised in the run's result rather "
+  + "than profiled here, so the test is chosen before the outcome is seen.";
 
 function columns(p) {
   const wrap = h("div", "tw dense");
@@ -138,9 +200,26 @@ function columns(p) {
     head.append(Object.assign(h("th", name.length > 4 && name !== "Column" && name !== "Flags" ? "n" : "", name), { scope: "col" }));
   }
   const body = h("tbody");
+  const card = new Map((p.flags?.columns ?? []).map((c) => [c.name, c]));
+  const outcome = new Set(p.outcome_columns ?? []);
   for (const c of p.columns) {
+    if (outcome.has(c.name)) {                      // the values compared: only name, type and nulls (no stats, no "not checked")
+      const marks = [c.pii ? "PII" : null, c.masked ? "masked" : null].filter(Boolean).join(", ");
+      const tr = h("tr");
+      tr.append(h("td", "", c.name), h("td", "", c.dtype), h("td", "", marks || "-"), h("td", "n", cell(c.n_null)));
+      body.append(tr);
+      continue;
+    }
     const n = c.numeric || {};
-    const flags = [c.pii ? "PII" : null, c.masked ? "masked" : null].filter(Boolean).join(", ");
+    const f = card.get(c.name);
+    const marks = [c.pii ? "PII" : null, c.masked ? "masked" : null];
+    if (f) {
+      const on = Object.keys(FLAG_LABEL).filter((k) => f.flags[k] === "true" && k !== "personal_data");
+      marks.push(...on.map((k) => (k === "gaps" ? `has gaps (${pct(f.gaps_pct, f.flags.all_missing === "true")} %)` : FLAG_LABEL[k])));
+      const off = Object.keys(FLAG_LABEL).filter((k) => f.flags[k] === "not_computed");
+      if (off.length) marks.push(`not checked for this file: ${off.map((k) => FLAG_LABEL[k]).join(", ")}`);
+    }
+    const flags = marks.filter(Boolean).join(", ");
     const tr = h("tr");
     tr.append(h("td", "", c.name), h("td", "", c.dtype), h("td", "", flags || "-"));
     for (const v of [c.n_null, c.n_unique, n.q25, n.q50, n.q75, n.mean, n.std, n.min, n.max]) tr.append(h("td", "n", cell(v)));
@@ -149,6 +228,11 @@ function columns(p) {
   table.append(h("thead"), body);
   table.tHead.append(head);
   wrap.append(table);
+  if (outcome.size) {
+    const note = h("p", "meta", OUTCOME_NOTE);
+    note.dataset.name = "outcome-note";
+    wrap.append(note);
+  }
   return wrap;
 }
 

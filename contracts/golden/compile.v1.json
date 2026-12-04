@@ -46,7 +46,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "5935d385c7c9ab7b7496065b428be4348d19cf1abc3b9b009e051095c9b2f201",
+        "digest": "012315dd92e377735282bd3ef19cbdcd93df5aff207c92ccdee215b834861b9b",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -91,7 +91,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "5935d385c7c9ab7b7496065b428be4348d19cf1abc3b9b009e051095c9b2f201",
+        "digest": "012315dd92e377735282bd3ef19cbdcd93df5aff207c92ccdee215b834861b9b",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -132,7 +132,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "61774ee5e0ba3648bf4d9b44a56ab95317ffbd961016bd923e3024f86cf11dc4",
+        "digest": "f49d5edba9587b9ced0327a1dc7bff8d96a172e82bde5440a78c551780fc9850",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -164,7 +164,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "0fb7f38dddab8f116587b1877260e07b5e889f9b60559472a4729fcbc5d91cf7",
+        "digest": "a2153e5a0aeaa93c7b2d56fa170e14bba2194991b1282071375010e7fddef29c",
         "steps": [
           "stats.ab_test.design",
           "stats.ab_test.memo",
@@ -193,7 +193,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "558f480fd156bdb043b95fdc1c17a45922d3c8f185b7df89f27f1875989e854b",
+        "digest": "c544cff22523cd4e33621e6f202ae511750105f13d5eab3763521f9740845af6",
         "steps": [
           "db.select_engine.select",
           "db.select_engine.adr"
@@ -222,7 +222,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "bb58050eaa79625b723c07d000725d82c59bd3686a924c007e3a846198f82e6c",
+        "digest": "13dcfa8fa9ee908692e00f60f7d873d1f8df9f3c152dcda55448be777799ff3f",
         "steps": [
           "db.select_engine.select",
           "db.select_engine.adr"
@@ -260,7 +260,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "f695529aba2f9337ac6854266f79199f493928883ac1368b0b40e19f1c57c487",
+        "digest": "ee12aaadbc9d4a2ea61a7af952d2b15ad51721b150d16ac2c81bb176b7460f19",
         "steps": [
           "ml.tabular_classification.profile",
           "ml.tabular_classification.split",

@@ -20,11 +20,19 @@ audit's connection after the journal: the
 the event's, else exit 2), so a replay reproduces the digest whatever ``core.settings`` holds now. With no such event (a T2
 intake that proposed nothing) it is ``orchestrator.m5_settings``' policy, as ``serve()`` reads it; a missing or invalid key is
 exit 2 naming it, never the T1 default. A run of another tier is replayed with no T2 support: its intake took no T2 branch.
+
+M7 section 32.9's fact (UX-9): a T1 or T2 run whose intake compiled (``_compiling_intake``) is replayed with
+``T1Support.rows_seen`` (and so ``PlannerDeps.rows_seen``) a reader that returns, for every compile, the
+``preregistration.rows_seen_before_lock`` of the same recorded revision, read once on the audit's connection (``_rows_seen``;
+its digest must equal the event's, else exit 2); ``()`` when nothing was proposed or the revision records no fact. So a replay
+reproduces the digest whatever was viewed since. A redacted T2 run recorded before section 32.15 B.3 replays as a named ``DIFF``
+(its ``plan.review`` prompt now aliases the column params; M7 section 32.11's note of 2026-11-26).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import importlib
 import os
 import sys
@@ -85,13 +93,18 @@ def _load_program(spec: str, deps):
     return program
 
 
-def _default_program(deps, gate_policy=None):
-    """The production program; with ``gate_policy`` (a T2 run's recorded policy) its intake carries the T2 support too."""
+def _default_program(deps, gate_policy=None, rows_seen=None):
+    """The production program; with ``gate_policy`` (a T2 run's recorded policy) its intake carries the T2 support too, and with
+    ``rows_seen`` (``_rows_seen``'s reader) its compiles carry the recorded section 32.9 fact. Built over
+    ``knowledge.setup(deps, pool=None)``, as ``serve``'s is over its pool's (M6 section 13 W0k-b item 5): a replay re-runs
+    knowledge steps, and with no pool it registers no command handler (every call is served from the journal)."""
+    from ds_agents import knowledge
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine import orchestrator
     from ds_agents.engine.plan_program import PlanProgram
 
-    t1 = _t1_support(deps)
+    deps = knowledge.setup(deps, pool=None)
+    t1 = dataclasses.replace(_t1_support(deps), rows_seen=rows_seen)
     t2 = None if gate_policy is None else orchestrator.t2_support(deps, t1, gate_policy)
     return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=t1, t2=t2))
 
@@ -99,6 +112,8 @@ def _default_program(deps, gate_policy=None):
 _PROPOSED = ("SELECT data ->> 'revision', data ->> 'digest' FROM core.events WHERE run_id = %s "
              "AND kind = 'plan.revision_proposed' AND data ->> 'parent_revision' = '1' ORDER BY seq LIMIT 1")
 _REVISION = "SELECT digest, ir -> 'policy' FROM core.plan_revisions WHERE run_id = %s AND revision = %s"
+_SEEN = ("SELECT digest, ir -> 'preregistration' -> 'rows_seen_before_lock' FROM core.plan_revisions "
+         "WHERE run_id = %s AND revision = %s")
 
 
 def _t2_intake(journal: Journal) -> bool:
@@ -109,6 +124,33 @@ def _t2_intake(journal: Journal) -> bool:
     return journal.run.tier == "T2" and any(
         a.step_id == STEP_ID and not (a.error and a.error.message.startswith("tier_unavailable:T2"))
         for a in journal.run.attempts)
+
+
+def _compiling_intake(journal: Journal) -> bool:
+    """A T1 or T2 run with an intake attempt that compiled: its compiles need the recorded section 32.9 fact."""
+    from ds_agents.agents.intake import STEP_ID
+
+    return _t2_intake(journal) or (journal.run.tier == "T1" and any(a.step_id == STEP_ID for a in journal.run.attempts))
+
+
+async def _rows_seen(conn, run_id: str):
+    """The reader of section 32.9's fact as ``run_id``'s intake compiled it (see the module docstring)."""
+    proposed = await (await conn.execute(_PROPOSED, (run_id,))).fetchone()
+    names: tuple[str, ...] = ()
+    if proposed is not None:
+        row = await (await conn.execute(_SEEN, (run_id, int(proposed[0])))).fetchone()
+        if row is None or row[0] != proposed[1]:
+            raise AuditSetupError(f"revision {proposed[0]} of {run_id} does not hold the digest its plan.revision_proposed "
+                                  "recorded")
+        if row[1] is not None:
+            if not (isinstance(row[1], list) and all(isinstance(n, str) for n in row[1])):
+                raise AuditSetupError(f"revision {proposed[0]} of {run_id} records rows_seen_before_lock that is not a list of "
+                                      "names")
+            names = tuple(row[1])
+
+    async def read(_run_id: str, _inputs) -> tuple[str, ...]:
+        return names
+    return read
 
 
 async def _t2_policy(conn, run_id: str):
@@ -192,8 +234,9 @@ async def _audit(run_id: str, program_spec: str | None = None, cas_dir: str | No
         blobs = _cas(cas_dir)
         async with await connect(conninfo_from_env("DSA_DB_URL")) as conn:
             journal = await load_journal(conn, run_id)
-            if program_spec is None and _t2_intake(journal):              # M5b §4: the recorded policy, on the same conn
-                program = _default_program(deps, await _t2_policy(conn, run_id))
+            if program_spec is None and _compiling_intake(journal):       # M5b §4, M7 §32.9: recorded, on the same conn
+                policy = await _t2_policy(conn, run_id) if _t2_intake(journal) else None
+                program = _default_program(deps, policy, rows_seen=await _rows_seen(conn, run_id))
         await _check_cas(journal, blobs)
         report = await replay_run(program, journal, blobs)
     return Audit(report, journal, program_spec or DEFAULT_PROGRAM + " (default)", provider_calls)

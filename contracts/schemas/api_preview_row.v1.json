@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cells": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": "Cells",
+      "type": "array"
+    },
+    "n": {
+      "minimum": 1,
+      "title": "N",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n",
+    "cells"
+  ],
+  "title": "PreviewRow",
+  "type": "object"
+}

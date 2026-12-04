@@ -1,6 +1,6 @@
 ---
 name: viz.charts
-version: 1.0.7
+version: 1.0.8
 description: Choose a chart type from the question kind through a decision table, then draw an accessible, annotated figure with matplotlib and write the aggregated data behind it, so every plotted number traces to a cell.
 provides:
   tables: [tables/chart_choice.csv]
@@ -140,7 +140,7 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
    `log_x_recommended`. Every count in `result.json` is a JSON integer, never a list.
 7. **Write `report.md`** from `templates/figure_caption.md` and `templates/data_note.md`. The "Assumptions and limitations"
    bullets are rendered from `result.json`, never written free-hand and never empty (write `none` for an empty list);
-   `viz.limitations_present` needs at least four filled bullets, one of them `Descriptive only`; for `agg` mean or median, one of them
+   `viz.limitations_present` needs at least four filled bullets, one of them `Descriptive only`; the section starts at the exact line `## Assumptions and limitations` and has a `Unit of analysis:` line before the next `## ` heading (the publisher's rule, M4b Revision 31 F9); for `agg` mean or median, one of them
    states the smallest group (`n = <min_n_per_mark>`), because a group of one ranks at the extremes (Weissgerber et al. 2015). For a `hexbin`, one bullet says `Hexbin: per-cell counts
    are not recounted; only the total of complete pairs and value = n_rows are checked`. A `null` value is written `no data`, never `None`. Copy every number from a cell's
    printed output; a number that no cell printed is removed by the T1 number floor and the card says so (M4b section 6.3). Print the

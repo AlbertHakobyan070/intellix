@@ -617,6 +617,10 @@ def check_limitations_present(report_md: str, chosen: str | None = None, data: A
                               chart_data: Any = None) -> dict[str, Any]:
     """report.md has an "Assumptions and limitations" section of at least four filled bullets, one of them `Descriptive only`.
 
+    The section is the publisher's (M4b Revision 31 F9 item 3, artifacts/publisher.py): a line that is exactly
+    ``## Assumptions and limitations``, and a line starting ``Unit of analysis:`` before the next level-2 heading (every viz.chart
+    plan has a profile step, so the publisher always wants it). The bullets are read up to the next heading of any level.
+
     Three more bullets are required when they apply. A ``deviation`` of the drawn chart from the table's choice (the 30-value cut
     on the finite x, see ``check_chart_matches_choice``) must be named. A mean or median chart of a trend, comparison or
     composition must state its smallest group, ``n = <min n_rows>`` or ``smallest group ... <n>`` (Weissgerber et al. 2015);
@@ -624,9 +628,12 @@ def check_limitations_present(report_md: str, chosen: str | None = None, data: A
     """
     cid = "viz.limitations_present"
     cite = "skills/viz.charts/SKILL.md section 2 step 7 (limitations are rendered from result.json, never empty)"
-    m = re.search(r"(?ims)^#{1,6}\s*assumptions and limitations\s*$(.*?)(?=^#{1,6}\s|\Z)", report_md)
+    m = re.search(r"(?ms)^## Assumptions and limitations[ 	]*$(.*?)(?=^#{1,6}\s|\Z)", report_md)
     if not m:
-        return _res(cid, "fail", "report.md has no 'Assumptions and limitations' section", {}, cite)
+        return _res(cid, "fail", "report.md has no line that is exactly '## Assumptions and limitations'", {}, cite)
+    section = re.split(r"(?m)^## ", report_md[m.start(1):], maxsplit=1)[0]
+    if not re.search(r"(?m)^[ 	]*Unit of analysis:", section):
+        return _res(cid, "fail", "the limitations section has no 'Unit of analysis:' line", {}, cite)
     bullets = [b.strip() for b in re.findall(r"(?m)^[ 	]*[-*][ 	]*(.*)$", m.group(1))]
     empty = [b for b in bullets if not re.search(r"[A-Za-z0-9]", b) or re.search(r":\s*([.;]|$)", b) or "{{" in b]
     details = {"bullets": len(bullets), "empty": empty[:5]}

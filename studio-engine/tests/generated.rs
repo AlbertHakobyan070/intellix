@@ -166,5 +166,5 @@ fn e6_layout_js_equals_its_generated_text() {
 #[test]
 fn every_artifact_kind_has_a_capsule_family() {
     assert!(ARTIFACT_FAMILY.iter().all(|(_, f)| (*f as usize) < CAPSULE_FAMILY_NAMES.len()));
-    assert_eq!(ARTIFACT_FAMILY.len(), 17);
+    assert_eq!(ARTIFACT_FAMILY.len(), 18);
 }

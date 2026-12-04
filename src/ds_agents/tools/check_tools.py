@@ -8,7 +8,8 @@ Contract:
   pack's digest, which must equal the plan's pin (M5b-D3); any difference, or a read failure, raises
   `StepKindUnavailable("pack_changed:<pack>")` before any call. Bindings come from `resolve_binds` (`BindError` and `RefTooLarge`
   propagate to the runner). Each `$dataset.<name>` bind travels as an `ExecuteRequest.inputs` entry `(<name>, <sha256>)` and as
-  `{"input": <name>, "kind": <kind>}` in the payload; the other binds, plus the entry's arguments it does not bind, are the
+  `{"input": <name>, "kind": <kind>}` in the payload; a `$dataset` bind that resolved to null (absent, M5b Revision 18) is a
+  null kwarg, never staged; the other binds, plus the entry's arguments it does not bind, are the
   entry's `kwargs` (A3). `dsa_checks_payload` is reserved for the payload itself (a `$dataset` of that name is `BindError`).
 - The payload (`jcs`) is a CAS blob listed in `inputs`; above `CHECKS_PAYLOAD_MAX_BYTES` every check is `error`
   `checks_payload_too_large` and nothing is called.
@@ -25,7 +26,8 @@ Contract:
   create or execute 200 whose body fails its model, a queued kernel with no reason, a staged item with no size), or its journaled
   record on a re-drive, is `error` `checks_kernel_unavailable: sandbox_error protocol` (another recorded failure propagates);
   a response `error`, a missing, repeated or invalid `DSA_CHECKS` line, a line that disagrees with `checks.json` (its sha256,
-  its row count, each row's status; each check_id too unless the round masked, since masking may rewrite an id), an
+  its row count, each row's status; each check_id too unless the round masked, since masking may rewrite an id; under
+  masking one line holding a `<TYPE>` mask token is not compared at all, the file bound by the collected sha256 is), an
   unreadable or invalid file, or results that do not match the entries is `error`
   `checks_output_invalid: <status error|line|checks.json|result>`. Each reads the journaled body (and its blob), so a re-drive
   ends the same with no call. Messages and details reach the caller only from the CAS blob `checks.json`; an
@@ -35,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -77,6 +80,7 @@ CHECKS_PAYLOAD_MAX_BYTES = 67_108_864
 PAYLOAD_INPUT = "dsa_checks_payload"
 CHECKS_BOOTSTRAP = "import dsa_kernel.checks as _c; _c.run_input('dsa_checks_payload')"
 _PREFIX = "DSA_CHECKS "
+_MASK_TOKEN = re.compile(r"<[A-Z][A-Z_]*>")   # dsa_kernel.pii.mask's replacement
 _RESULTS = "checks.json"
 _RETRYABLE = ("unavailable", "disk_low", "not_found")    # the refused codes `sandbox_tools.after_exec` maps to transient
 
@@ -192,7 +196,9 @@ class SandboxChecks:
                 name = binding[len("$dataset."):]
                 if name == PAYLOAD_INPUT:
                     raise BindError(param, binding, "reserved name")
-                sha = binds[param]["sha256"]                                    # type: ignore[index]
+                if binds[param] is None:                                        # absent (Revision 18 F1, F8): a null kwarg
+                    continue
+                sha = binds[param]["sha256"]                                  # type: ignore[index]
                 if sha_of.setdefault(name, sha) != sha:
                     raise ValueError(f"input {name} names two artifacts in one round")
                 datasets[param] = {"input": name, "kind": binds[param]["kind"]}  # type: ignore[index]
@@ -281,7 +287,11 @@ class SandboxChecks:
             line = None
         if (not isinstance(line, dict) or set(line) != {"results", "sha256"} or line["sha256"] != sha
                 or not isinstance(line["results"], list)):
-            raise _invalid("line")
+            # live 2026-11-30 (L-167): a redacted round's line read 'DSA_CHECKS {"<ORGANIZATION>"}'; one line the masker
+            # rewrote is no evidence, the file bound by the collected sha256 is
+            if not (_masked(ctx) and len(lines) == 1 and _MASK_TOKEN.search(lines[0])):
+                raise _invalid("line")
+            line = None
         try:
             # BlobNotFound is a LookupError, BlobCorrupt a RuntimeError: any failure to read the file is one named error
             doc = strict_json(await ctx.blobs.get_bytes(sha))                      # type: ignore[arg-type]
@@ -290,7 +300,8 @@ class SandboxChecks:
         if not isinstance(doc, dict) or set(doc) != {"schema_v", "results"} or doc["schema_v"] != 1 or not isinstance(
                 doc["results"], list):
             raise _invalid("checks.json")
-        rows, shown = doc["results"], line["results"]
+        rows = doc["results"]
+        shown = line["results"] if line is not None else [None] * len(rows)
         if len(shown) != len(rows):
             raise _invalid("line")
         if len(rows) != len(entries):
@@ -305,8 +316,9 @@ class SandboxChecks:
                 raise _invalid("result")
             # under masking the line's check_id may be rewritten (`viz.bar_...` reads as a URL):
             # the file, bound by its sha256, names the check
-            if not isinstance(head, dict) or set(head) != {"check_id", "status"} or head["status"] != one.status or (
-                    head["check_id"] != spec.id and not _masked(ctx)):
+            if line is not None and (
+                    not isinstance(head, dict) or set(head) != {"check_id", "status"} or head["status"] != one.status
+                    or head["check_id"] != spec.id and not _masked(ctx)):
                 raise _invalid("line")
             out.append(one)
         return tuple(out)

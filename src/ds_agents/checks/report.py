@@ -27,7 +27,10 @@ each report; with two or more reports a message names the output beside each ite
 - `report.claims_cited`: fails on each claim of kind `number`, `fact` or `method` with no source.
 - `report.sections_present`: fails on each `args.required` heading with no `## <heading>` line; `args.required` must be a list of
   strings (else `error`).
-- `report.limitations_present`: fails when `## Assumptions and limitations` is absent or its section has no non-blank line.
+- `report.limitations_present`: fails when `## Assumptions and limitations` is absent or its section has no non-blank line, and
+  (M4b Revision 30 item 4, UX-9) when the plan's pre-registration names inputs in `rows_seen_before_lock` and the section lacks,
+  for each, a line holding `rows of <input> were viewed before pre-registration` (case-insensitive); the message names the
+  missing line, so the writer's retry can add it.
 - `report.prereg_adherence`: with no pre-registration, `pass`. For a confirmatory plan (a pre-registration and a confirmatory
   step, 10.2) the `## Pre-registration` section must exist and name `primary_metric`, and, when the block has hypotheses,
   each one's effective alpha and the block's `multiplicity`. Each value may be the registered block's (the attempt's
@@ -135,6 +138,7 @@ _LONGER: Mapping[str, tuple[str, ...]] = MappingProxyType({   # a name that a lo
                    "postgresql_plus_duckdb_replica"),
     "duckdb": ("postgresql_plus_duckdb_replica",),
     "star_schema": ("wide_denormalized_or_star_schema",),
+    "onehot": ("native_categorical_hgb_onehot_linear", "tfidf_onehot"),        # ml.model_family's out.encoding names
     "group_kfold": ("stratified_group_kfold",),
     "stratified_kfold": ("stratified_kfold_if_classification_else_kfold",),
     "last_time_block": ("last_time_block_per_entity",),
@@ -146,6 +150,7 @@ _SECTION_END = re.compile(r"#{1,2}(?:\s|$)")
 _HEADING = re.compile(r"#{1,6}(?:\s|$)")
 _URL = "<url removed>"
 _LIMITATIONS = "## Assumptions and limitations"
+_VIEWED = "rows of {} were viewed before pre-registration"          # M4b Revision 30 item 4
 _PREREG = "## Pre-registration"
 _NO_JSON: Any = object()                                 # a claim source with no JSON value (see `_sources`)
 
@@ -364,15 +369,23 @@ async def sections_present(inputs: PlatformInputs) -> CheckResult:
 @platform("report.limitations_present")
 async def limitations_present(inputs: PlatformInputs) -> CheckResult:
     reports = await _reports(inputs)
+    prereg = inputs.ctx.plan.preregistration
+    viewed = prereg.rows_seen_before_lock if prereg is not None else ()
     missing: list[Json] = []
     items: list[str] = []
     for name, text in reports:
+        where = f"{name}: " if len(reports) > 1 else ""
         body = _section(text, _LIMITATIONS)
         state = "absent" if body is None else None if any(ln.strip() for ln in body) else "empty"
         if state is not None:
             missing.append({"output": name, "section": state})
-            items.append((f"{name}: " if len(reports) > 1 else "")
-                         + (f"no {_LIMITATIONS} section" if state == "absent" else f"{_LIMITATIONS} has no non-blank line"))
+            items.append(where + (f"no {_LIMITATIONS} section" if state == "absent" else f"{_LIMITATIONS} has no non-blank line"))
+        lines = [ln.casefold() for ln in body or ()]
+        for input_name in viewed:
+            line = _VIEWED.format(input_name)
+            if not any(line.casefold() in ln for ln in lines):
+                missing.append({"output": name, "viewed": input_name})
+                items.append(f'{where}{_LIMITATIONS} lacks the line "{line}"')
     if not missing:
         return result("report.limitations_present", "pass", f"{_LIMITATIONS} states the limitations")
     return result("report.limitations_present", "fail", "; ".join(items), missing=missing)

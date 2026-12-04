@@ -2592,6 +2592,16 @@ tunnel; every number on the card is a profile field or a count over its columns.
    run's effective policy `local_only` the text is `withheld_text`'s: `Saved and profiled <file_name>; details withheld
    under local_only: open them on the PC.`, with no count and no button. A file sent with a request goes to that run as
    today; its own profile is the one the Mini App's card reads (M7 §7.3's lookup), with no chat card.
+   *Note (2026-11-26, the lead, wave 25b).* The `Saved ... Profiling it now` message is the ingest command's result
+   (`engine/commands.py`, unchanged; the api shows it for an `upload`), not a Telegram message: in chat the progress card
+   and then the data card are the answer. The plan of this run is one tool step and no executor; M3a's V012 accepts a T1
+   plan whose steps are all tool steps (M3a.md, V012 and M3a-D10, same date). Classification never offers a cookbook whose
+   `match` intents and keywords are both empty: `t1_catalogue_block`, `t1_candidates` and the T2 catalogue block skip it,
+   and a pin still binds it.
+   *Note (2026-11-26, the lead).* A staged upload (`Ingest.staged`, M7 §32.11's note of this date: a file attached in the
+   console's New-run form, its request to follow in the run New starts) is stored and makes no run, whatever its media
+   type: no data card run. Its message is `Saved <file_name>.` (C6-1). `staged` is valid only for `source: "upload"` and
+   never with a caption, and is left out of the payload when false, so every other ingest is unchanged.
 
 2. **The data card, one function** (UX-5, `render/data_card.py`, M7 §32.8's models; the chat card, the api's
    `TablePreview.flags` and the console all call it). For a column `c` of a `DataProfile` `p` (services/profiler.py:89-152):
@@ -2629,6 +2639,12 @@ tunnel; every number on the card is a profile field or a count over its columns.
    `role == "id"`, so `all_distinct`); `['Y', None, None, 'Y', None]` (`one_value_with_gaps`, not `constant`); a `long`
    profile whose `time_column` is `not_computed`; a profile whose column names are sentinel strings, whose `chat_text`
    holds none of them and no `numeric` value.
+   *Note (2026-11-26, the lead), F5 of the owner's session.* `personal_data` reads `c.pii`, which carries no policy, so
+   `dsa_kernel.profile` 1.3.0's date rule (M7 §32.8's note of this date: no `DATE_TIME` on a column whose values are all
+   ISO dates or plain numbers, unless its name is a birth date's or year's) changes the count under every policy: the
+   session's sales table counts 4 columns, not 5 (`order_date` no longer). Under `redacted` that column is named unaliased
+   (`DataPolicyFilter` aliases only columns with `pii`); the flagged ones stay `col_<hash>`. A profile made before 1.3.0
+   keeps its flags.
 
 3. **§7 amended: the profiler's second output** (UX-5; M7-14's contract, M7.md:2838-2854). When the step declares an
    output of kind `table_preview.json` (a new `ArtifactKind` member, plan/ir.py:123-127, refused by `Collect` as
@@ -2666,3 +2682,199 @@ tunnel; every number on the card is a profile field or a count over its columns.
 
 6. **One migration** for the structured asks: `0071_question_ask.sql` adds `core.questions.ask jsonb` (M7 §32.2, UX-3).
    The event kind of item 4's source, `data.rows_viewed`, is migration 0072 (M7 §32.9, UX-9).
+
+## Revision 31 (accepted 2026-11-26 by the lead; drafted by the architect): the 11-26 session's F1 (T1 json params escalate to T2) and F9 (the chart's checks)
+
+
+Base: 9aa0d26 (`wt_int10`, read only). Evidence: `tmp/session_1126_findings.md` and DECISIONS L-159 and L-163. Not run: any
+test, docker or network. I could not read the live runs (QBYRTP, or the chart run of F9), so where the answer depends on a
+run's bytes, the ruling names what to read and who reads it.
+
+---
+
+## F1: how `math.derive_verify` gets its claims when the owner asks to "derive X and verify it"
+
+### What happens today (the cause, in code)
+
+- At T1, params come only from `RunRequest.params` (a pin) and from the owner's answers. `Classification.cookbook_candidates`
+  holds `CookbookCandidate(id, score)` and nothing else (plan/selection.py:35-37), and `t1_candidates` returns ids only
+  (agents/intake.py:243-247). The classify prompt lists each cookbook's param names and types (`t1_catalogue_block`,
+  intake.py:213-222), but no model output is read as a param.
+- `claims` is `{type: json, required: true}` (cookbooks/math/derive_verify.md:18). The compile therefore returns
+  `NeedsAnswers` for it, and `_item` turns it into a free-text question, "math.derive_verify.claims: a list of 1 to 8 claim
+  objects ..." (intake.py:649-664). The owner was asked to type claim JSON, and QBYRTP was cancelled. That is the finding.
+- This is CONSENSUS D8 working as written: T1 is "one cookbook step, compiled without the planner LLM". At T1 nobody may
+  write a claim. The cookbook promises otherwise: "The crew writes them out from your request at the planning step, and you
+  see them before anything runs" (derive_verify.md:20). That promise is true only at T2, where the planner writes params
+  and the plan gate shows them.
+
+### Rejected options
+
+- **The classify call fills `claims` at T1.** That makes the intake model a planner at T1, against D8. It is also one more
+  model-written input that no gate policy reviews when T1 plans auto-approve.
+- **Make `claims` optional and let the analyst write them in the step.** That unlocks what is judged after the gate. The
+  cookbook's step 0 lock (derive_verify.md:99-102, review fix 1.1.0 at :72) is the pre-registration analogue for this cookbook. That
+  would weaken a guarantee.
+- **Keep asking the owner for JSON.** It is a dead end in chat, and it is the finding.
+
+### Ruling (amends M4b section 3.1; Revision 31)
+
+1. **A `json` param is never asked in a T1 params batch.** When a T1 candidate's compile returns `NeedsAnswers` and one of its
+   questions has `type == "json"`, intake asks nothing for that candidate. It records `<cookbook>:t1_param_unaskable:<param>`
+   in `selection.rationale`, and the T1 loop ends. The classifier's best candidate needs a planner, so intake does not fall
+   through to a worse candidate.
+2. **Escalation to T2, in the same attempt.** If `T2Support` is configured, and the request is not a pin (a pin must be a T1
+   cookbook, M7 section 32.12 ruling 3), intake continues on its existing T2 path in the same attempt:
+   - the `RunFile` blob check, then `planner.plan_t2` with `calls = runtime.attempt_calls(..., next_seq=itertools.count(2)
+     .__next__)`, exactly as a request classified T2 (intake.py docstring, T2 bullet);
+   - the T1 path makes no model call after classify (call_seq 1), so the call order stays a pure function of the replayed
+     replies, and a re-drive issues nothing new;
+   - the tier UPDATE runs before the first plan call's reservation, so the T2 run caps and the cookbook's
+     `budgets.T2: {usd: 0.80}` apply;
+   - `Classification.signals` gains `{"escalated": "t1_param_unaskable:math.derive_verify.claims"}` in `run.classified`;
+   - the accepted card or the plan gate's card adds the line "Planned (T2): this request needs claims written by the
+     planner".
+
+   The planner writes `claims` from the request. The plan gate shows them under the owner's T2 gate policy (D8: auto-approved
+   within policy), and the step judges exactly those claims. Nothing escalates silently: the event and the card name it.
+3. **Without `T2Support`, or for a pin.** The step fails `error` with
+   `t1_param_unaskable: math.derive_verify.claims needs the planner (/plan)`. It is named, and it never falls back.
+4. **A json param with a default** (none ships today) is not asked either. The default is used and listed in
+   `params_defaulted`, as for any param, because a defaulted param is never asked.
+5. **L-159's parked question ("a json param no slot type holds") is answered by the same rule.** A json param is
+   request-supplied (a pin's `params`) or planner-written (T2), and never asked in chat. For a recipe of `math.derive_verify`
+   (`recipes/math/derivation_check`, parked), M5b 9.2's example-compile rule supplies `claims` from the recipe's example, and
+   the recipe pins T2. That recipe stays parked until its own lane. This ruling does not build it.
+
+### Tests (the F1 lane; fail first)
+
+- In a new `tests/agents/test_intake_t1_json.py`, with a fake classify reply whose best candidate is `math.derive_verify`
+  and no params:
+  - no `QuestionBatch` is opened (the recording fake's `questions` is never called);
+  - with a fake planner that writes two claim objects, the run proposes a T2 plan whose gate payload's params hold exactly
+    those claims;
+  - `run.classified` carries the `escalated` signal;
+  - a re-drive over the journal issues no call and gives the same plan digest;
+  - without `T2Support`, the step fails `error` with the named message;
+  - a pinned request for `math.derive_verify` without `claims` fails with the same message and no compile fallback;
+  - a candidate whose only missing param is an `int` (askable) is still asked, as today.
+- An existing T1 params test may need its fixture changed only if it asked a json param. Each such test is named at brief
+  time and kept to its intent.
+
+**Lens:** reviewer (determinism: call_seq, re-drive, the plan digest; no new model call at T1) and methodologist (the claims
+are locked at the gate; nothing judged is written after it).
+**Live:** the owner's B1 re-run (the "derive" request) at the next session shows a T2 plan with the claims and a verdict per
+claim.
+
+---
+
+## F9: a T1 chart with `limitations_missing`, `method_inputs_missing:chart_choice:params.category_count`, `not_reviewed`, `numbers_untraced:4`
+
+Verdicts: three are expected by contract and correctly named. One is a defect.
+
+1. **`not_reviewed`: expected (by contract).** `viz.chart`'s `plot` step holds `sandbox.exec` (cookbooks/viz/chart.md:106),
+   so its `report.md` reaches the results critic only as `[metadata only: report.md]`. M5a Revision 18 ruling 44 (and
+   ruling 3) names this case: "Shipped: chart's `plot` and derive_verify's `verify` ... are held outside `local_only`". The
+   critic's `unreviewed` result emits `service.degraded {reason: not_reviewed}` (agents/critic.py:790-791), and the publisher
+   lists it (artifacts/publisher.py:378-383). That is honest and named, and the gate stays manual. No change. A real review
+   of chart prose needs a report the platform renders from `result.json`, which is a later content design and not a fix.
+2. **`method_inputs_missing:chart_choice:params.category_count`: expected, given the request.**
+   - `category_count` defaults to null (chart.md:46).
+   - The path is listed only when a null alone kept a row above the winner from matching (`decisive_nulls`,
+     publisher.py:290-302).
+   - With `requested_chart` at its default `none` (chart.md:41), rows `pie_many` and `pie_ok` are blocked by a non-null
+     cell, so nothing would be listed. So the owner asked for a pie on a comparison or composition question. The
+     `pie_many` and `pie_ok` rows (chart_choice.csv) could not be decided, and the winner was `pie_declined`, a sorted
+     horizontal bar.
+   - The table did the safe thing and the run says why. That is not a defect.
+   - **Recommended content change (methodologist to rule in the F9 lane):** `category_count` gains
+     `required_if: "params.requested_chart == 'pie'"`. T1 then asks it as an `int` question, which is askable, instead of
+     degrading. The blind profile cannot supply it, because `outcome_column` is `x_column` (chart.md:79).
+3. **`limitations_missing`: a defect. The acceptance check is looser than the publisher's rule.**
+   - The publisher requires a line that is exactly `## Assumptions and limitations` (publisher.py:176). Because the plan has
+     a `profiler.profile` step, it also requires a `Unit of analysis:` line in that section (publisher.py:175, :395-404).
+   - `viz.limitations_present` accepts any heading level and any letter case (`#{1,6}`, `(?ims)`,
+     skills/viz.charts/checks/viz_checks.py:627), and never looks for `Unit of analysis:`.
+   - So the check passed, no retry ran, and the publisher named the gap after delivery. The pack's template has the line
+     (skills/viz.charts/templates/figure_caption.md:23-25), so the analyst can meet the rule.
+   - **Fix (strict direction only):** `viz.limitations_present` fails when the exact level-2 heading is absent, and when its
+     section has no `Unit of analysis:` line.
+   - **Order:** the F9 lane (wave 33) writes prose messages. The finding codes `limitations_missing` and
+     `unit_of_analysis_missing` (redacted-feedback contract R22.1) come with RF-1 (wave 34), after FILTER_V3 is on the base.
+   - The pack's version, `viz.chart`'s changelog (1.0.12) and the goldens that change go with the fix. A changed pack fails
+     open attempts with `pack_changed`, so the deploy is drained.
+4. **`numbers_untraced:4`: the mechanism is expected; whether the four numbers are legitimate is unknown here.**
+   - At T1, `report.numbers_traced` is skipped by design (engine/runtime.py:2404-2407, M5b Revision 10 item 7, B-78). The
+     publisher's floor removes each untraced number and lists it under the report's final `## Numbers removed` heading
+     (artifacts/numbers.py:271-272).
+   - The sources are the cells' outputs, the collected JSON artifacts, the plan's params and the request text. `chart_data`
+     is a CSV (`dataset.tabular`), not a source (numbers.py, `number_sources`).
+   - **The lead reads the four tokens** from the published report on the PC (they are listed there) and sorts each into one
+     of three cases:
+     - (a) the value is in `result.json` or a cell output but printed another way: a tracer defect, fixed in
+       `artifacts/numbers.py` by a reviewed lane;
+     - (b) the value is only in `chart_data.csv`: a content defect (the template's line should print `result.json` values
+       only), folded into the F9 lane;
+     - (c) a number the analyst computed in prose: correct removal, no change.
+   - The floor is never loosened to trace model-written text.
+
+**The F9 lane:**
+- Owns `skills/viz.charts/checks/viz_checks.py`, `skills/viz.charts/checks/test_viz_checks.py`, `skills/viz.charts/SKILL.md`
+  (version line), `cookbooks/viz/chart.md` (the param and the changelog), and the `cookbooks/viz/goldens/*` the change
+  touches.
+- Tests: the two failing reports of item 3 (heading `### Assumptions and limitations`; no `Unit of analysis:` line) fail
+  the check. The template's own rendering passes. A pie request with no `category_count` at T1 opens one `int` question.
+- **Lens:** methodologist ship (the narrative says only what the checks enforce) and reviewer (the check matches the
+  publisher's rule exactly).
+
+## Revision 32 (2026-11-27, the architect): F1b's gate rulings
+
+Source: the wave 33b rulings on the F1b build (the T2 claims card, L-164), read against Revision 31 F1 and M7 section 32.15.
+No ADR is needed: D8 auto-approves "within policy", and a plan whose params the planner wrote as json is outside that policy,
+as an SRM or leakage flag gates "at any tier". The change makes the gate stricter and weakens no guarantee.
+
+### 1. Replacement text for Revision 31 F1 Ruling item 2 (F1b.1 and F1b.3)
+
+**Ruling.** Accept F1b.1 (applied): every T2 plan that sets a json param of its cookbook opens a manual gate, whether it
+reached T2 by escalation, by `/plan` or by classification.
+
+**Reason.** Pre-registration is locked at the plan gate and what is judged is exactly the planner-written claims, so
+auto-approving them would apply the lock to text the owner never saw; the flag depends only on the pinned plan and its
+catalogue, so replay keeps the payload sha.
+
+**Contract text.** It replaces, in Revision 31 F1 Ruling item 2, the paragraph "The planner writes `claims` from the request.
+The plan gate shows them under the owner's T2 gate policy (D8: auto-approved within policy), and the step judges exactly those
+claims. Nothing escalates silently: the event and the card name it." with:
+
+The planner writes `claims` from the request. The plan gate is opened manually (`open_plan_gate(..., manual=True)`, L-164
+R2): the owner approves the planner-written claims, which lock at the gate, and the step judges exactly those claims. It is
+never auto-approved and has no accepted card. The same holds for every T2 plan that sets a `json` param of its cookbook,
+whether it reached T2 by escalation, by `/plan` or by classification. A plan outside D8's "within policy" is gated, as an
+SRM or leakage flag is at any tier. `PlanBody.notes` carries "Planned (T2): this request needs claims written by the
+planner" only on the escalated route. Both values depend only on the classification and the pinned plan with its
+catalogue, so a replay keeps the payload sha. Under `redacted` and `local_only` the Telegram card masks the claims and
+says where they are (M7 section 32.15 B.11). Nothing escalates silently: the event and the card name it.
+
+In the same item's bullet list, replace "the accepted card or the plan gate's card adds the line ..." with "the plan gate's
+card adds the line ...".
+
+Tests in the tree:
+`test_a_direct_t2_plan_with_planner_written_claims_is_gated_manually_without_the_note[plan_command|classified_t2]`.
+
+### 2. Masked claims on the Telegram card (F1b.2)
+
+**Ruling.** Keep them masked; there is no exemption from M7 section 32.15 B.3. The pointer line applies to every masked diff
+line, with or without notes. The contract text is `M7.md` section 32.15 row B.11.
+
+**Reason.** Telegram is a cloud surface, and under `local_only` the planner's free text can carry values, so masking fails
+closed; the card says where the values are (the console on the PC), so the owner still approves knowingly.
+
+### 3. Still open from the F1b notes (not ruled here)
+
+- `cookbooks/math/derive_verify.md`'s `claims` description and its version bump;
+- the audit-replay divergence note for DECISIONS.
+
+Done in the lead's commit 8aed028: the `gate_payload.v1.json` regeneration (the `notes` array), `gate.js` rendering
+`body.notes`, and `cards.py`'s hint that replaces the `/task` hint.
+
+**Note (checkpoint C1): golden tier and data policy.** A golden (`cli_cookbook.Golden`) has a `tier` (default: the cookbook's `tier_min`; a lower tier is `golden_invalid`) and may set `data_policy` (default `local_only`). `dsa cookbook test --live` stays T1: a golden whose effective tier is above T1 is `golden_invalid` under `--live`.

@@ -6,10 +6,26 @@
 //   expired panel.
 // - On top, a mini section scoped to the run: the page's studio session (studio/ui/session.js) opened on {run_id} with
 //   its stage at the building stop. Its own named states (the scene not available; the studio's read refused, with a
-//   retry) show there; nothing else of the page waits on it.
+//   retry) show there; nothing else of the page waits on it. Nothing covers that stage, so it sends the scene its own
+//   occlusion, setOcclusion(0, 0), at the mount and when the scene arrives: the page's one scene keeps the last one, and
+//   Home's sheet would squeeze the building into a band at the top (the owner's phone, 2026-11-25). The engine then fits
+//   the building to the whole stage. The stage zooms as Home's does (section 30.12's Z2), with no stops: Home's zoom
+//   control (app.css's .zoom-ctl, a group "Zoom" with Zoom in, Zoom out and Reset zoom, 44 px, x1.5 about the centre;
+//   Reset zoom is 1x), shown while there is a scene; two fingers zoom about their midpoint and never go up a stop; a
+//   ctrlKey wheel (a trackpad pinch, Ctrl+wheel) zooms by exp(-deltaY / 500) about the cursor and is prevented, a plain
+//   wheel scrolls the page; above 1x one finger pans. No double tap, flick or key handler (the buttons are native). The
+//   client's vertical swipes are off while the page is mounted (Bot API 7.7), so a pan is not the swipe that closes the
+//   app. A zoom is instant, so reduced motion needs nothing more.
 // - The tabs, each a route (routeHref), so each is a deep link:
 //   overview: the status (status_label), tier and meter, the check counts, the waiting items (each a link to its gate),
-//     RunDetail.banners and .withheld as named strips, the request;
+//     RunDetail.banners and .withheld as named strips, Tables, the request. Tables (F7 of the owner's session, 2026-11-26)
+//     links each table (a kind artifacts.py's VIEWERS shows as a table) to #/artifact/<ref>: the run's inputs from
+//     GET /api/runs/{id}/plan's ir.inputs (by identity, {RunCard.project_id}/sha256/{RunInput.sha256}: under redacted the
+//     IR's strings, RunInput.alias included, have flagged words aliased; no read before the first plan), then each bound
+//     step output (OutputRef.ref: its sha256 is set or, where RunDetail.withheld names it, under local_only, its step has
+//     finished).
+//     Under local_only the plan's ir is withheld, so no input is linked and the named state "withheld" says so. Its own
+//     states: a skeleton while the plan is read, "No tables yet", the plan read's problem panel with a retry;
 //   steps: StepRow in plan order, each a link to #/run/:id/step/:sid ("No plan yet" before the first plan);
 //   events: GET /api/runs/{id}/events from seq 0 until a page is shorter than its limit, then the run stream (section
 //     5.1) from the last seq; a reset reads again; a withheld summary says "withheld";
@@ -20,12 +36,15 @@
 import { ApiError, api } from "../api.js";
 import { openStream } from "../stream.js";
 import { studioSession } from "../studio/ui/session.js";
-import { fmtTime, h, laterPanel, namedState, problemPanel, routeHref, setMainButton } from "./common.js";
+import { fmtTime, h, laterPanel, namedState, problemPanel, routeHref, setMainButton, skeleton } from "./common.js";
 import { meter, statusBadge } from "./runs.js";
 
 const TABS = [["overview", "Overview"], ["steps", "Steps"], ["events", "Events"], ["studio", "Studio"]];
 const ENDED = ["completed", "failed", "cancelled"];
 const PAGE = 200;
+const TABLES = new Set(["dataset.tabular", "table.parquet"]);   // the kinds artifacts.py's VIEWERS shows as a table
+const FINISHED = ["succeeded", "degraded"];                     // a step whose outputs are bound
+const ZOOM_STEP = 1.5;
 const STEP_TONE = { succeeded: "good", degraded: "serious", failed: "critical", waiting_gate: "warning", running: "good",
   pending: "idle", ready: "idle", skipped: "idle", cancelled: "idle" };
 
@@ -42,7 +61,55 @@ function fact(list, term, value, source) {
   list.append(h("dt", "", term), dd);
 }
 
-function overview(box, detail) {
+function tableRow(ref, name, facts, source) {
+  const row = h("li");
+  const link = h("a", "", name);
+  link.setAttribute("href", routeHref(["artifact", ...ref.split("/")]));
+  const line = h("span", "meta", ` · ${facts}`);
+  line.title = source;
+  row.append(link, line);
+  return row;
+}
+
+// Tables (the module's head): the inputs once the plan is read, then the outputs RunDetail already holds.
+function tables(list, id, detail, signal) {
+  const hashes = detail.withheld.includes("steps[*].outputs[*].sha256");
+  const outputs = [];
+  for (const step of detail.steps) {
+    for (const o of step.outputs) {
+      if (TABLES.has(o.kind) && (o.sha256 !== null || (hashes && FINISHED.includes(step.state)))) {
+        outputs.push(tableRow(o.ref, o.name, `${step.step_id} · ${o.kind}`, "OutputRef.name, kind; StepRow.step_id"));
+      }
+    }
+  }
+  const paint = (inputs, note = null) => {
+    const rows = [...inputs, ...outputs];
+    const ul = h("ul", "gate-list");
+    ul.append(...rows);
+    list.replaceChildren(...(note ? [note] : []), rows.length ? ul : h("p", "meta empty", "No tables yet"));
+  };
+  const read = () => {
+    if (detail.current_revision === null) { paint([]); return; }
+    skeleton(list, "text");
+    api("GET", `/api/runs/${encodeURIComponent(id)}/plan`, { signal }).then((plan) => {
+      if (signal.aborted) return;
+      if (plan.ir === null) {
+        paint([], namedState("withheld", "The run's input files are withheld under the data policy: open them on the PC"));
+        return;
+      }
+      // By identity: under redacted plan_ir_view rewrites flagged words in every IR string, the alias included.
+      const project = detail.run.project_id;
+      paint(plan.ir.inputs.filter((i) => TABLES.has(i.kind))
+        .map((i) => tableRow(`${project}/sha256/${i.sha256}`, i.name, `input · ${i.kind}`, "RunInput.name, kind")));
+    }, (e) => {
+      if (signal.aborted || e?.status === 401) return;            // left, or the expired panel shows
+      problemPanel(list, e, { retry: read });
+    });
+  };
+  read();
+}
+
+function overview(box, id, detail, signal) {
   const out = [];
   for (const name of detail.banners) out.push(strip(name, `Degraded: ${name}`));
   if (detail.withheld.length) out.push(strip("withheld", `Withheld under the data policy: ${detail.withheld.join(", ")}`));
@@ -64,8 +131,13 @@ function overview(box, detail) {
       out.push(link);
     }
   }
+  const section = h("section", "run-tables");
+  const list = h("div");
+  section.append(h("h2", "pane-head", "Tables"), list);
+  out.push(section);
   if (detail.request_text) out.push(h("h2", "pane-head", "Request"), h("p", "", detail.request_text));
   box.replaceChildren(...out);
+  tables(list, id, detail, signal);
 }
 
 function steps(box, id, detail) {
@@ -133,6 +205,80 @@ function events(box, id, signal, cleanups) {
   });
 }
 
+// Home's zoom on Run's stage (the module's head): -> cleanup
+function zoom(stage, host, session) {
+  const scale = () => session.scene?.zoom().scale ?? 1;
+  function zoomTo(next, x, y) {                                  // about (x, y) in CSS px of the stage, else its centre
+    if (!session.scene) return;
+    const box = host.getBoundingClientRect();
+    session.scene.setZoom(next, x ?? box.width / 2, y ?? box.height / 2);
+  }
+  const ctl = h("div", "zoom-ctl");
+  ctl.setAttribute("role", "group");
+  ctl.setAttribute("aria-label", "Zoom");
+  for (const [label, icon, go] of [["Zoom in", "plus", () => zoomTo(scale() * ZOOM_STEP)],
+    ["Zoom out", "minus", () => zoomTo(scale() / ZOOM_STEP)], ["Reset zoom", "rotate-ccw", () => zoomTo(1)]]) {
+    const button = h("button", "zoom-btn");
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    const mark = h("i");
+    mark.dataset.icon = icon;
+    button.append(mark);
+    button.addEventListener("click", go);
+    ctl.append(button);
+  }
+  const shown = () => { ctl.hidden = !session.scene; };
+  shown();
+  stage.append(ctl);
+  const fingers = new Map();
+  let pinch = null;                                              // two fingers' first spread and the scale then
+  let many = false;                                              // this gesture had two fingers: no pan until all lift
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const down = (e) => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) { pinch = { spread: Math.max(spread(), 1), scale: scale() }; many = true; }
+  };
+  const move = (e) => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    if (!e.buttons) { fingers.delete(e.pointerId); return; }     // released outside the stage: no press is held
+    const [x, y] = [f.x, f.y];
+    [f.x, f.y] = [e.clientX, e.clientY];
+    const box = host.getBoundingClientRect();
+    if (pinch !== null && fingers.size === 2) {
+      const [a, b] = [...fingers.values()];
+      zoomTo(pinch.scale * spread() / pinch.spread, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+    } else if (!many && fingers.size === 1 && scale() > 1) session.scene.panBy(f.x - x, f.y - y);
+  };
+  const lift = (e) => {
+    fingers.delete(e.pointerId);
+    pinch = null;
+    if (fingers.size === 0) many = false;
+  };
+  const wheel = (e) => {
+    if (!session.scene || !e.ctrlKey) return;                     // a plain wheel scrolls the page
+    e.preventDefault();
+    const box = host.getBoundingClientRect();
+    zoomTo(scale() * Math.exp(-e.deltaY / 500), e.clientX - box.left, e.clientY - box.top);
+  };
+  const on = [[host, "pointerdown", down], [host, "pointermove", move], [host, "pointerup", lift],
+    [host, "pointercancel", lift], [stage, "wheel", wheel, { passive: false }]];
+  for (const [target, name, fn, options] of on) target.addEventListener(name, fn, options);
+  const sdk = window.Telegram?.WebApp;
+  const swipes = (allowed) => {
+    if (!sdk?.isVersionAtLeast?.("7.7")) return;
+    if (allowed) sdk.enableVerticalSwipes(); else sdk.disableVerticalSwipes();
+  };
+  swipes(false);
+  const off = session.on((change) => { if (change.kind === "scene") shown(); });
+  return () => {
+    off();
+    for (const [target, name, fn, options] of on) target.removeEventListener(name, fn, options);
+    swipes(true);
+    ctl.remove();
+  };
+}
+
 export async function mount(el, { params, query, signal }) {
   const id = params.id;
   const tab = TABS.some(([name]) => name === query.get("tab")) ? query.get("tab") : "overview";
@@ -184,12 +330,16 @@ export async function mount(el, { params, query, signal }) {
     });
   }
   const replay = tab === "studio" && ENDED.includes(run.status);
+  const unoccluded = () => session.scene?.setOcclusion(0, 0);
   cleanups.push(session.mountStage(host, { stop: { kind: "building" }, live: !replay }), session.on((change) => {
-    if (change.kind === "scene") paintMini();
-  }));
+    if (change.kind !== "scene") return;
+    unoccluded();
+    paintMini();
+  }), zoom(stage, host, session));
+  unoccluded();
   openMini();
 
-  if (tab === "overview") overview(body, detail);
+  if (tab === "overview") overview(body, id, detail, signal);
   else if (tab === "steps") steps(body, id, detail);
   else if (tab === "events") events(body, id, signal, cleanups);
   else if (!replay) body.replaceChildren(h("p", "meta empty", "The replay opens when the run ends"));

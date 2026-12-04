@@ -6,7 +6,8 @@ Contract:
 - The helpers are pure: `tg_len`/`tg_cut` count Telegram's UTF-16 code units (an emoji is 2), `cut_chars` counts code points,
   `fmt_duration` and `fmt_usd` round half up, `short_ref` is the form of a run id the bot shows and accepts back (§4.3).
 - Telegram texts are plain text (M2a-D2): nothing here escapes or marks anything up.
-- Fields added after a model's first release (`StartRun.files`, `Ingest.tier`; M5b §5, §12) are left out of a dump at their
+- Fields added after a model's first release (`StartRun.files`, `Ingest.tier`; M5b §5, §12; `StartRun` and `RunRequest`'s
+  `cookbook` and `params`, the owner's pin, M7 §32.6) are left out of a dump at their
   default. A payload written before them then validates and hashes as before (M5b.md:140-141); api/routes/core.py's
   idempotency replay compares those digests.
 """
@@ -19,7 +20,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.plan.ir import CookbookIdStr, Frozen, GateIdStr, Json, NameStr, ProjectIdStr, RunIdStr, Sha256Str, Tier
 
 __all__ = [
     "RUN_GLYPH", "RUN_LABEL", "STALE_AFTER_S", "TG_LIMIT", "AnswerCommand", "Button", "Cancel", "CommandPayload", "CommandResult",
@@ -243,6 +244,9 @@ class StartRun(CommandPayload):            # command_start_run.v1.json
     attachments: tuple[str, ...] = ()      # art:// references (none from the M2a gateway)
     # M5b §12 (Revision 5): ingested files by identity URI
     files: tuple[RunFile, ...] = Field(default=(), exclude_if=lambda v: not v)
+    # M7 §32.6: a pinned cookbook skips intake's classification; its params by the cookbook's own names
+    cookbook: CookbookIdStr | None = Field(default=None, exclude_if=lambda v: v is None)
+    params: dict[NameStr, Json] = Field(default={}, exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def _non_blank(self) -> StartRun:
@@ -290,9 +294,16 @@ class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated
     caption: str = Field(default="", max_length=1024)       # "drop": the request, 1..1024 characters after strip
     # M5b §5: "T2" from a "/plan " caption
     tier: Tier | None = Field(default=None, exclude_if=lambda v: v is None)
+    # M7 section 32 (the lead, 2026-11-26): a file attached in the New-run form, its request to follow in the run New starts:
+    # stored only, no data card run. Left out of the dump when false (as `tier`), so every existing payload stays byte-equal
+    staged: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def _of_its_source(self) -> Ingest:
+        if self.staged and self.source != "upload":
+            raise ValueError(f"a {self.source} ingest is never staged: only an upload is")
+        if self.staged and self.caption:
+            raise ValueError("a staged upload has no caption: its request follows in the run")
         if self.source == "upload":        # M7 §7.2: the caption is 0..1024 characters, telegram's rule (R4-4)
             if re.fullmatch(UPLOAD_PATH, self.inbox_path) is None:
                 raise ValueError("an upload ingest's inbox_path is uploads/<upload id>/<name>")
@@ -368,6 +379,8 @@ class RunRequest(Frozen):                  # run_request.v1.json (core.runs.requ
     reply_to: TgRef | None = None
     actor: str = Field(pattern=ACTOR)
     command_id: int | None = None
+    cookbook: CookbookIdStr | None = Field(default=None, exclude_if=lambda v: v is None)    # M7 §32.6: StartRun's pin
+    params: dict[NameStr, Json] = Field(default={}, exclude_if=lambda v: not v)
 
 
 class RunCreatedData(Frozen):              # event_run_created.v1.json (event run.created)

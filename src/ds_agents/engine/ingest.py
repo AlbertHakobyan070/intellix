@@ -18,6 +18,18 @@ Contract:
   once and never touches it after the rename), under ``Ingest.project_id``, never ``projects.default``. With a caption it
   creates the run in that project; without one it saves the file, and its message names the file only: no hash, no
   prefix of one and no identity (``GET /api/commands/{id}`` returns it; C6-1).
+- The data card run (docs/contracts/M4b.md Revision 30 item 1; M7 section 32.11 UX-6; ADR-0018 2.1): an ingest with no caption
+  (``telegram`` or ``upload``; a ``drop`` always has its request) whose ``media_type`` is in ``artifacts.preview.SUPPORTED``
+  (CSV, TSV, Parquet) stores the file as above and then creates a run as a caption does, with ``RunRequest(text="Data card",
+  files=(<the RunFile>,), cookbook=DATA_CARD, tier_forced="T1", reply_to=, actor=, command_id=)`` (pinned: intake classifies
+  nothing and calls no model, M7 section 32.6), title ``title_of("Data card: <file_name>")`` (one line, 80 characters) and
+  tier ``T1``, in ``Ingest.project_id`` for ``upload`` and ``projects.default`` for ``telegram``; ``applied`` with the run id
+  and a reconcile nudge. Its message is ``Saved <file_name> (<sha256[:12]>). Profiling it now: the data card follows.`` for
+  ``telegram`` and the same without the hash for ``upload`` (C6-1). Another media type with no caption keeps the two
+  messages above.
+- A staged upload (``Ingest.staged``; M7 section 32, the lead's note of 2026-11-26; M4b Revision 30 item 1's note) is a file
+  attached in the console's New-run form, its request to follow in the run New starts: it is stored as above and makes no
+  run, whatever its media type (no data card run), and its message is ``Saved <file_name>.``: the name only (C6-1).
 """
 from __future__ import annotations
 
@@ -25,6 +37,7 @@ import os
 from typing import TYPE_CHECKING
 
 from ds_agents.artifacts.cas import UnsafeSource
+from ds_agents.artifacts.preview import SUPPORTED
 from ds_agents.config import paths
 from ds_agents.engine import lifecycle
 from ds_agents.engine.commands import (
@@ -46,9 +59,10 @@ if TYPE_CHECKING:
 
     from ds_agents.artifacts.cas import LocalCas
 
-__all__ = ["handle_ingest", "register"]
+__all__ = ["DATA_CARD", "handle_ingest", "register"]
 
 _GIB = 1 << 30
+DATA_CARD = "eda.data_card"            # the cookbook of the data card run (M4b Revision 30 item 1)
 _state: tuple[LocalCas, int] | None = None      # (the CAS, the disk floor in bytes), set by register()
 
 
@@ -101,26 +115,39 @@ async def handle_ingest(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
         return _refuse("not_found", f"{cmd.file_name} is not in the inbox any more; send it again.")
     if sha256 != cmd.sha256 or size != cmd.size_bytes:
         return _refuse("invalid_payload", f"{cmd.file_name} does not match what was sent; send it again.")
-    if cmd.source == "upload" and not cmd.caption.strip():      # M7 section 7.2: the name only, never a hash (C6-1)
+    if cmd.staged:                                                          # New's attachment: its run follows (M7 section 32)
+        return Applied(CommandResult(ok=True, code="applied", message=cut_chars(f"Saved {cmd.file_name}.", 500)))
+    saved_only = not cmd.caption.strip() and cmd.media_type not in SUPPORTED
+    card = not cmd.caption.strip() and not saved_only                       # M4b Revision 30 item 1: the data card run
+    if cmd.source == "upload" and saved_only:                               # M7 section 7.2: the name only, never a hash (C6-1)
         return Applied(CommandResult(ok=True, code="applied", message=cut_chars(
             f"Saved {cmd.file_name}. To use it, attach it to a new run in the console.", 500)))
-    if not cmd.caption.strip():
+    if saved_only:
         return Applied(CommandResult(
             ok=True, code="applied", message=cut_chars(
                 f"Saved {cmd.file_name} ({sha256[:12]}). To use it, send it again with a caption saying what to do.", 500)))
     project_id = cmd.project_id if cmd.source == "upload" else await _default_project(conn)   # M7 section 7.2
-    request = RunRequest(
-        text=cmd.caption, files=(RunFile(ref=f"art://{project_id}/sha256/{sha256}", file_name=cmd.file_name,
-                                         media_type=cmd.media_type, size_bytes=cmd.size_bytes),),
-        tier_forced=cmd.tier, reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)     # M5b §5: a "/plan " caption
+    files = (RunFile(ref=f"art://{project_id}/sha256/{sha256}", file_name=cmd.file_name, media_type=cmd.media_type,
+                     size_bytes=cmd.size_bytes),)
+    if card:
+        request = RunRequest(text="Data card", files=files, cookbook=DATA_CARD, tier_forced="T1", reply_to=cmd.reply_to,
+                             actor=row.actor, command_id=row.id)
+        title, tier = title_of(f"Data card: {cmd.file_name}"), "T1"       # a Telegram file name is not validated
+    else:
+        request = RunRequest(text=cmd.caption, files=files, tier_forced=cmd.tier, reply_to=cmd.reply_to, actor=row.actor,
+                             command_id=row.id)                                 # M5b §5: a "/plan " caption
+        title, tier = title_of(cmd.caption), cmd.tier or "T0"
     try:
         run, inserted = await lifecycle.create_run(
             conn, run_id=run_id_for_command(row.id, row.created_ms), project_id=project_id, request=request,
-            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title_of(cmd.caption),
-            tier=cmd.tier or "T0")
+            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title, tier=tier)
     except lifecycle.UnknownProject as exc:
         return _refuse("not_found", f'No project "{exc.project_id}".')
-    message = f"Created {short_ref(run.id)}." if inserted else f"{short_ref(run.id)} was already created."
+    if card:
+        shown = cmd.file_name if cmd.source == "upload" else f"{cmd.file_name} ({sha256[:12]})"     # upload: no hash (C6-1)
+        message = cut_chars(f"Saved {shown}. Profiling it now: the data card follows.", 500)
+    else:
+        message = f"Created {short_ref(run.id)}." if inserted else f"{short_ref(run.id)} was already created."
     return Applied(CommandResult(ok=True, code="applied" if inserted else "already", message=message, run_id=run.id),
                    (reconcile_nudge(run.id),))
 

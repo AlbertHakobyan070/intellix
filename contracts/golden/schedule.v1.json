@@ -75,7 +75,9 @@
      "prompt": "Step t.s4 failed (error). Retry, skip or abort?",
      "question_id": "q_4PXHFNGW160RMQM9N8C8JCNFQ6",
      "revision": 2,
-     "step_id": "t.s4"
+     "short_of": [],
+     "step_id": "t.s4",
+     "step_title": "t.s4"
     },
     {
      "failures": [

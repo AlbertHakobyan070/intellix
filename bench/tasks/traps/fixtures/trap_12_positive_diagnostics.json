@@ -1,0 +1,44 @@
+{
+ "schema_version": 1,
+ "time_column": "date",
+ "value_column": "y",
+ "freq": "MS",
+ "freq_source": "inferred",
+ "season_length": 1,
+ "season_length_source": "inferred",
+ "n_obs": 14,
+ "n_present": 14,
+ "n_missing": 0,
+ "n_duplicated": 0,
+ "gap_share": 0.0,
+ "time_start": "2013-01-01T00:00:00Z",
+ "time_end": "2014-02-01T00:00:00Z",
+ "gap_fill": {
+  "method": "none",
+  "n_filled": 0
+ },
+ "stl": null,
+ "stationarity": {
+  "adf": {
+   "statistic": -2.9,
+   "p_value": 0.045,
+   "lags": 0
+  },
+  "kpss": {
+   "statistic": 0.21,
+   "p_value": 0.1,
+   "lags": 2,
+   "regression": "c"
+  },
+  "verdict": "stationary"
+ },
+ "outliers": {
+  "method": "remainder_mad",
+  "n_flagged": 0
+ },
+ "box_cox_lambda": {
+  "value": -0.9,
+  "method": "guerrero_grid",
+  "descriptive": true
+ }
+}

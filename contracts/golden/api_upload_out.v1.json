@@ -1,5 +1,7 @@
 {
   "chunk_bytes": 8388608,
+  "columns": [],
+  "columns_state": "withheld:local_only",
   "command_id": 18,
   "expires_at": "2026-11-18T09:05:00Z",
   "file": {

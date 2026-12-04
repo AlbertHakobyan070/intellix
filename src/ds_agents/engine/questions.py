@@ -10,6 +10,10 @@ Contract:
 - An item's reply name is the `name` of a text that starts `name: ` (`gate_cards.item_name`), else its 1-based position in the
   batch, items ordered by id (the order every card of the batch uses). A free-text item (no options) stores its default as text,
   read as JSON when it decodes and as the text otherwise; an item with options stores the option id.
+- A `values` answer whose text value carries `<a name of the batch>=` (not `==`) at its start or after a space is
+  `invalid_payload` ("The answer to <name> reads like another answer (<other>=...): put each name=value on its own line."),
+  nothing written (F3, the lead, 2026-11-26). The card's `Defaults apply at <UTC> (<timeout> after it was asked).` line is
+  shown only when an item has a default (F2, the lead, 2026-11-26; docs/contracts/M7.md §32.5's note).
 - A question whose deadline passed and that has no default stays open ("No default: waiting for you" is on its card from the
   start). A parameter batch (no step, no owner attempt) defaults together: all its open
   questions, or none when one has no default.
@@ -22,40 +26,77 @@ Contract:
   under those two policies a benign reason ("run ended") is replaced by the sentence too. `cancel_where` and `gates._cancel`
   put its first 100 characters on the card; the `question.cancelled` and `gate.cancelled` events keep `reason[:140]` for the
   console under every policy.
+- Structured asks (docs/contracts/M7.md §32.2; ADR-0018 1.1, 1.3). An item's `ask` is resolved once, when the question is
+  created, and stored in `core.questions.ask` (null for an item without one): `param_ask` copies a cookbook parameter from the
+  catalogue the builder holds (`agents/intake.py`, `agents/planner.py`), `questions_for` builds the `StepFailedAsk` of an
+  `AskOwner`. `open_batch` stores each option with its `gate_cards.option_label` (`not_sure`'s sentence, a bool's Yes/No, an
+  enum's `value_labels`, a failed step's three answers, else the id); `_Row.item()` reads `ask` back, so every settled,
+  restored and hidden edit renders from the stored row and no later catalogue changes what a question shows. The option ids,
+  the stored text and the default are unchanged, so answers, commands and replays are unchanged; nothing here reads `ask`
+  to answer. `NOT_SURE_CONSEQUENCE` is the consequence of the `not_sure` default.
+- A step batch's card and its edits name the step by the `Step.title` of the plan revision in the card's header (§32.5,
+  addendum A 2.6); a batch with no step, or a revision that is not stored, names none (the card then shows the step id).
+- A column answer stays off the chat (§32.4, ADR-0018 1.2): under `redacted` the console posts a flagged column's alias and
+  the answer stores its real name, so the settled and restored edits of a run that is not `cloud_ok` show every string value
+  of an item whose ask is a `ParamAsk` of a `COLUMN_TYPES` type as `data_policy.column_alias(value)`. It reads no profile and
+  so fails closed: an unflagged name is shown as its alias too. The stored answer is unchanged.
 """
 from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext, register_handler
 from ds_agents.engine.lifecycle import event_actor
-from ds_agents.engine.program import QuestionAnswer, QuestionBatch, QuestionItem
+from ds_agents.engine.program import (
+    Explain,
+    ParamAsk,
+    QuestionAnswer,
+    QuestionAsk,
+    QuestionBatch,
+    QuestionItem,
+    StepFailedAsk,
+)
 from ds_agents.engine.state import _ulid_shaped, question_id
 from ds_agents.events.append import append_event
 from ds_agents.gateway import gate_cards
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import AnswerCommand, CommandResult, TgRef
+from ds_agents.policy.data_policy import column_alias
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
     from ds_agents.engine.actions import AskOwner
     from ds_agents.plan.compiler import ParamQuestion
+    from ds_agents.plan.cookbooks import LoadedCookbook
     from ds_agents.plan.ir import Json
 
-__all__ = ["answers_of", "batch_id", "cancel_where", "chat_of", "default_value", "expire_due", "handle_answer", "lock_run",
-           "open_batch", "open_params", "question_id", "questions_for", "restore_card", "shown_reason"]
+__all__ = ["COLUMN_TYPES", "NOT_SURE_CONSEQUENCE", "answers_of", "ask_of", "batch_id", "cancel_where", "chat_of", "default_value",
+           "expire_due", "handle_answer", "lock_run", "open_batch", "open_params", "param_ask", "question_id", "questions_for",
+           "restore_card", "shown_reason"]
 
 ORCHESTRATOR = "service:orchestrator"
 _COLUMNS = ("id, batch_id, run_id, step_id, question, options, default_option, consequence, status, answer, deadline_at, "
-            "owner_attempt")
+            "owner_attempt, ask")
 _DETAILS_KEPT = "The details stay on the PC under {policy}: open the run in the console or the logs."     # the problem card's
+
+
+COLUMN_TYPES = frozenset({"column_ref", "column_list", "list[column_ref]"})       # the param types that take columns
+NOT_SURE_CONSEQUENCE = "The run stops here; nothing more is spent. Start again when you know."     # §32.2 (ADR-0018 1.3)
+_ASK: TypeAdapter[ParamAsk | StepFailedAsk] = TypeAdapter(QuestionAsk)
+_BOOL_VALUES = ("true", "false")
+_BOOL_LABELS = {"true": "Yes", "false": "No"}
+# the plan's Step.title of a step: the card names a step batch by it (§32.5, addendum A 2.6)
+_STEP_TITLE = ("SELECT s ->> 'title' FROM core.plan_revisions p CROSS JOIN LATERAL jsonb_array_elements(p.ir -> 'steps') s "
+               "WHERE p.run_id = %s AND p.revision = %s AND s ->> 'id' = %s LIMIT 1")
 
 
 def batch_id(run_id: str, slot: str) -> str:
@@ -63,10 +104,35 @@ def batch_id(run_id: str, slot: str) -> str:
 
 
 def questions_for(action: AskOwner, timeout_s: int) -> QuestionBatch:
-    """The one-question batch of an `AskOwner`: its batch id is its question id's hash under the `b_` prefix."""
+    """The one-question batch of an `AskOwner`: its batch id is its question id's hash under the `b_` prefix; its item's `ask`
+    is the `StepFailedAsk` of the step's title, the failure and the short budget kinds (§32.2)."""
+    ask = StepFailedAsk(step_id=action.step_id, step_title=action.step_title, failure=action.failure, short_of=action.short_of)
     item = QuestionItem(question_id=action.question_id, text=action.prompt, options=tuple(action.options),
-                        default_option=action.default, consequence=f"Default: {action.default}")
+                        default_option=action.default, consequence=f"Default: {action.default}", ask=ask)
     return QuestionBatch(batch_id="b_" + action.question_id.removeprefix("q_"), items=(item,), timeout_s=timeout_s)
+
+
+def param_ask(loaded: LoadedCookbook, param: str) -> ParamAsk:
+    """The `ParamAsk` of a cookbook parameter as the catalogue holds it now (§32.2): resolved once, when the question is
+    created. A bool's values are `("true", "false")`, labelled Yes and No; an enum's are its spec's, in spec order."""
+    spec = loaded.spec.params[param]
+    boolean = spec.type == "bool"
+    return ParamAsk(cookbook=loaded.spec.id, version=loaded.spec.version, cookbook_digest=loaded.digest, param=param,
+                    type=spec.type, min=spec.min, max=spec.max, values=_BOOL_VALUES if boolean else spec.values or (),
+                    value_labels=dict(_BOOL_LABELS) if boolean else dict(spec.value_labels or {}), label=spec.label,
+                    explain=None if spec.explain is None else Explain(plain=spec.explain.plain,
+                                                                      technical=spec.explain.technical))
+
+
+def ask_of(stored: Json) -> ParamAsk | StepFailedAsk | None:
+    """A `core.questions.ask` value read back (null is None); a stored value that is no `QuestionAsk` raises
+    `pydantic.ValidationError`."""
+    return None if stored is None else _ASK.validate_python(stored)
+
+
+def _options(item: QuestionItem) -> list[dict[str, str]]:
+    """`core.questions.options` of an item: each option id with its §32.2 label."""
+    return [{"id": o, "label": gate_cards.option_label(item, o)} for o in item.options]
 
 
 def default_value(options: Sequence[str], default_option: str) -> Json:
@@ -92,16 +158,17 @@ def _finite(text: str) -> float:
 
 
 class _Row:
-    __slots__ = ("answer", "batch_id", "consequence", "default_option", "deadline_at", "id", "options", "owner_attempt",
+    __slots__ = ("answer", "ask", "batch_id", "consequence", "default_option", "deadline_at", "id", "options", "owner_attempt",
                  "question", "run_id", "status", "step_id")
 
     def __init__(self, values: tuple) -> None:
         (self.id, self.batch_id, self.run_id, self.step_id, self.question, options, self.default_option, self.consequence,
-         self.status, self.answer, self.deadline_at, self.owner_attempt) = values
+         self.status, self.answer, self.deadline_at, self.owner_attempt, ask) = values
         self.options = tuple(o["id"] for o in options)
+        self.ask = ask_of(ask)
 
     def item(self) -> QuestionItem:
-        return QuestionItem(self.id, self.question, self.options, self.default_option, self.consequence)
+        return QuestionItem(self.id, self.question, self.options, self.default_option, self.consequence, self.ask)
 
     def settled(self) -> QuestionAnswer | None:
         if self.status not in ("answered", "defaulted"):
@@ -138,6 +205,14 @@ async def _revision_of(conn: AsyncConnection, run_id: str) -> int | None:
     return None if row is None else row[0]
 
 
+async def _step_title(conn: AsyncConnection, run_id: str, revision: int | None, step_id: str | None) -> str | None:
+    """The `Step.title` of `step_id` in the run's plan revision `revision`; None for no step, no revision or no such step."""
+    if step_id is None or revision is None:
+        return None
+    row = await (await conn.execute(_STEP_TITLE, (run_id, revision, step_id))).fetchone()
+    return None if row is None else row[0]
+
+
 async def _no_chat(conn: AsyncConnection, run_id: str) -> None:
     await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                        data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
@@ -147,12 +222,32 @@ def _answers(rows: Sequence[_Row]) -> list[QuestionAnswer]:
     return [a for r in rows if (a := r.settled()) is not None]
 
 
+def _aliased(value: Json) -> Json:
+    if isinstance(value, list | tuple):          # an answer command freezes a list to a tuple
+        return [_aliased(v) for v in value]
+    return column_alias(value) if isinstance(value, str) else value
+
+
+async def _chat_answers(conn: AsyncConnection, run_id: str, rows: Sequence[_Row]) -> list[QuestionAnswer]:
+    """The settled answers as a card shows them: a column answer as its alias unless the run is `cloud_ok` (§32.4)."""
+    answers = _answers(rows)
+    if await _policy(conn, run_id) == "cloud_ok":
+        return answers
+    columns = {r.id for r in rows if isinstance(r.ask, ParamAsk) and r.ask.type in COLUMN_TYPES}
+    return [QuestionAnswer(a.question_id, a.status, a.option, _aliased(a.value)) if a.question_id in columns else a
+            for a in answers]
+
+
 async def _edit_card(conn: AsyncConnection, run_id: str, rows: Sequence[_Row], seq: int) -> None:
     """Edit a batch's card after a settlement (`seq` is the last settlement event's)."""
     if await chat_of(conn, run_id) is None:
         return
-    edit = gate_cards.question_settled_edit(rows[0].batch_id, [r.item() for r in rows], _answers(rows), run_id=run_id,
-                                            revision=await _revision_of(conn, run_id), step_id=rows[0].step_id)
+    revision, step_id = await _revision_of(conn, run_id), rows[0].step_id
+    edit = gate_cards.question_settled_edit(rows[0].batch_id, [r.item() for r in rows], await _chat_answers(conn, run_id, rows),
+                                            run_id=run_id,
+                                            revision=revision, step_id=step_id,
+                                            step_title=await _step_title(conn, run_id, revision, step_id),
+                                            console=gate_cards.console_configured())
     await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:notice:{seq}", run_id=run_id)
 
 
@@ -167,13 +262,13 @@ async def open_batch(conn: AsyncConnection, *, run_id: str, batch: QuestionBatch
     first_seq: int | None = None
     deadline: datetime | None = None
     for item in batch.items:
-        options = [{"id": o, "label": o} for o in item.options]
         cur = await conn.execute(
             "INSERT INTO core.questions (id, batch_id, run_id, step_id, question, options, default_option, consequence, "
-            "deadline_at, owner_attempt) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s::float8), %s) "
-            "ON CONFLICT (id) DO NOTHING RETURNING deadline_at",
-            (item.question_id, batch.batch_id, run_id, step_id, item.text, Jsonb(options), item.default_option,
-             item.consequence, batch.timeout_s, owner_attempt))
+            "deadline_at, owner_attempt, ask) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(secs => %s::float8), "
+            "%s, %s) ON CONFLICT (id) DO NOTHING RETURNING deadline_at",
+            (item.question_id, batch.batch_id, run_id, step_id, item.text, Jsonb(_options(item)), item.default_option,
+             item.consequence, batch.timeout_s, owner_attempt,
+             None if item.ask is None else Jsonb(item.ask.model_dump(mode="json"))))
         row = await cur.fetchone()
         if row is None:
             continue
@@ -189,10 +284,12 @@ async def open_batch(conn: AsyncConnection, *, run_id: str, batch: QuestionBatch
         if chat is None:
             await _no_chat(conn, run_id)
         else:
+            revision = revision if revision is not None else await _revision_of(conn, run_id)
             card = gate_cards.question_card(chat.chat_id, batch.batch_id, sorted(batch.items, key=lambda i: i.question_id),
                                             deadline_at=deadline, reply_to_message_id=chat.message_id, run_id=run_id,
-                                            revision=revision if revision is not None else await _revision_of(conn, run_id),
-                                            step_id=step_id)
+                                            revision=revision, step_id=step_id,
+                                            step_title=await _step_title(conn, run_id, revision, step_id),
+                                            console=gate_cards.console_configured(), timeout_s=batch.timeout_s)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:question:{first_seq}", run_id=run_id)
     return inserted
 
@@ -217,8 +314,12 @@ async def open_params(conn: AsyncConnection, run_id: str, questions: Sequence[Pa
 async def restore_card(conn: AsyncConnection, run_id: str, batch: str, dedupe_key: str) -> None:
     """Edit a batch's card back to its open form (it was hidden, its key returned)."""
     rows = await _batch(conn, batch)
-    edit = gate_cards.question_settled_edit(batch, [r.item() for r in rows], _answers(rows), run_id=run_id,
-                                            revision=await _revision_of(conn, run_id), step_id=rows[0].step_id if rows else None)
+    revision, step_id = await _revision_of(conn, run_id), rows[0].step_id if rows else None
+    edit = gate_cards.question_settled_edit(batch, [r.item() for r in rows], await _chat_answers(conn, run_id, rows),
+                                            run_id=run_id,
+                                            revision=revision, step_id=step_id,
+                                            step_title=await _step_title(conn, run_id, revision, step_id),
+                                            console=gate_cards.console_configured())
     await enqueue_tg(conn, edit, dedupe_key=dedupe_key, run_id=run_id)
 
 
@@ -241,6 +342,17 @@ def _reconcile(run_id: str):
     async def nudge(substrate) -> None:
         await substrate.reconcile(run_id)
     return nudge
+
+
+_ITEM_START = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_.-]*|[0-9]+)=(?!=)")     # the gateway's `name=`, not `name ==`
+
+
+def _reads_like_answer(value: Json, keys: Mapping[str, _Row]) -> str | None:
+    """The first name of the batch that a text value carries as `name=` (F3, 2026-11-26: two joined lines became one value),
+    else None."""
+    if not isinstance(value, str):
+        return None
+    return next((n for n in _ITEM_START.findall(value) if n in keys), None)
 
 
 def _key_of(row: _Row, position: int) -> str:
@@ -277,6 +389,9 @@ async def handle_answer(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
             target = keys.get(name)
             if target is None:
                 return _bad("invalid_payload", f"No question named {name!r} in this batch.", run_id)
+            if other := _reads_like_answer(value, keys):
+                return _bad("invalid_payload", f"The answer to {name} reads like another answer ({other}=...): put each "
+                                               "name=value on its own line.", run_id)
             if target.options:
                 if value not in target.options:
                     return _bad("invalid_payload", f"{value!r} is not one of the options of {name}.", run_id)
@@ -348,9 +463,14 @@ async def expire_due(conn: AsyncConnection, run_id: str) -> int:
 
 async def shown_reason(conn: AsyncConnection, run_id: str, reason: str) -> str:
     """What a cancelled card of the run shows for `reason`: the reason itself under `cloud_ok`, else where the details are."""
-    row = await (await conn.execute("SELECT data_policy FROM core.runs WHERE id = %s", (run_id,))).fetchone()
-    policy = "local_only" if row is None else row[0]                 # a run with no row fails closed
+    policy = await _policy(conn, run_id)
     return reason if policy == "cloud_ok" else _DETAILS_KEPT.format(policy=policy)
+
+
+async def _policy(conn: AsyncConnection, run_id: str) -> str:
+    """The run's `data_policy`; `local_only` for a run with no row (it fails closed)."""
+    row = await (await conn.execute("SELECT data_policy FROM core.runs WHERE id = %s", (run_id,))).fetchone()
+    return "local_only" if row is None else row[0]
 
 
 async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_id: str | None = None,
@@ -380,7 +500,7 @@ async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_
         if last is not None and chat is not None:
             edit = gate_cards.question_hidden_edit(batch, [r.item() for r in rows], note=f"Cancelled: {shown[:100]}",
                                                    run_id=run_id, revision=await _revision_of(conn, run_id),
-                                                   step_id=rows[0].step_id)
+                                                   step_id=rows[0].step_id, console=gate_cards.console_configured())
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:notice:{last}", run_id=run_id)
     return count
 

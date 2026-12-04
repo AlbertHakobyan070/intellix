@@ -13,6 +13,23 @@
           "title": "Name",
           "type": "string"
         },
+        "producer": {
+          "anyOf": [
+            {
+              "enum": [
+                "evidence.write",
+                "argus.research",
+                "knowledge.program"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Producer"
+        },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Sha256",

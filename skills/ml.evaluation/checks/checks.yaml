@@ -1,0 +1,85 @@
+# Check registry of the ml.evaluation pack (COOKBOOKS.md section 6.3; M5b Revision 17 section 17.5 as amended by 17.11).
+# blocking_default: true on every model.holdout_* entry and on the implausible-score gate (17.1's trap: false compiles to warn).
+model.baselines_present:
+  entry: evaluation_checks:check_baselines_present
+  binds:
+    metrics: "$artifact.baseline_metrics"
+    required: "$args.required"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Kapoor & Narayanan 2023, Patterns 4(9):100804; Hastie, Tibshirani & Friedman 2009, ch. 7"
+model.cv_fold_std_reported:
+  entry: evaluation_checks:check_cv_fold_std_reported
+  binds:
+    metrics: "$artifact.baseline_metrics"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Bengio & Grandvalet 2004, JMLR 5:1089; Bouckaert & Frank 2004, PAKDD"
+model.implausible_score:                               # 17.11 Q1: reads ROC AUC; IMPLAUSIBLE_AUC 0.95 is a module constant, no args
+  entry: evaluation_checks:check_implausible_score
+  binds:
+    metrics: "$artifact.baseline_metrics"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Kapoor & Narayanan 2023, Patterns 4(9):100804; Kaufman et al. 2012, ACM TKDD 6(4):15; Hand & Till 2001, Machine Learning 45:171"
+model.tuning_nested:
+  entry: evaluation_checks:check_tuning_nested
+  binds:
+    tuning: "$artifact.tuning_metrics"
+    split_spec: "$artifact.split_spec"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Cawley & Talbot 2010, JMLR 11:2079; Varma & Simon 2006, BMC Bioinformatics 7:91"
+model.beats_baseline_with_margin:                      # 17.11 finding 2: paired folds, Nadeau-Bengio corrected SE
+  entry: evaluation_checks:check_beats_baseline_with_margin
+  binds:
+    tuning: "$artifact.tuning_metrics"
+    baselines: "$artifact.baseline_metrics"
+    baseline: "$args.baseline"
+    margin: "$args.margin"
+  args: {margin: corrected_se}
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Nadeau & Bengio 2003, Machine Learning 52:239; Bouckaert & Frank 2004, PAKDD"
+model.holdout_scored_once:
+  entry: evaluation_checks:check_holdout_scored_once
+  binds:
+    metrics: "$artifact.metrics"
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Hastie, Tibshirani & Friedman 2009, section 7.2; Dwork et al. 2015, Science 349:636"
+model.calibration_reported:                            # 17.11 Q2: the finalize step's final_choice
+  entry: evaluation_checks:check_calibration_reported
+  binds:
+    choice: "$artifact.final_choice"
+    rule: "$args.rule"
+  args: {rule: null}                                   # omitted: the method is not compared with a rule (the check says so)
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Niculescu-Mizil & Caruana 2005, ICML; Zadrozny & Elkan 2002, KDD"
+model.threshold_from_validation:
+  entry: evaluation_checks:check_threshold_from_validation
+  binds:
+    choice: "$artifact.final_choice"
+    rule: "$args.rule"
+    cost_ratio: "$args.cost_ratio"
+  args: {rule: null, cost_ratio: null}                 # omitted: nothing is compared (the check says so)
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Cawley & Talbot 2010, JMLR 11:2079; Hastie, Tibshirani & Friedman 2009, section 7.2"
+model.train_test_gap:
+  entry: evaluation_checks:check_train_test_gap
+  binds:
+    choice: "$artifact.final_choice"
+    max_relative_gap: "$args.max_relative_gap"
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Hastie, Tibshirani & Friedman 2009, section 7.4"
+model.slice_metrics:
+  entry: evaluation_checks:check_slice_metrics
+  binds:
+    metrics: "$artifact.metrics"
+    columns: "$args.columns"
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Mitchell et al. 2019, FAT* (Model Cards for Model Reporting)"

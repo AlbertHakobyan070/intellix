@@ -3,8 +3,7 @@ and the eda.profile cookbook.
 
 Hermetic: files and the pure half of `dsa cookbook test` only. Failures that belong to other work packages' files are listed in
 KNOWN_GAPS (as in tests/test_cookbook_content.py): each is asserted still failing with exactly the recorded problems, so a fix
-forces the entry out. Front matter is read from every cookbooks/**/*.md directly, so a cookbook the loader refuses
-(ts.forecast_univariate) is covered too.
+forces the entry out. Front matter is read from every cookbooks/**/*.md directly, so a cookbook the loader refuses is covered too.
 """
 
 from __future__ import annotations
@@ -38,25 +37,13 @@ WAVE1_PRESENT = ("eda.profile", "stats.ab_test", "ml.tabular_classification", "t
 REPORT_CHECKS = ("report.numbers_traced", "report.citations_resolve", "report.limitations_present")
 
 # Failures in files this work package does not own (cookbook id or the loader -> what is wrong).
-LOADER_GAPS = [
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L008"),
-]
+LOADER_GAPS: list[tuple[str, str]] = []
 KNOWN_GAPS: dict[str, dict[str, list[str]]] = {
     "floor": {
         "stats.hypothesis_test": ["no stat.srm"],
     },
     "default_option": {      # decision-table goldens of packs this lane does not own (M5a 9.3 wants it on every case)
         t: ["every case"] for t in ("chart_choice", "db_selection", "rules_routing", "web_authority")
-    },
-    "tools": {
-        "ts.forecast_univariate": ["backtest_design:ts.backtest_spec", "select:ts.select_by_backtest"],
-    },
-    "report": {
-        "ml.tabular_classification": ["model_card: report.citations_resolve"],
-        "ts.forecast_univariate": ["report: report.citations_resolve"],
     },
 }
 
@@ -197,7 +184,7 @@ def test_the_floor_is_present() -> None:
                         problems.append(f"{s['id']}: no {need}")
                 if any(i.get("name") == "cv_choice" for i in s.get("inputs") or []):
                     m = ids.get("schema.scheme_matches_choice")
-                    want = {"output": "split_spec", "choice": "cv_choice"}
+                    want = {"output": "split_spec", "choice": "$steps.cv_select.cv_choice"}
                     if m is None or m.get("on_fail") != "gate" or m.get("args") != want:
                         problems.append(f"{s['id']}: no schema.scheme_matches_choice")
             if ("leak.split_disjoint" in ids or "leak.temporal_split" in ids) and not _profile_input_ok(spec, s):
@@ -271,6 +258,150 @@ def test_eda_profile_compiles_to_one_digest(tier: str, params: dict) -> None:
     assert len({r.digest for r in results}) == 1
     mine = [s.id for s in results[0].plan.steps if s.id.startswith("eda.profile.")]
     assert mine == ["eda.profile.profile", "eda.profile.describe"]
+
+
+TS = "ts.forecast_univariate"
+TS_INPUTS = {"series": b"date,sales\n" + b"".join(f"2024-01-{d:02d},{d}\n".encode() for d in range(1, 29))}
+TS_PARAMS = {"time_column": "date", "value_column": "sales", "horizon": 7}
+# What stopped the compile at its tier_min: the ts.diagnostics / ts.forecasting packs (V009, V010). They landed in wave 31
+# (L-162), so the set is empty and the T2 compile is clean; the cookbook stays draft until t4's goldens and one live run.
+TS_COMPILE_GAPS: set[str] = set()
+TS_ORDER = ("naive", "seasonal_naive", "drift", "ets_auto", "arima_auto", "theta", "mstl_ets", "ensemble_mean", "chronos2",
+            "timesfm")
+
+
+def _ts_plan(monkeypatch: pytest.MonkeyPatch, **params):
+    """The T2 plan with only the missing pack's violations dropped (every other validator rule still applies)."""
+    from ds_agents.plan import compiler
+
+    real = compiler.validate_plan
+    monkeypatch.setattr(compiler, "validate_plan",
+                        lambda *a, **k: [v for v in real(*a, **k) if v.code not in TS_COMPILE_GAPS])
+    result = _compile(TS, "T2", dict(TS_PARAMS, **params), TS_INPUTS)
+    assert isinstance(result, Compiled), result
+    return result.plan, {s.id.removeprefix(TS + "."): s for s in result.plan.steps}
+
+
+def _args(step, check: str) -> dict:
+    return next(c.args for c in step.checks if c.id == check)
+
+
+def test_ts_forecast_loads_with_its_steps_rewritten_and_stays_draft() -> None:
+    """B-83: the catalogue keeps the cookbook (no L007, no L008), with M5b section 7's agent steps and no `$diagnostics`."""
+    cat = load_catalogue(ROOT)
+    spec = cat.cookbooks[TS].spec
+    assert spec.status == "draft" and spec.tier_min == "T2"                                 # no single-step path (COOKBOOKS 2)
+    steps = {s.id: s for s in spec.steps}
+    assert steps["backtest_design"].kind == steps["select"].kind == "agent_task"           # M5b section 7, Revision 3
+    assert [o.name for o in steps["select"].outputs] == ["model_choice"]                    # M5a section 4.2
+    assert {p.name for p in spec.produces} <= {o.name for s in spec.steps for o in s.outputs}
+    text = (COOKBOOKS / "ts" / "forecast_univariate.md").read_text(encoding="utf-8")
+    assert "$diagnostics." not in text
+
+
+def test_ts_forecast_every_param_is_bound() -> None:
+    """Review: no param is silently ignored; each is read by a step arg, a check arg, the pre-registration or a condition."""
+    front = (COOKBOOKS / "ts" / "forecast_univariate.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+    body = front.split("\nsteps:\n", 1)[1]                                                  # past the params' own text
+    pre = front.split("\npreregistration:\n", 1)[1].split("\nskills:", 1)[0]
+    spec = load_catalogue(ROOT).cookbooks[TS].spec
+    unbound = [n for n in spec.params if not re.search(rf"(?<![A-Za-z_])\$?params\.{n}\b", body + pre)]
+    assert unbound == []
+
+
+def test_ts_forecast_compiles_at_its_tier_min() -> None:
+    results = [_compile(TS, "T2", TS_PARAMS, TS_INPUTS) for _ in range(2)]
+    assert results[0] == results[1]                                                          # deterministic
+    assert isinstance(results[0], Compiled), results[0]
+
+
+def test_ts_forecast_profile_binds_the_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review: time_column and value_column reach the plan through the platform profiler, which every series reader takes."""
+    plan, steps = _ts_plan(monkeypatch)
+    assert steps["profile"].kind == "tool" and steps["profile"].tool == "profiler.profile"
+    assert {k: steps["profile"].args[k] for k in ("target", "time_column")} == {"target": "sales", "time_column": "date"}
+    for sid in ("diagnostics", "baselines", "candidates", "forecast"):
+        assert "profile" in {i.name for i in steps[sid].inputs}, sid
+    assert _args(steps["diagnostics"], "fc.regular_frequency") == {
+        "max_gap_share": 0.02, "time_column": "date", "value_column": "sales", "freq": None, "season_length": None,
+        "transform": "box_cox_auto", "min_seasons": 2}                                       # 18.13 Q4 and C8
+
+
+def test_ts_forecast_backtest_design_sees_the_owner_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review: horizon=7 and n_backtest_windows=5 reach backtest_design (its check's args and its locked pre-registration)."""
+    from ds_agents.engine import runtime
+
+    plan, steps = _ts_plan(monkeypatch, n_backtest_windows=5)
+    design = steps["backtest_design"]
+    assert design.confirmatory and design.requires_lock
+    assert _args(design, "fc.backtest_spec_matches") == {"scheme": "rolling_origin_expanding", "horizon": 7, "step": 7,
+                                                         "n_windows_requested": 5, "default_max": 8, "min": 3}
+    backtest = plan.preregistration.locked["backtest"]
+    assert backtest["n_windows_requested"] == 5 and backtest["step"] == 7 and backtest["min"] == 3
+    text = runtime.build_contract(plan=plan, step=design, section=None, inputs=(), grounding=None)
+    assert '"n_windows_requested": 5' in text and '"horizon": 7' in text
+
+
+def test_ts_forecast_select_is_held_to_the_preregistered_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch)
+    assert plan.preregistration.locked["complexity_order"] == TS_ORDER
+    rule = next(c for c in steps["select"].checks if c.id == "fc.selection_rule_followed")
+    assert rule.on_fail == "gate"
+    assert rule.args == {"metric": "mase", "rule": "simplest_within_one_se", "complexity_order": TS_ORDER}
+    assert steps["select"].confirmatory
+
+
+def test_ts_forecast_season_length_is_locked_and_the_owner_value_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch, season_length=12, freq="MS", transform="log")
+    assert plan.preregistration.locked["season_length"] == "$steps." + TS + ".diagnostics.diagnostics.season_length"
+    assert plan.preregistration.locked["transform"] == "log"
+    args = _args(steps["diagnostics"], "fc.regular_frequency")
+    assert args["season_length"] == 12 and args["freq"] == "MS"
+
+
+def test_ts_forecast_residual_and_coverage_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch)
+    assert _args(steps["forecast"], "fc.residual_autocorrelation") == {
+        "test": "ljung_box", "season_length": "$steps." + TS + ".diagnostics.diagnostics.season_length", "seasons": 2,
+        "nonseasonal_lags": 10, "max_lag_share": 0.2, "fitdf": "model", "alpha": 0.05}  # FPP3 5.4: 10 lags when m = 1, cap T/5
+    assert _args(steps["forecast"], "fc.interval_coverage")["calibration"] == "disjoint_origins"
+    # 2.1.0 E4 (M5b 18.6): forecast reads both backtests (candidates' optional) and writes the refit's fitted values
+    inputs = {i.name: i for i in steps["forecast"].inputs}
+    assert {"baseline_backtest", "candidate_backtest"} <= set(inputs) and inputs["candidate_backtest"].optional
+    assert {o.name: o.kind for o in steps["forecast"].outputs}["fitted"] == "table.parquet"
+
+
+def test_ts_forecast_procedure_keeps_the_backtest_out_of_sample() -> None:
+    sections = load_catalogue(ROOT).cookbooks[TS].sections
+    for sid in ("baselines", "candidates"):
+        assert "estimated on each origin's training window only" in " ".join(sections[sid].split()), sid
+    forecast = " ".join(sections["forecast"].split())
+    assert "step-normalised conformal" in forecast and "10 lags" in forecast                 # 18.13 Q2 and C13
+    assert "widen by conformal scaling" not in forecast and "calibrated on origins 1 to k-1" not in forecast
+
+
+TS_GOLDENS = COOKBOOKS / "ts" / "goldens"
+TS_GEN = {      # golden -> timeseries_sarima parameters (M5b 18.8; golden 1 at phi 0.5 and drift 0.5, 18.13 C2)
+    "ts_ar1_seasonal_known_future": dict(seed=1, n=144, freq="MS", start="2013-01-01", season_length=12, seasonal_amplitude=10,
+                                         phi=0.5, drift=0.5, sigma=1, level=100),
+    "ts_nonstationary_trap": dict(seed=11, n=120, freq="ME", random_walk=True, drift=0.5, sigma=1, level=100),
+    "ts_random_walk_no_signal": dict(seed=3, n=400, freq="D", random_walk=True, drift=0, sigma=1),
+    "ts_short_history_gate": dict(seed=12, n=14, freq="MS", season_length=12, phi=0.5),
+}
+
+
+def test_each_ts_golden_csv_equals_the_generator_output() -> None:
+    gen = _load_module(ROOT / "bench" / "generators" / "timeseries_sarima.py", "timeseries_sarima_w1")
+    for name, kw in TS_GEN.items():
+        assert (TS_GOLDENS / "data" / f"{name}.csv").read_bytes() == _csv(gen.generate(**kw)[0]["series"]), name
+        header = (TS_GOLDENS / f"{name}.yaml").read_text(encoding="utf-8").splitlines()[1]
+        assert all(f"{k}={v}" in header for k, v in kw.items()), name
+
+
+def test_every_ts_golden_passes_the_pure_half() -> None:
+    reports = cli_cookbook.run_pure(ROOT, TS, checkout=ROOT)
+    assert len(reports) == 4
+    assert {r.golden: r.status for r in reports} == {r.golden: "pass" for r in reports}, [r.assertions for r in reports]
 
 
 def _profile_check(compiled: Compiled, check: str):
@@ -445,7 +576,8 @@ def test_ab_test_compiles_to_one_digest(tier: str, mode: str) -> None:
         params, steps = AB_PARAMS, ["profile", "select", "analyze"]
         inputs = {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs, steps = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}, ["design"]
+        params, inputs, steps = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10,
+                                    "daily_units": 1000}, {}, ["design"]
     results = [_compile(AB, tier, params, inputs) for _ in range(3)]
     assert all(isinstance(r, Compiled) for r in results), results[0]
     assert len({r.digest for r in results}) == 1
@@ -496,12 +628,14 @@ def test_each_ab_check_golden_expectation_holds_when_the_pack_function_runs_on_i
     assert seen == 5
     g = yaml.safe_load((AB_GOLDENS / "ab_design_known_n.yaml").read_text(encoding="utf-8"))
     spec = {"metric_type": "binary", "baseline_rate": g["params"]["baseline_rate"], "mde": g["params"]["mde"], "alpha": 0.05,
-            "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678}
+            "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678, "duration_days": 14,
+            "daily_units": 1000}
     compiled = _compile(AB, "T1", g["params"], {})
     args = _step_check(compiled, "design", "stat.power_recomputed").args          # the golden's params, as the plan binds them
-    assert {k: args[k] for k in ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd", "planned_ratios")} == {
+    keys = ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd", "planned_ratios", "daily_units")
+    assert {k: args[k] for k in keys} == {
         "guardrails": (), "alpha": 0.05, "power": 0.8, "sided": "two", "mde": 0.02, "baseline_rate": 0.10, "sd": None,
-        "planned_ratios": None}
+        "planned_ratios": None, "daily_units": 1000}
     res = _pack("stats.power", "power").power_recomputed(spec, **args)
     assert res["status"] == g["expect"]["checks"]["stat.power_recomputed"] and res["details"]["n_control"] == 3839
     # M5b Revision 13 C4: a spec that leaves out the registered guardrails is sized at the wrong m and fails
@@ -786,7 +920,8 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
     if mode == "analyze":
         params, inputs = AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}
+        params, inputs = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10,
+                                    "daily_units": 1000}, {}
     assert isinstance(_compile(AB, "T1", params, inputs), Compiled)
     got = _compile(AB, "T1", {**params, "covariate_for_cuped": "pre_spend"}, inputs)
     assert not isinstance(got, Compiled) and "C003" in {v.code for v in got.violations}, got
@@ -799,7 +934,7 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
 
 def test_a_continuous_design_takes_sd_from_the_params_and_needs_no_baseline_rate() -> None:
     """C4: sd is a design param; baseline_rate is required only when sd is null."""
-    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0}, {})
+    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0, "daily_units": 100}, {})
     assert isinstance(got, Compiled), got
     args = _step_check(got, "design", "stat.power_recomputed").args
     assert args["sd"] == 2.0 and args["baseline_rate"] is None and args["tolerance"] == 0.02
@@ -852,3 +987,25 @@ def test_review_round_2_no_cuped_residue_in_the_cookbook():
     assert not any("cuped" in q.lower() for q in front["knowledge"]["noetrix_queries"]), front["knowledge"]
     assert "CUPED" not in text.split("## References")[1]
     assert "refused at the check" in front["params"]["sd"]["description"]
+
+
+@pytest.mark.parametrize(("tier", "usd"), [("T1", 0.21), ("T2", 0.60)])
+def test_the_analyze_step_cap_follows_the_run_tier(tier: str, usd: float) -> None:
+    """M3a Revision 2 (L-168): stats.ab_test's analyze `usd: {T1: 0.21, T2: 0.60}` resolves to the run tier's cap."""
+    compiled = _compile(AB, tier, AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()})
+    assert isinstance(compiled, Compiled), compiled
+    assert next(s for s in compiled.plan.steps if s.id == "stats.ab_test.analyze").budget.usd == usd
+
+
+def test_a_tier_the_usd_map_does_not_name_is_refused_with_c008() -> None:
+    from types import SimpleNamespace
+
+    from ds_agents.plan import compiler
+    from ds_agents.plan.cookbooks import BudgetSpec
+
+    spec = SimpleNamespace(kind="agent", budget=BudgetSpec(usd={"T2": 0.6}, tokens=10, wall_s=10, tool_calls=1))
+    draft = SimpleNamespace(id="s", spec=spec, grants=(), params={})
+    assert compiler._step_budget(draft, None, "T2").usd == 0.6
+    with pytest.raises(compiler._Fail) as failed:
+        compiler._step_budget(draft, None, "T1")
+    assert failed.value.code == "C008" and "tier T1" in failed.value.message

@@ -1,0 +1,53 @@
+# M8-3 (docs/contracts/M8.md §5.5, R7-9.5, 21.10 items 4 and 5): the observability profile. Never started alone:
+#   docker compose -f compose.yaml -f compose.obs.yaml --profile obs up -d phoenix mlflow
+# Both are on dsa_core only (no kernel network joins it) and publish on the PC's loopback only. Neither has a credential
+# (M8-D28, §10), so no variable is interpolated here. Images are pinned by their index digest under L-02's rule; the tag
+# and its release date come from docs/notes/M8-evidence/versions_2026-11-26.md. mem_limit 1g each until L3 and L4 measure
+# the peak (ADR-0006 is open).
+# To confirm at L3 (21.10 item 4; read from the Phoenix 21.0.0 sources, not yet run): that the image's default command
+# serves the UI and OTLP/HTTP /v1/traces on PHOENIX_PORT, and that its user can write the fresh dsa_phoenix volume.
+# Also at L3: that /mcp answers 404, and the UI at 127.0.0.1:6006 and the orchestrator's POST (no Origin, no Referer) to
+# phoenix:6006/v1/traces still work with the four MCP/CSRF keys below (read from the sources: with auth off, /mcp would be
+# unguarded and CORS '*', so any web page could read or delete every span).
+services:
+  phoenix:
+    profiles: [obs]
+    image: arizephoenix/phoenix@sha256:1f9a144a5357b4973e93a15718f050247cb7a4ee7b7c6c06ecb91b5eed3fbaad   # arizephoenix/phoenix:version-21.0.0 (2026-10-30)
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      PHOENIX_HOST: "0.0.0.0"                       # its default 127.0.0.1 does not answer on dsa_core
+      PHOENIX_PORT: "6006"
+      PHOENIX_WORKING_DIR: /mnt/data                # the SQLite database, in dsa_phoenix
+      PHOENIX_ENABLE_AUTH: "false"                  # a non-loopback host turns auth on by default; Phoenix has no credential
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"     # no web fonts, telemetry, WASM download or price fetch of its own
+      PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_ENABLE_MCP_SERVER: "false"            # its /mcp is CORS '*' and unguarded when auth is off
+      PHOENIX_DISABLE_AGENT_ASSISTANT: "true"
+      PHOENIX_ALLOWED_SANDBOX_PROVIDERS: "NONE"
+      PHOENIX_CSRF_TRUSTED_ORIGINS: "http://localhost:6006,http://127.0.0.1:6006"   # a foreign Origin/Referer gets 401
+    volumes: [dsa_phoenix:/mnt/data]
+    ports: ["127.0.0.1:6006:6006"]
+    networks: [dsa_core]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  mlflow:
+    profiles: [obs]
+    image: ghcr.io/mlflow/mlflow@sha256:257204c77980b0f3450a26eb6089e487603fcdd4509529eadaf88f90669f5c13   # ghcr.io/mlflow/mlflow:v3.18.0 (2026-11-03)
+    # SQLite and the artifacts in dsa_mlflow; the host check's values carry the port, else the orchestrator's
+    # `Host: mlflow:5000` is refused with 403 (21.10 item 5)
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000",
+              "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--artifacts-destination", "/mlflow/artifacts",
+              "--allowed-hosts", "mlflow:5000,localhost:5000,127.0.0.1:5000"]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    volumes: [dsa_mlflow:/mlflow]
+    ports: ["127.0.0.1:5000:5000"]
+    networks: [dsa_core]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  dsa_phoenix:
+  dsa_mlflow:

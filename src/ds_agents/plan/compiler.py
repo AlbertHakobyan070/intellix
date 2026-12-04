@@ -15,7 +15,8 @@ Contract:
   form, are C007. T1 keeps M3a's rule.
 - M5a 4.2 and 9.2 (Revision 16, M5-3 rulings 1, 2, 7, 14 to 16 and S1; Revision 13 ruling 23), at every tier: an acceptance entry
   for `stat.srm`, a `leak.*` id or `stat.prereg_followed` whose effective `on_fail` is not `gate` is C012; a cookbook output
-  named `claims` or `checks` is C010 and a free step's is C011 (only the runtime writes them); a `tables.evaluate` input that
+  named `claims` or `checks` is C010 and a free step's is C011 (only the runtime writes them), as is a free step's
+  `profile.json` or `table_preview.json` output (only `profiler.profile` writes them); a `tables.evaluate` input that
   reads anything but `$params`, `$profile` (never the arm labels) or a literal is C013; a confirmatory step whose agent may hold
   `prereg.deviate` gets that grant and, when it declares a `result.json` output other than `claims` and `checks`, the entry
   `stat.prereg_followed` (gate), unless it authored them. At T2 and T3 stage 6 also declares the runtime's optional `claims`
@@ -35,6 +36,16 @@ Contract:
   Revision 29 ruling 2) the unique compatible run input; two or more compatible run inputs are C005 naming them, sorted.
 - V004 (an incompatible artifact kind at link time) is built here, because a built plan keeps no kind on an input and
   `validate_plan` cannot see it.
+- M7 §32.6 (UX-7): the plan records `selection: owner_pinned` exactly when `CompileRequest.selection` is a T1
+  `PlannerSelection` whose `rationale` is `OWNER_PINNED` (intake's pinned path writes it; a gate edit and a replan recompile
+  from that recorded selection, so every later revision keeps it), else `classified`. At T2 and T3 the rationale is the
+  planner's text and is never read as a pin.
+- M7 §32.9 (UX-9): `CompileRequest.rows_seen_before_lock` (the caller's `artifacts.rows_viewed` fact) is copied, sorted and
+  without repeats, into the confirmatory `Preregistration` and nowhere else; at its default `()` no digest moves.
+- M7 §32.7: `late_choices(plan, catalogue)` lists, for each `tables.evaluate` step stage 4 left to run time (its inputs hold a
+  reference), `(step id, table key, candidates)`: every row, in table order, whose conditions on the step's literal inputs do
+  not fail (nulls left out, as stage 4 passes them); a condition whose path meets a reference can match. Each candidate is
+  `{"rule_id", "out.test" (else the table's first out column), "why_not"}`. No row is picked and no profile is read.
 
 Pure. It reads no file: the catalogue was loaded by the caller."""
 from __future__ import annotations
@@ -70,6 +81,7 @@ from .ir import (
     DESK,
     GATE_ID,
     NAME,
+    PROFILER_ONLY_KINDS,
     STEP_ID,
     ArtifactContract,
     Budget,
@@ -86,6 +98,7 @@ from .ir import (
     InputBinding,
     Json,
     MethodChoice,
+    NameStr,
     Origin,
     OwnerAsk,
     Pins,
@@ -104,8 +117,10 @@ from .selection import PlannerSelection
 from .tables import evaluate_table, next_alternative, parse_cell, resolved
 from .validator import PlanViolation, engines_pin, validate_plan
 
-__all__ = ["CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "NeedsChoice", "ParamQuestion",
-           "compile_plan"]
+__all__ = ["OWNER_PINNED", "CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "NeedsChoice",
+           "ParamQuestion", "compile_plan", "late_choices"]
+
+OWNER_PINNED = "owner_pinned"           # M7 §32.6: a T1 selection's rationale when the owner pinned the cookbook
 
 _TIER_RANK = {"T1": 1, "T2": 2, "T3": 3}
 _AGENT_RUN = ("agent_task", "knowledge", "map", "reduce", "free")
@@ -154,6 +169,7 @@ class CompileRequest(Frozen):
     engines: EnginesSnapshot                                # the resolved snapshot the run pins
     allow_draft: bool = False
     prompts: dict[str, Sha256Str] = {}                      # M5a 4.2: prompt name -> sha256, the caller's prompt_digests(...)
+    rows_seen_before_lock: tuple[NameStr, ...] = ()        # M7 §32.9: artifacts.rows_viewed's fact, copied into the prereg
 
     @model_validator(mode="after")
     def _the_rules(self) -> CompileRequest:
@@ -498,6 +514,8 @@ def _free_problems(step: StepSpec, params: Mapping[str, Any], context: PolicyCon
     for out in step.outputs:
         if out.name in _RUNTIME_OUTPUTS:   # M5a 4.2 (Revision 16, M5-3 ruling 15)
             found.append(f"output {out.name}: only the runtime writes claims and checks")
+        if out.kind in PROFILER_ONLY_KINDS:   # M7 32.14.3 ruling 5.3: a free step has no `tool`, so never profiler.profile
+            found.append(f"output {out.name}: a {out.kind} output is written only by profiler.profile")
     if sum(1 for a in step.acceptance if a.check == "critic") > 1:
         found.append("a step has at most one `check: critic` entry")
     budget = step.budget
@@ -655,6 +673,11 @@ def _stage2(run: _Run) -> list[PlanViolation] | list[ParamQuestion]:
                 code = "C004" if layer.get(name) == "project" else "C003"
                 return [_v(code, None, f"{cb.id}: param {name!r}: {problem}")]
             final[name] = normal
+        for name in sorted(final):                                    # after every value is valid: blame the right param
+            pspec = spec.params[name]
+            if pspec.forbidden_if is not None and final[name] is not None and layer.get(name) in ("given", "answer") \
+                    and evaluate(parse(pspec.forbidden_if), {"params": raw}):
+                return [_v("C003", None, f"{cb.id}: param {name!r} is set, which {pspec.forbidden_if} forbids")]
         cb.params = {name: final.get(name) for name in spec.params if name in final or name not in missing}
         cb.ctx = {"params": cb.params, "run": {"tier": run.tier}, "prefs": settings}
         missing_by_cb[cb.id] = missing
@@ -1244,7 +1267,8 @@ def _build_prereg(run: _Run, cb: _Cb) -> tuple[Preregistration | None, list[str]
         return None, [], [_v("C009", None, f"{cb.id}: a late reference in {names}, which are not strings")]
     try:
         hypotheses = tuple(Hypothesis(**h) for h in authored.pop("hypotheses", []))
-        prereg = Preregistration(**authored, hypotheses=hypotheses, locked=extras)
+        prereg = Preregistration(**authored, hypotheses=hypotheses, locked=extras,
+                                 rows_seen_before_lock=tuple(sorted(set(run.request.rows_seen_before_lock))))
     except (ValidationError, TypeError) as error:
         first = error.errors()[0] if isinstance(error, ValidationError) else None
         why = f"{'.'.join(str(p) for p in first['loc'])}: {first['msg']}" if first else str(error)
@@ -1391,12 +1415,16 @@ def _budget_number(raw: Any, params: dict[str, Any], what: str) -> int | float:
     return value
 
 
-def _step_budget(d: _Draft, context: PolicyContext) -> Budget:
+def _step_budget(d: _Draft, context: PolicyContext, tier: str) -> Budget:
     spec = d.spec
     if spec.kind == "gate":
         return Budget(usd=0, tokens=0, wall_s=0, tool_calls=0, sandbox_cpu_s=0)
     authored: BudgetSpec = spec.budget or BudgetSpec()
     raws = {f: getattr(authored, f) for f in ("usd", "tokens", "wall_s", "tool_calls", "sandbox_cpu_s")}
+    if isinstance(raws["usd"], dict):                    # M3a Revision 2: the run's tier picks its own cap
+        if tier not in raws["usd"]:
+            raise _Fail("C008", f"budget.usd names no cap for tier {tier}")
+        raws["usd"] = raws["usd"][tier]
     if spec.kind == "tool":
         defaults = {"usd": 0, "tokens": 0, "wall_s": context.tool_wall_s, "tool_calls": 1, "sandbox_cpu_s": 0}
         raws = {f: defaults[f] if raws[f] is None else raws[f] for f in raws}
@@ -1453,7 +1481,7 @@ def _stage7(run: _Run) -> tuple[list[PlanViolation], Budget | None]:
         if d.id == _GROUNDING:
             continue
         try:
-            d.budget = _step_budget(d, run.context)
+            d.budget = _step_budget(d, run.context, run.tier)
         except _Fail as failure:
             found.append(_v("C008", d.id, failure.message))
         d.eta = _eta(d)
@@ -1514,7 +1542,8 @@ def _assemble(run: _Run, budgets: Budget) -> PlanRevision:
     for choice in run.choices:
         used_tables.add(choice.table)
     used_packs.update(catalogue.tables[t].pack for t in used_tables if t in catalogue.tables)
-    sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for s in steps for g in s.tools)
+    sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for s in steps for g in s.tools) or any(
+        s.tool == "profiler.profile" for s in steps)                  # the profiler's tool step runs in ds-py too (eda.data_card)
     images = tuple(sorted((n, dg) for n, dg in request.images.items() if n == "ds-py" and sandboxed))
     inputs = tuple(sorted(request.inputs, key=lambda i: i.name))
     seed = int(digest({"goal": request.goal, "inputs": [[i.name, i.sha256] for i in inputs],
@@ -1532,7 +1561,40 @@ def _assemble(run: _Run, budgets: Budget) -> PlanRevision:
         parent_revision=request.parent_revision, reason=request.reason, tier=run.tier, goal=request.goal,
         success_criteria=request.success_criteria, data_policy=request.data_policy, pins=pins,
         params={cb.id: cb.params for cb in run.cbs}, inputs=inputs, budgets=budgets, policy=run.context.gate_policy,
-        preregistration=run.prereg, choices=tuple(sorted(run.choices, key=lambda c: c.choice_id)), steps=tuple(steps))
+        preregistration=run.prereg, choices=tuple(sorted(run.choices, key=lambda c: c.choice_id)), steps=tuple(steps),
+        selection="owner_pinned" if run.tier == "T1" and request.selection.rationale == OWNER_PINNED else "classified")
+
+
+# --- late choices (M7 §32.7) ------------------------------------------------------------------------------------------------
+
+
+def _can_match(cell: Any, inputs: Any, path: str) -> bool:
+    """Whether a condition cell can still match at run time: a reference on its path can be anything; a literal is tested."""
+    node = inputs
+    for part in path.split("."):
+        if not isinstance(node, Mapping):
+            return _has_reference(node) or cell.matches(False, None)
+        if part not in node:
+            return cell.matches(False, None)
+        node = node[part]
+    return _has_reference(node) or cell.matches(True, node)
+
+
+def late_choices(plan: PlanRevision, catalogue: Catalogue) -> tuple[tuple[str, str, tuple[dict[str, str], ...]], ...]:
+    """`(step id, table key, candidates)` of each `tables.evaluate` step whose choice is made at run time (module docstring)."""
+    found = []
+    for s in plan.steps:
+        name = s.args.get("table") if s.tool == "tables.evaluate" else None
+        table = catalogue.tables.get(name) if isinstance(name, str) else None
+        inputs = s.args.get("inputs", {})
+        if table is None or not _has_reference(inputs):
+            continue
+        given = _drop_nulls(inputs)
+        out = f"out.{'test' if 'test' in table.outputs else table.outputs[0]}"
+        found.append((s.id, table.key, tuple(
+            {"rule_id": row["rule_id"], out: row[out], "why_not": row["why_not"]} for row in table.rows
+            if all(_can_match(parse_cell(row[column]), given, column) for column in table.conditions))))
+    return tuple(found)
 
 
 # --- the entry point -------------------------------------------------------------------------------------------------------

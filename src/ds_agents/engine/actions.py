@@ -6,6 +6,8 @@ Contract:
 - `MarkSucceeded`, `MarkSkipped` and `MarkDegraded` always carry `attempt=next(S)`: each is a new row. A resume `StartStep`
   re-attaches a task to an existing live attempt of any revision and adds no row: its revision, attempt, resource and step key
   are the attempt's own, with `inputs=()` and `image=None`.
+- `AskOwner` carries what its question's `StepFailedAsk` needs (M7 Revision 14 §32.2): the plan step's `step_title` and, for a
+  budget left-out, the budget kinds it is `short_of`. Its `prompt` stays the stored question text.
 - `action.v1.json` is `TypeAdapter(Action).json_schema()`. M3b names its step-runtime protocol types `Act`, `Submit` and
   `TurnAction`, never `Action`.
 
@@ -118,6 +120,8 @@ class AskOwner(Frozen):
     # or f"Step {step_id} cannot start: it needs more {kinds} than the run has left. Retry, skip or abort?"
     options: tuple[Literal["retry", "skip", "abort"], ...] = ("retry", "skip", "abort")
     default: Literal["abort"] = "abort"
+    step_title: str                    # the plan's Step.title (M7 §32.2)
+    short_of: tuple[str, ...] = ()     # a budget left-out's kinds, in BUDGET_KINDS order; else ()
 
 
 class LockPreregistration(Frozen):

@@ -41,7 +41,7 @@ def key(n: int) -> str:
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("DSA_PATHS_VIEW", raising=False)
+    monkeypatch.setenv("DSA_PATHS_VIEW", "container")       # the api's view: GET reads the profile from paths().cas
     monkeypatch.setattr(uploads, "_disk_free", lambda path: 1 << 40)
     return tmp_path / "home" / "workspace" / "inbox" / "uploads"
 

@@ -1,0 +1,18 @@
+{
+ "run_id": "run_01JDBENCH0000000000000000A",
+ "status": "completed",
+ "tier": "T2",
+ "cookbooks": ["stats.ab_test"],
+ "method_choices": {
+  "select": {"rule_id": "bin2", "selected": {"test": "two_proportion_z"}, "tie": false, "options": [], "missing_inputs": []}
+ },
+ "checks": {"stat.srm": "pass", "stat.effect_ci_present": "pass", "stat.multiplicity_applied": "pass",
+            "stat.prereg_followed": "pass", "dq.unique_key": "pass"},
+ "result": {"method_used": "two_proportion_z", "estimate": 0.021750000000000005, "ci": [0.0081, 0.0354]},
+ "report": "B converted 2.2 pp above A (95 % CI 0.8 to 3.5 pp); the pre-registered two-proportion test rejects no effect.",
+ "deliverables": ["decision_memo"],
+ "rubric_scores": {},
+ "cost_usd": 0.62,
+ "wall_s": 840.0,
+ "questions": 0
+}

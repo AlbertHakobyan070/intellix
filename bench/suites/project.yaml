@@ -1,0 +1,12 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: T3, n 5, live weekly; Q1 B runs it at release candidates only, so k 3. No task yet.
+suite: project
+version: 1
+tier: T3
+target_n: 5
+layer: live
+cadence: weekly
+k: 3
+gating: true
+gates: [cost, judge_agreement]
+tasks: []

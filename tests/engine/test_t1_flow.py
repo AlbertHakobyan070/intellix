@@ -961,16 +961,14 @@ async def test_the_disk_floor_setting_reaches_the_ingest_handler(stack, monkeypa
     assert await s.sql("SELECT count(*) FROM core.runs") == [(0,)]
 
 
-async def test_an_ingest_without_a_caption_sends_one_notice_under_cmd_key_and_a_captioned_one_none(stack):
+async def test_a_bare_csv_and_a_captioned_ingest_send_no_command_notice_their_run_cards_answer(stack):
     s = await stack("fix")
     bare = await s.ingest("sales.csv", "a,b\n1,2\n", "")
-    assert bare["status"] == "done" and bare.get("run_id") is None
-    keys = [r[0] for r in await s.sql("SELECT dedupe_key FROM core.outbox WHERE dedupe_key LIKE 'cmd:%%' OR dedupe_key LIKE 'ingest:%%'")]
-    assert keys == [f"cmd:{bare['id']}"]
+    assert bare["status"] == "done" and bare["run_id"]                          # its data card run (ADR-0018 2.1, UX-6)
     captioned = await s.ingest("other.csv", "a,b\n3,4\n", "compare the two groups")
     assert captioned["status"] == "done" and captioned["run_id"]
-    keys = [r[0] for r in await s.sql("SELECT dedupe_key FROM core.outbox WHERE dedupe_key LIKE 'cmd:%%'")]
-    assert keys == [f"cmd:{bare['id']}"]                                        # the progress card is the answer: no second message
+    keys = [r[0] for r in await s.sql("SELECT dedupe_key FROM core.outbox WHERE dedupe_key LIKE 'cmd:%%' OR dedupe_key LIKE 'ingest:%%'")]
+    assert keys == []                                                           # the progress cards answer (M4b note, wave 25b R3)
 
 
 async def test_the_publisher_task_runs_and_publishes_a_completed_t1_run(stack):

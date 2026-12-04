@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:classification_metrics.v1",
+  "title": "classification_metrics.v1 — the one scoring of the holdout (the score step; M5b Revision 17 sections 17.6 and 17.11). Calibration, threshold and the train/validation gap are final_choice.v1's",
+  "type": "object",
+  "required": ["schema_version", "primary_metric", "positive_class", "model", "holdout", "slices"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "primary_metric": {"enum": ["pr_auc", "roc_auc", "log_loss", "brier", "f1", "balanced_accuracy"]},
+    "positive_class": {"type": ["string", "integer", "boolean"]},
+    "model": {
+      "type": "object",
+      "required": ["name", "family"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "family": {"type": "string", "minLength": 1}}
+    },
+    "holdout": {
+      "type": "object",
+      "required": ["fingerprint", "n_rows", "n_scorings", "primary", "secondary", "baselines"],
+      "properties": {
+        "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "the holdout fingerprint the score step recomputed (ml.validation_design checks/fingerprint.py)"},
+        "n_rows": {"type": "integer", "minimum": 1},
+        "n_scorings": {"type": "integer", "minimum": 0, "description": "how many times the holdout was predicted (model.holdout_scored_once wants 1)"},
+        "primary": {
+          "type": "object",
+          "required": ["value", "ci_low", "ci_high", "ci_method", "n_boot", "seed"],
+          "properties": {
+            "value": {"type": "number"},
+            "ci_low": {"type": "number"},
+            "ci_high": {"type": "number"},
+            "ci_method": {"type": "string"},
+            "n_boot": {"type": "integer", "minimum": 1},
+            "seed": {"type": "integer"}
+          }
+        },
+        "secondary": {"type": "object", "additionalProperties": {"type": "number"}, "description": "metric name -> holdout score (the holdout Brier score among them)"},
+        "baselines": {"type": "object", "additionalProperties": {"type": "number"}, "description": "baseline name -> its holdout primary score"}
+      }
+    },
+    "slices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["column", "level", "n", "primary"],
+        "properties": {
+          "column": {"type": "string", "minLength": 1},
+          "level": {"type": ["string", "integer", "boolean", "null"]},
+          "n": {"type": "integer", "minimum": 0},
+          "primary": {"type": ["number", "null"], "description": "null when the metric is undefined on the slice (model.slice_metrics counts it as incomplete)"}
+        }
+      }
+    }
+  }
+}

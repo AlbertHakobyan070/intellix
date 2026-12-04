@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ts_backtest_spec.v1",
+  "title": "ts_backtest_spec.v1 — the rolling-origin backtest spec of backtest_design (M5b Revision 18 section 18.4 as amended by 18.13 Q6)",
+  "description": "Written by backtest_design after the lock; fc.backtest_spec_matches rebuilds it from the diagnostics' grid and the locked rule field for field. Origins: e_j = n - (W - j + 1) * step, train [0, e_j), test [e_j, e_j + horizon). Timestamps are UTC, %Y-%m-%dT%H:%M:%SZ.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scheme", "horizon", "step", "n", "freq", "season_length", "n_windows", "n_windows_requested", "n_windows_rule", "min", "time_column", "value_column", "origins"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "scheme": {"const": "rolling_origin_expanding"},
+    "horizon": {"type": "integer", "minimum": 1},
+    "step": {"type": "integer", "minimum": 1},
+    "n": {"type": "integer", "minimum": 1, "description": "the grid's length, the diagnostics' n_obs"},
+    "freq": {"type": "string", "minLength": 1, "maxLength": 32, "description": "the diagnostics' freqstr (pandas 3: ME, MS, QE-DEC, W-SUN, ...)"},
+    "season_length": {"type": "integer", "minimum": 1, "description": "the locked m, the diagnostics' season_length"},
+    "n_windows": {"type": "integer", "minimum": 1},
+    "n_windows_requested": {"type": ["integer", "null"], "minimum": 3, "description": "the owner's n_backtest_windows, else null"},
+    "n_windows_rule": {"const": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))", "description": "the lock's n_windows_default text (18.13 Q6: e_min = max(h, 2m, m + 8))"},
+    "min": {"type": "integer", "minimum": 1},
+    "time_column": {"type": "string", "minLength": 1},
+    "value_column": {"type": "string", "minLength": 1},
+    "origins": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/origin"}}
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "train_start", "train_end", "test_start", "test_end", "n_train"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "train_start": {"$ref": "#/$defs/timestamp"},
+        "train_end": {"$ref": "#/$defs/timestamp"},
+        "test_start": {"$ref": "#/$defs/timestamp"},
+        "test_end": {"$ref": "#/$defs/timestamp"},
+        "n_train": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

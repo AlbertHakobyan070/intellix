@@ -1,0 +1,12 @@
+{
+  "bench_run_id": "bench_01JD000000000000000000000A",
+  "deviation": null,
+  "git_sha": "0123456789abcdef0123456789abcdef01234567",
+  "reason": "the first release candidate of M8",
+  "suites": [
+    "workflow",
+    "single-step"
+  ],
+  "time": "2026-11-26T01:00:00Z",
+  "who": "owner"
+}

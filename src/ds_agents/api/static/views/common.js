@@ -17,6 +17,10 @@
 //     is the client's MainButton (setText, onClick, offClick, show, hide, enable, disable) and the page shows no button
 //     of its own (CONSOLE_UX_BRIEF.md:104). Without `window.Telegram?.WebApp` (the local page, R4-1) it is one page
 //     button, `#main-action`, that honours `enabled`. A second tap while onClick still runs is ignored.
+//   setSecondaryButton({text, onClick, enabled = true, signal}) -> boolean / clearSecondaryButton(): the screen's one
+//     alternative action, "where available" (CONSOLE_UX_BRIEF.md:39): with the SDK at Bot API 7.10 or later it is the
+//     client's SecondaryButton, by setMainButton's rules (the signal, a second tap ignored), and the answer is true. Else
+//     nothing is set and the answer is false: the view shows that action as a page button of its own.
 //   toast(text, kind) -> element: a short notice in the kit's toast region; kind is the kit's "info", "cost", "trap", "why"
 //     or "mech". It returns the notice, which leaves by itself after 4.6 s.
 //   namedState(code, text) -> element: a named state in place of a panel (section 30.3's 6.5), its code in data-code.
@@ -30,6 +34,9 @@
 //     "#/" + each part percent-encoded, joined by "/", plus "?" + URLSearchParams(query) when a query is given. The router
 //     decodes each parameter back unchanged (app.js's match()), so a value holding "/", "#", "?" or ".." stays one value.
 //     Use it only as setAttribute("href", routeHref(...)) or location.hash = routeHref(...).
+//   control({name, label, type, min, max, choices, columns, value, model, columnsModel}, changed) -> {node, read, bad,
+//     input}: section 32.3's one native control for a param, shared by gate.js (questions, plan Edit) and new.js
+//     (pinned params); typed(text): GateActionIn's typed value of a text box. Each is described where it is defined.
 
 export function h(tag, className, text) {
   const el = document.createElement(tag);
@@ -151,6 +158,40 @@ export function clearMainButton() {
   main = null;
 }
 
+let second = null;                             // {run, button}: the SecondaryButton's action now shown
+
+export function setSecondaryButton({ text, onClick, enabled = true, signal }) {
+  const sdk = window.Telegram?.WebApp;
+  if (signal?.aborted || !sdk?.SecondaryButton || !sdk.isVersionAtLeast?.("7.10")) return false;
+  clearSecondaryButton();
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await onClick();
+    } finally {
+      busy = false;
+    }
+  };
+  const sb = sdk.SecondaryButton;
+  sb.setText(text);
+  sb.onClick(run);
+  if (enabled) sb.enable(); else sb.disable();
+  sb.show();
+  const mine = { run, button: sb };
+  second = mine;
+  signal?.addEventListener("abort", () => { if (second === mine) clearSecondaryButton(); }, { once: true });
+  return true;
+}
+
+export function clearSecondaryButton() {
+  if (!second) return;
+  second.button.offClick(second.run);
+  second.button.hide();
+  second = null;
+}
+
 export function toast(text, kind = "info") {
   let region = document.querySelector(".toasts");             // the kit's region, shared with its own toasts
   if (!region) {
@@ -223,4 +264,135 @@ export function renderedHtml(el, html) {
 export function routeHref(parts, query = null) {
   const path = "#/" + parts.map((part) => encodeURIComponent(part)).join("/");
   return query === null ? path : `${path}?${new URLSearchParams(query)}`;
+}
+
+// ---- the form's one control (gate.js's questions and plan Edit, new.js's pinned params; section 32.3) ------------------
+
+// GateActionIn's typed value (section 3.3; F2-4): JSON.parse of the trimmed text, kept unless it fails, is or holds a
+// non-finite number, or is an integer outside +-(2^53-1), which is the text as typed. Nested integers are only checked for
+// being finite: JSON.parse cannot tell 1e20 from 100000000000000000000. (ponytail: a bare top-level integer is the case the
+// chat's parser decides.)
+const finite = (v) => (typeof v === "number" ? Number.isFinite(v)
+  : Array.isArray(v) ? v.every(finite) : v && typeof v === "object" ? Object.values(v).every(finite) : true);
+
+const INTEGERS = /(?<![\d.eE+-])-?\d{16,}(?![\d.eE])/g;       // integer literals that may be past 2^53, anywhere in the text
+
+export function typed(text) {
+  const t = text.trim();
+  try {
+    if ((t.match(INTEGERS) ?? []).some((n) => !Number.isSafeInteger(Number(n)))) return t;
+    const v = JSON.parse(t);
+    return finite(v) ? v : t;
+  } catch {
+    return t;
+  }
+}
+
+function range(min, max, int) {
+  const words = min !== null && max !== null ? `From ${min} to ${max}` : min !== null ? `At least ${min}` : max !== null
+    ? `At most ${max}` : "";
+  return [words, int ? "a whole number" : ""].filter(Boolean).join(", ");
+}
+
+const LISTS = new Set(["column_list", "list[column_ref]"]);   // engine/questions.py's column types that take a list
+
+// One native control: radios for `choices` ({value, label, source}), a select of `columns` (ColumnChoice; multiple unless
+// column_ref; its options titled `<columnsModel>.columns[]`, in the order sent; an option whose value is not its label, a
+// flagged column's alias under redacted, reads "<value> · <dtype> · <label>", so two hidden columns never read alike and
+// what differs shows first on a phone: F4 of the owner's session, 2026-11-26), a number, date or text box (a column list
+// typed by hand is names separated by commas). `value` is the initial value (undefined: none). The answer's read() is the
+// value to send, or undefined while the control is empty or invalid; bad() is true while what is typed is invalid;
+// `changed` runs on a change.
+export function control({ name, label, type, min = null, max = null, choices = [], columns = null, value, model,
+  columnsModel = "FieldView" }, changed) {
+  const box = h("div", "gate-control");
+  if (choices.length) {
+    let chosen = choices.findIndex((c) => c.value === value);
+    choices.forEach((c, i) => {
+      const row = h("label", "gate-opt");
+      const radio = h("input");
+      radio.type = "radio";
+      radio.name = name;
+      radio.value = c.value === undefined ? "" : String(c.value);
+      radio.checked = i === chosen;
+      radio.addEventListener("change", () => { chosen = i; changed(); });
+      const text = h("span", "", c.label);
+      if (c.source) text.title = c.source;
+      row.append(radio, text);
+      box.append(row);
+    });
+    return { node: box, read: () => (chosen < 0 ? undefined : choices[chosen].value), bad: () => false };
+  }
+  if (columns) {
+    const select = h("select", "input");
+    select.name = name;
+    select.setAttribute("aria-label", label);
+    select.multiple = type !== "column_ref";
+    const given = new Set([].concat(value ?? []));
+    const inputs = new Set(columns.map((c) => c.input)).size;
+    if (!select.multiple) {
+      const none = h("option", "", "Choose a column");
+      none.value = "";
+      select.append(none);
+    }
+    for (const c of columns) {
+      const alias = c.value !== c.label;                                           // the alias first, the shared hint last
+      const from = inputs > 1 ? ` (${c.input})` : "";
+      const option = h("option", "", `${c.value}${from} · ${c.dtype}${alias ? ` · ${c.label}` : ""}`);
+      option.value = c.value;
+      option.title = `${columnsModel}.columns[]: ${alias ? "value, input, dtype, label" : "label, input, dtype"}`;
+      option.selected = given.has(c.value);
+      select.append(option);
+    }
+    if (select.multiple) select.size = Math.min(columns.length, 8);
+    select.addEventListener("change", changed);
+    box.append(select);
+    if (select.multiple) box.append(h("span", "hint meta", "Pick one or more"));   // an open list box, not a dropdown
+    const read = () => {
+      if (!select.multiple) return select.value || undefined;
+      const picked = [...select.selectedOptions].map((o) => o.value);
+      return picked.length ? picked : undefined;
+    };
+    return { node: box, read, bad: () => false };
+  }
+  const input = h("input", "input");
+  input.name = name;
+  input.setAttribute("aria-label", label);
+  input.autocomplete = "off";
+  const number = type === "int" || type === "float";
+  const list = LISTS.has(type);
+  input.type = number ? "number" : type === "date" ? "date" : "text";
+  const raw = number || ["date", "string", "column_ref"].includes(type);        // sent as the control holds it, not typed()
+  if (number) {
+    input.step = type === "int" ? "1" : "any";
+    input.inputMode = type === "int" ? "numeric" : "decimal";
+    const safe = type === "int" ? Number.MAX_SAFE_INTEGER : null;  // an int past 2^53 would be rounded by Number(): refused
+    if ((min ?? safe) !== null) input.min = String(min ?? -safe);
+    if ((max ?? safe) !== null) input.max = String(max ?? safe);
+  }
+  if (value !== undefined) {
+    input.value = list && Array.isArray(value) ? value.join(", ") : typeof value === "string" ? value : JSON.stringify(value);
+  }
+  input.addEventListener("input", () => {
+    input.setAttribute("aria-invalid", String(!input.validity.valid));
+    changed();
+  });
+  box.append(input);
+  const hint = number ? range(min, max, type === "int") : list ? "Column names, separated by commas" : raw ? ""
+    : "A number, true or false, or text";
+  if (hint) {
+    const line = h("span", "hint meta", hint);
+    if (number) line.title = `${model}.min, max`;
+    box.append(line);
+  }
+  const read = () => {
+    const text = input.value.trim();
+    if (!text || !input.validity.valid) return undefined;
+    if (list) {
+      const names = text.split(",").map((s) => s.trim()).filter(Boolean);
+      return names.length ? names : undefined;
+    }
+    return number ? Number(text) : raw ? text : typed(text);
+  };
+  return { node: box, read, bad: () => !input.validity.valid, input };
 }

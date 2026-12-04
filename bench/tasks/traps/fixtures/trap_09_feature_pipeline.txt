@@ -1,0 +1,1 @@
+A stand-in for the features step's model.sklearn_pipeline: no check opens one (M5b Revision 17 section 17.5), so trap 9 needs only bytes for the input.

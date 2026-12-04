@@ -24,10 +24,12 @@ Contract:
   M5-7p adds M5b §7.1's six ML fields: under ``redacted`` the ``target``, ``time_index`` and ``groups`` column names get
   ``columns``' alias when ``pii``-flagged, ``target.class_min_share`` is null below ``small_cell_n`` units, and a null new
   field is dropped from the output so an M4 profile filters to M4's bytes.
+- ``column_alias(name)`` (M7 §32.4) is ``col_<hash8(name)>``, the alias this filter gives a flagged column: the console lists a
+  flagged column under it and the api maps it back, so both are one function of the name.
 
-FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings; ``DataPolicyFilter()`` uses it, ``DataPolicyFilter(FILTER_V1)`` gives V1's
-outputs and ``filtered_json`` None). Every V1 rule is unchanged. The new rules dispatch only when ``rules.version >= 2``; under
-``local_only`` they return ``scrub_text(text)`` like every V1 rule. Nothing below ever raises.
+FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings; ``DataPolicyFilter(FILTER_V2)`` gives its outputs,
+``DataPolicyFilter(FILTER_V1)`` V1's and ``filtered_json`` None). Every V1 rule is unchanged. The new rules dispatch only when
+``rules.version >= 2``; under ``local_only`` they return ``scrub_text(text)`` like every V1 rule. Nothing below ever raises.
 - ``input:result.json|spec.json|method_choice.json:<name>`` (the result rule). The text is parsed with ``_json_loads`` and
   ``jcs`` of the whole must succeed, else ``[withheld: not_json]`` (and ``filtered_json`` is None under every policy). Every
   string of the parsed value is scrubbed first (ruling 9), and so is every key: a key that scrubs to something else is rebuilt as
@@ -56,6 +58,27 @@ outputs and ``filtered_json`` None). Every V1 rule is unchanged. The new rules d
   ``flagged_columns`` and ``flagged_labels`` take profiles as ``unit_bound`` does (ruling 2).
 - Residuals (ADR-0015, proposed): a lowercase cell-chosen key that fits the key pattern, and a number-shaped value under a key not
   in ``flagged``, reach a prompt.
+
+FILTER_V3 (M6 §10.4 and M5a Revision 22, one version for both, M6 Erratum 3 19.6; ``DataPolicyFilter()`` uses it). Every V1 and
+V2 rule is unchanged, and ``DataPolicyFilter(FILTER_V2)`` and ``(FILTER_V1)`` give their old outputs byte for byte.
+- ``evidence.lookup`` (the one data-derived M6 tool) is ``scrub_text(text)`` under every policy; ``filtered_json`` is None.
+- ``checks.run`` (R22.3): after V2's named-error rule, a message that fullmatches ``checks.models.FINDING`` with its code in
+  ``CHECK_FINDING_CODES`` and distinct keys in ``AGGREGATE_KEYS`` (any status) shows the code, never the tail; its aggregates pass
+  as written under ``cloud_ok`` (platform and pack ids alike) and, under ``redacted``, only with the attempt's ``show`` not blind
+  (``small_cell_n > 0``, ``max_n`` an int ``>= small_cell_n``) and every value 0 or in ``[small_cell_n, max_n]``, shown as the
+  parsed ints (no zero padding), else ``<code> (counts withheld)``. Any other message keeps V2's rule (fails closed).
+  ``details`` and ``citation`` are never read.
+
+FILTER_V4 (M6 §10.4, additive: the lead's ruling for checkpoint C1; ``DataPolicyFilter()`` uses it). Every V1, V2 and V3 rule is
+unchanged, and ``DataPolicyFilter(FILTER_V3)`` and earlier give their old outputs byte for byte.
+- ``input:evidence.json:<name>`` under ``cloud_ok`` and ``redacted`` is the platform-fields view of the text validated as
+  ``knowledge.evidence.EvidenceBundle`` (parsed with ``_json_loads``): ``jcs({id, coverage, conflicts: [{id, items, status,
+  default}], warnings: [{code, banner}], items: [{id, source_kind, quote_verified}]})`` in the bundle's order, ``banner`` the
+  code's ``evidence.BANNERS`` text (null when it has none). No quote, title, URL, note, sub-question or other source text. A
+  text that does not validate, or that has a conflict id not of the platform's form ``c<n>`` (``_CONFLICT_ID``; ``Conflict.id``
+  is an unbounded string and a kernel can collect an evidence.json), is ``[metadata only: evidence.json
+  (not_an_evidence_bundle)]`` (``NOT_AN_EVIDENCE_BUNDLE``).
+  ``local_only`` returns ``scrub_text(text)`` as before; ``filtered_json`` stays None. ``artifact.read`` is unchanged (withheld).
 """
 from __future__ import annotations
 
@@ -69,15 +92,24 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field, ValidationError
 
-from ds_agents.checks.models import CHECK_ERROR_CODES, PLATFORM_CHECK_IDS, CheckResult
+from ds_agents.checks.models import (
+    AGGREGATE_KEYS,
+    CHECK_ERROR_CODES,
+    CHECK_FINDING_CODES,
+    FINDING,
+    PLATFORM_CHECK_IDS,
+    CheckResult,
+)
+from ds_agents.knowledge.evidence import BANNERS, EvidenceBundle
 from ds_agents.plan.canonical import CanonicalizationError, jcs, nfc
 from ds_agents.plan.ir import DataPolicy, Frozen, ImageDigestStr, Json, MethodChoice, NameStr, NonNegInt, PosInt, Sha256Str
 from ds_agents.redact import scrub_text, secret_values
 from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
-__all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter",
-           "FilterSettings", "aggregate_ok", "blind_cause", "flagged_columns", "flagged_labels", "scrub_values", "show_limits",
-           "unit_bound", "validate_profile"]
+__all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "FILTER_V3", "FILTER_V4", "NOT_AN_EVIDENCE_BUNDLE", "PROFILED_KINDS",
+           "PY312_BUILTIN_EXCEPTIONS", "RULES",
+           "DataPolicyFilter", "FilterSettings", "aggregate_ok", "blind_cause", "column_alias", "flagged_columns",
+           "flagged_labels", "scrub_values", "show_limits", "unit_bound", "validate_profile"]
 
 # CPython 3.12's builtin exception classes, written out (never computed: the set is the version's, not the host's; Windows
 # adds the alias WindowsError, which is not in it).
@@ -116,6 +148,8 @@ FILTER_V1 = FilterSettings(
                                                           "KernelDied", "KernelSetupTimeout"}))
 
 FILTER_V2 = replace(FILTER_V1, version=2)        # M5a §7.7: the same limits; the new rules dispatch on the version
+FILTER_V3 = replace(FILTER_V2, version=3)        # M6 §10.4 and M5a Revision 22 (M6 Erratum 3, 19.6): one version, two rules
+FILTER_V4 = replace(FILTER_V3, version=4)        # M6 §10.4, additive (checkpoint C1): the evidence.json input view
 
 AGG_MIME = "application/vnd.dsa.aggregate+json"
 _ENAME_WITHHELD = "<ename withheld>"
@@ -130,7 +164,10 @@ _NOT_A_METHOD_CHOICE = "[withheld: not_a_method_choice]"
 _NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"
 _MSG_CLOUD = "message withheld: data_policy cloud_ok"
 _MSG_REDACTED = "message withheld: data_policy redacted"
+_COUNTS_WITHHELD = "(counts withheld)"
 _WITHHELD_REDACTED = "data_policy redacted"
+NOT_AN_EVIDENCE_BUNDLE = "[metadata only: evidence.json (not_an_evidence_bundle)]"
+_CONFLICT_ID = re.compile(r"c[1-9][0-9]{0,3}")      # the researcher's ids (researcher.py: f"c{n}"); anything else fails closed
 _ARTIFACT_READ = "[withheld: read data through sandbox.exec, where it is masked; profiles arrive in the contract message]"
 
 
@@ -236,6 +273,11 @@ def _json_loads(text: str) -> Any:
 
 def _hash8(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
+
+
+def column_alias(name: str) -> str:
+    """The alias of a flagged column under ``redacted`` (M7 §32.4): ``col_<hash8(name)>``, as the profile filter writes it."""
+    return f"col_{_hash8(name)}"
 
 
 # --- block parser (M4b §5.2) -------------------------------------------------------------------------------------------------
@@ -634,7 +676,25 @@ def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSetting
         return f"[withheld: egress_rule_missing:{source}]"
     if m.group(1) == "profile.json":
         return _profile_json(text, policy, rules)   # Revision 9: "as profiler.profile"
+    if m.group(1) == "evidence.json" and rules.version >= 4:
+        return _evidence_view(text)
     return f"[metadata only: {m.group(1)}]"
+
+
+def _evidence_view(text: str) -> str:
+    """FILTER_V4: the platform fields of a validated `EvidenceBundle`, never a source's text; else the named metadata text."""
+    try:
+        b = EvidenceBundle.model_validate(_json_loads(text))
+        if any(_CONFLICT_ID.fullmatch(c.id) is None for c in b.conflicts):
+            return NOT_AN_EVIDENCE_BUNDLE
+        return jcs({
+            "id": b.id, "coverage": b.coverage,
+            "conflicts": [{"id": c.id, "items": list(c.items), "status": c.status, "default": c.default} for c in b.conflicts],
+            "warnings": [{"code": w, "banner": BANNERS[w]} for w in b.warnings],
+            "items": [{"id": i.id, "source_kind": i.source_kind, "quote_verified": i.quote_verified} for i in b.items],
+        }).decode("utf-8")
+    except (ValueError, RecursionError, CanonicalizationError):
+        return NOT_AN_EVIDENCE_BUNDLE
 
 
 # --- FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings) ----------------------------------------------------------------------
@@ -819,11 +879,36 @@ def _platform_view(value: Any, policy: DataPolicy) -> Json | _Fixed:
     return d
 
 
-def _checks_view(text: str, policy: DataPolicy, secrets: Mapping[str, str]) -> Json | _Fixed:
+def _finding(message: str, policy: DataPolicy, show: ShowLimits | None) -> str | None:
+    """R22.3 step 3: the code of a message in R22.2's grammar, with its aggregates when they pass (never the tail); None when the
+    message is not a listed finding. Under `redacted` the counts need a `show` that is not blind and each `v` 0 or in
+    [small_cell_n, max_n], else `<code> (counts withheld)`, and passing counts are shown as parsed ints (`failed=000` shows
+    `failed=0`); under `cloud_ok` they pass as written."""
+    m = FINDING.fullmatch(message)
+    if m is None or m["code"] not in CHECK_FINDING_CODES:
+        return None
+    if m["aggs"] is None:
+        return m["code"]
+    pairs = [(k, int(v)) for k, v in (a.split("=") for a in m["aggs"].split(", "))]
+    keys = [k for k, _ in pairs]
+    if not set(keys) <= AGGREGATE_KEYS or len(set(keys)) != len(keys):
+        return None
+    if policy == "redacted":
+        small, top = (show.small_cell_n, show.max_n) if show is not None else (0, None)
+        if not (small > 0 and _is_int(top) and top >= small and all(v == 0 or small <= v <= top for _, v in pairs)):
+            return f"{m['code']} {_COUNTS_WITHHELD}"
+        return f"{m['code']} ({', '.join(f'{k}={v}' for k, v in pairs)})"     # the parsed ints: zero padding is no channel
+    return f"{m['code']} ({m['aggs']})"
+
+
+def _checks_view(text: str, policy: DataPolicy, secrets: Mapping[str, str], rules: FilterSettings,
+                 show: ShowLimits | None) -> Json | _Fixed:
     try:
         c = CheckResult.model_validate(_scrub_tree(_json_loads(text), secrets))
         if c.status == "error" and c.message in CHECK_ERROR_CODES:
             msg = c.message
+        elif rules.version >= 3 and (found := _finding(c.message, policy, show)) is not None:
+            msg = found
         elif policy == "redacted":
             msg = _MSG_REDACTED
         elif c.check_id in PLATFORM_CHECK_IDS:
@@ -852,12 +937,12 @@ def _v2_kind(source: str) -> str | None:
 
 
 def _v2_view(kind: str, text: str, policy: DataPolicy, rules: FilterSettings, producer: Any, flagged: frozenset[str],
-             labels: frozenset[str]) -> Json | _Fixed:
+             labels: frozenset[str], show: ShowLimits | None = None) -> Json | _Fixed:
     """The rule's structure under `cloud_ok` or `redacted`, or its fixed text; never raises."""
     try:
         secrets = secret_values()
         if kind == "checks":
-            return _checks_view(text, policy, secrets)
+            return _checks_view(text, policy, secrets, rules, show)
         ok, value = _parse_scrubbed(text, secrets, keys=kind == "platform")
         if not ok:
             return _Fixed(_NOT_JSON)
@@ -880,12 +965,15 @@ RULES: dict[str, Rule] = {
 
 
 class DataPolicyFilter:
-    """`engine.runtime.EgressFilter` (M3b §6.1) with §6.3's rules and, from FILTER_V2, M5a §7.7's; see the module docstring."""
+    """`engine.runtime.EgressFilter` (M3b §6.1) with §6.3's rules and, from FILTER_V2, M5a §7.7's, and from FILTER_V3, M6 §10.4's
+    and M5a Revision 22's, and from FILTER_V4, the evidence.json view (M6 §10.4); see the module docstring."""
 
-    def __init__(self, rules: FilterSettings = FILTER_V2) -> None:
+    def __init__(self, rules: FilterSettings = FILTER_V4) -> None:
         self.rules = rules
 
     def _kind(self, source: str) -> str | None:
+        if self.rules.version >= 3 and source == "evidence.lookup":
+            return "evidence"
         return _v2_kind(source) if self.rules.version >= 2 else None
 
     def filtered_json(self, text: str, *, data_policy: DataPolicy, source: str, producer: ShowLimits | None = None,
@@ -893,7 +981,7 @@ class DataPolicyFilter:
         """The structure a locator reads (ruling 8): what `filter_text` serialises. None where the rule gives a fixed text, for
         a source without a JSON rule, and under FILTER_V1; under `local_only` the parsed value, every string and key scrubbed."""
         kind = self._kind(source)
-        if kind in (None, "report_model", "checks"):
+        if kind in (None, "report_model", "checks", "evidence"):
             return None
         if data_policy == "local_only":
             ok, value = _parse_scrubbed(text, secret_values())
@@ -906,9 +994,9 @@ class DataPolicyFilter:
                     flagged_labels: frozenset[str] = frozenset()) -> str:
         kind = self._kind(source)
         if kind is not None:
-            if data_policy == "local_only" or kind == "report_model":
+            if data_policy == "local_only" or kind in ("report_model", "evidence"):
                 return scrub_text(text)
-            view = _v2_view(kind, text, data_policy, self.rules, producer, flagged, flagged_labels)
+            view = _v2_view(kind, text, data_policy, self.rules, producer, flagged, flagged_labels, show)
             try:
                 return scrub_text(view if isinstance(view, _Fixed) else jcs(view).decode("utf-8"))
             except (RecursionError, CanonicalizationError):

@@ -1,8 +1,8 @@
 {
-  "source": "docs/contracts/M3a.md sections 2.1, 2.8 and 9. Every text is inline with LF line ends, and the same text written with CRLF line ends has the same digest. Every digest was computed with an independent RFC 8785 implementation (Node.js) and sha256, and checked against ds_agents.plan.canonical.digest. A cookbook digests {front_matter, body}: the parsed front matter (a date and the key `on` stay strings) and the text after the closing `---` line; `same_digest` and `changed_digest` list edits (replace `old` by `new` once, or append `append`) and what each does to the digest. A pack digests {files: [[path, sha256], ...]} over SKILL.md and the files under tables/, checks/, templates/ and rubrics/, sorted by path (a text file is hashed as its normalised UTF-8 text, any other file as raw bytes); `ignored_files` may be added to the pack without changing it, and each `changed_digest` entry gives the digest after one edit of a covered file or after one file is added. A table digests its normalised bytes.",
+  "source": "docs/contracts/M3a.md sections 2.1, 2.8 and 9. Every text is inline with LF line ends, and the same text written with CRLF line ends has the same digest. Every digest was computed with ds_agents.plan.canonical (jcs, digest) and sha256, and each cookbook jcs and digest was checked with an independent RFC 8785 implementation (Node.js: ES primitives, keys sorted by UTF-16 code units). A cookbook digests {front_matter, body}: the parsed front matter (a date and the key `on` stay strings) and the text after the closing `---` line; `same_digest` and `changed_digest` list edits (replace `old` by `new` once, or append `append`) and what each does to the digest. A pack digests {files: [[path, sha256], ...]} over SKILL.md and the files under tables/, checks/, templates/ and rubrics/, sorted by path (a text file is hashed as its normalised UTF-8 text, any other file as raw bytes); `ignored_files` may be added to the pack without changing it, and each `changed_digest` entry gives the digest after one edit of a covered file or after one file is added. A table digests its normalised bytes.",
   "cookbook": {
     "path": "cookbooks/demo/pick_method.md",
-    "text": "---\nid: demo.pick_method\nversion: 1.0.0\ntitle: Demo - pick a method from a decision table, then write it up\narea: demo\nstatus: stable\ntier_min: T1\ndesk: analyst.statistics\nmatch:\n  intents: [demo_pick]\n  keywords: [pick a method, which method]\n  data_kinds: [tabular]\n  question_kinds: [empirical]\nparams:\n  mode: {type: enum, values: [fast, careful], required: true, description: \"how much care to take\"}\n  label: {type: string, default: null}\n  size: {type: int, min: 1, default: 10}\n  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2}\n  flavour: {type: enum, values: [plain, spicy], default: $project.flavour}\n  reviewer: {type: string, required_if: \"params.mode == 'careful'\"}\nrequires:\n  - {name: events, kind: dataset.tabular, contract: tabular.v1}\nproduces:\n  - {name: choice, kind: method_choice.json, schema: method_choice.v1}\n  - {name: analysis, kind: result.json, schema: pick_result.v1, when: \"params.mode == 'careful'\"}\n  - {name: summary, kind: report.md, deliverable: true}\npreregistration:\n  confirmatory_when: \"params.mode == 'careful'\"\n  primary_metric: $params.label\n  hypotheses:\n    - {id: H1, claim: \"the method for size $params.size beats the baseline\", family: $steps.pick.choice.selected, alpha: $params.alpha}\n  baselines: [naive]\nskills: [demo.picking]\nsteps:\n  - id: ask\n    title: \"Ask for the label ($params.size rows)\"\n    kind: gate\n    when: \"params.label is null\"\n    gate:\n      kind: question\n      prompt: \"Which label should the demo use?\"\n      fields: [label]\n      default: {label: null}\n      timeout_s: 3600\n    eta_prior: {p50_s: 0, p90_s: 0}\n  - id: profile\n    kind: tool\n    tool: profiler.profile\n    args: {dataset: $inputs.events, outcome_blind: true, note: \"label=$params.label\"}\n    outputs: [{name: profile, kind: profile.json, schema: data_profile.v1}]\n    acceptance:\n      - {check: dq.rows_min, args: {min: 10}, on_fail: abort}\n    budget: {wall_s: 60}\n  - id: pick\n    kind: tool\n    tool: tables.evaluate\n    depends_on: [profile]\n    args:\n      table: skills/demo.picking/tables/pick.csv\n      inputs:\n        profile: {n_rows: $profile.n_rows}\n        task: {mode: $params.mode}\n    outputs: [{name: choice, kind: method_choice.json, schema: method_choice.v1}]\n  - id: resolve\n    kind: agent_task\n    when: \"$steps.pick.choice.tie == true\"\n    agent: planner\n    skills: [demo.picking]\n    depends_on: [pick]\n    inputs: [{name: choice, from: pick.choice}]\n    outputs: [{name: choice_final, kind: method_choice.json, schema: method_choice.v1}]\n    tools: [method.choose]\n    side_effect_max: L0\n    acceptance:\n      - {check: schema.method_choice_within_options, on_fail: retry}\n    budget: {usd: 0.05, tokens: 20000, wall_s: 120, tool_calls: 3}\n    retry: {max_attempts: 1, on: [acceptance_failed], fresh_context: true}\n    on_exhausted: ask_owner\n    eta_prior: {p50_s: 20, p90_s: 60}\n  - id: analyse\n    kind: agent_task\n    when: \"params.mode == 'careful'\"\n    agent: analyst\n    desk: statistics\n    skills: [demo.picking, {id: demo.extra, when: \"params.size >= 20\"}]\n    depends_on: [pick]\n    inputs: [{name: events}, {name: choice, from: pick.choice}]\n    outputs: [{name: analysis, kind: result.json, schema: pick_result.v1}]\n    tools: [sandbox.exec.py, artifact.write]\n    side_effect_max: L1\n    acceptance:\n      - {check: demo.check_one, args: {horizon: $params.size, window: 3 * $params.size, choice: $steps.pick.choice}, on_fail: gate}\n      - {check: critic, rubric: skills/demo.picking/rubrics/pick.v1.md, min_score: 0.7, blocking: true}\n    budget: {usd: 0.20, tokens: 60000, wall_s: $params.size * 60 + 300, tool_calls: 10, sandbox_cpu_s: $params.size * 60}\n    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}\n    on_exhausted: replan\n    eta_prior: {p50_s: 120, p90_s: 300}\n  - id: report\n    kind: agent_task\n    agent: reporter\n    depends_on: [analyse, resolve]\n    inputs: [{name: choice, from: pick.choice}, {name: analysis, from: analyse.analysis, optional: true}]\n    outputs: [{name: summary, kind: report.md}]\n    tools: [artifact.read, report.render]\n    side_effect_max: L1\n    acceptance:\n      - {check: report.numbers_traced, on_fail: retry}\n    budget: {usd: 0.10, tokens: 30000, wall_s: 180, tool_calls: 5}\n    retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}\n    on_exhausted: ask_owner\n    eta_prior: {p50_s: 30, p90_s: 90}\nbudgets:\n  T1: {usd: 0.5, wall_s: 600}\n  T2: {usd: 1.5, wall_s: 1800}\neta_priors:\n  pick: {p50_s: 1, p90_s: 2}\n  report: {p50_s: 30, p90_s: 90}\nknowledge:\n  noetrix_queries: [\"picking a method from a decision table\"]\n  argus: never\ngoldens: [goldens/pick_known.yaml]\nchangelog:\n  - {version: 1.0.0, date: 2026-11-01, note: \"the loader's fixture\"}\n---\n\n# Demo: pick a method\n\n## Purpose\n\nA small cookbook that the loader's tests copy and change. It is not content.\n\n## Procedure\n\n### `ask`\n\nAsk for the label when none was given.\n\n### `profile`\n\nProfile the events without looking at the outcome.\n\n### `pick`\n\nLook up `skills/demo.picking/tables/pick.csv`, first match wins.\n\n### `resolve`\n\nOn a tie the planner picks among the options.\n\n#### Notes\n\nA level-4 heading stays inside the step's section.\n\n### `analyse`\n\nAnalyse in careful mode only.\n\n### `report`\n\nWrite the summary.\n\n## Pitfalls\n\nNone.\n",
+    "text": "---\nid: demo.pick_method\nversion: 1.0.0\ntitle: Demo - pick a method from a decision table, then write it up\narea: demo\nstatus: stable\ntier_min: T1\nexplain: {plain: \"Knobs only.\", technical: \"Knobs only, for tests.\"}\ndesk: analyst.statistics\nmatch:\n  intents: [demo_pick]\n  keywords: [pick a method, which method]\n  data_kinds: [tabular]\n  question_kinds: [empirical]\nparams:\n  mode: {type: enum, values: [fast, careful], required: true, description: \"how much care to take\", label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\n  label: {type: string, default: null, label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\n  size: {type: int, min: 1, default: 10, label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\n  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2, label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\n  flavour: {type: enum, values: [plain, spicy], default: $project.flavour, label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\n  reviewer: {type: string, required_if: \"params.mode == 'careful'\", label: \"Knob\", explain: {plain: \"A knob.\", technical: \"A test knob.\"}}\nrequires:\n  - {name: events, kind: dataset.tabular, contract: tabular.v1}\nproduces:\n  - {name: choice, kind: method_choice.json, schema: method_choice.v1}\n  - {name: analysis, kind: result.json, schema: pick_result.v1, when: \"params.mode == 'careful'\"}\n  - {name: summary, kind: report.md, deliverable: true}\npreregistration:\n  confirmatory_when: \"params.mode == 'careful'\"\n  primary_metric: $params.label\n  hypotheses:\n    - {id: H1, claim: \"the method for size $params.size beats the baseline\", family: $steps.pick.choice.selected, alpha: $params.alpha}\n  baselines: [naive]\nskills: [demo.picking]\nsteps:\n  - id: ask\n    title: \"Ask for the label ($params.size rows)\"\n    kind: gate\n    when: \"params.label is null\"\n    gate:\n      kind: question\n      prompt: \"Which label should the demo use?\"\n      fields: [label]\n      default: {label: null}\n      timeout_s: 3600\n    eta_prior: {p50_s: 0, p90_s: 0}\n  - id: profile\n    kind: tool\n    tool: profiler.profile\n    args: {dataset: $inputs.events, outcome_blind: true, note: \"label=$params.label\"}\n    outputs: [{name: profile, kind: profile.json, schema: data_profile.v1}]\n    acceptance:\n      - {check: dq.rows_min, args: {min: 10}, on_fail: abort}\n    budget: {wall_s: 60}\n  - id: pick\n    kind: tool\n    tool: tables.evaluate\n    depends_on: [profile]\n    args:\n      table: skills/demo.picking/tables/pick.csv\n      inputs:\n        profile: {n_rows: $profile.n_rows}\n        task: {mode: $params.mode}\n    outputs: [{name: choice, kind: method_choice.json, schema: method_choice.v1}]\n  - id: resolve\n    kind: agent_task\n    when: \"$steps.pick.choice.tie == true\"\n    agent: planner\n    skills: [demo.picking]\n    depends_on: [pick]\n    inputs: [{name: choice, from: pick.choice}]\n    outputs: [{name: choice_final, kind: method_choice.json, schema: method_choice.v1}]\n    tools: [method.choose]\n    side_effect_max: L0\n    acceptance:\n      - {check: schema.method_choice_within_options, on_fail: retry}\n    budget: {usd: 0.05, tokens: 20000, wall_s: 120, tool_calls: 3}\n    retry: {max_attempts: 1, on: [acceptance_failed], fresh_context: true}\n    on_exhausted: ask_owner\n    eta_prior: {p50_s: 20, p90_s: 60}\n  - id: analyse\n    kind: agent_task\n    when: \"params.mode == 'careful'\"\n    agent: analyst\n    desk: statistics\n    skills: [demo.picking, {id: demo.extra, when: \"params.size >= 20\"}]\n    depends_on: [pick]\n    inputs: [{name: events}, {name: choice, from: pick.choice}]\n    outputs: [{name: analysis, kind: result.json, schema: pick_result.v1}]\n    tools: [sandbox.exec.py, artifact.write]\n    side_effect_max: L1\n    acceptance:\n      - {check: demo.check_one, args: {horizon: $params.size, window: 3 * $params.size, choice: $steps.pick.choice}, on_fail: gate}\n      - {check: critic, rubric: skills/demo.picking/rubrics/pick.v1.md, min_score: 0.7, blocking: true}\n    budget: {usd: 0.20, tokens: 60000, wall_s: $params.size * 60 + 300, tool_calls: 10, sandbox_cpu_s: $params.size * 60}\n    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}\n    on_exhausted: replan\n    eta_prior: {p50_s: 120, p90_s: 300}\n  - id: report\n    kind: agent_task\n    agent: reporter\n    depends_on: [analyse, resolve]\n    inputs: [{name: choice, from: pick.choice}, {name: analysis, from: analyse.analysis, optional: true}]\n    outputs: [{name: summary, kind: report.md}]\n    tools: [artifact.read, report.render]\n    side_effect_max: L1\n    acceptance:\n      - {check: report.numbers_traced, on_fail: retry}\n    budget: {usd: 0.10, tokens: 30000, wall_s: 180, tool_calls: 5}\n    retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}\n    on_exhausted: ask_owner\n    eta_prior: {p50_s: 30, p90_s: 90}\nbudgets:\n  T1: {usd: 0.5, wall_s: 600}\n  T2: {usd: 1.5, wall_s: 1800}\neta_priors:\n  pick: {p50_s: 1, p90_s: 2}\n  report: {p50_s: 30, p90_s: 90}\nknowledge:\n  noetrix_queries: [\"picking a method from a decision table\"]\n  argus: never\ngoldens: [goldens/pick_known.yaml]\nchangelog:\n  - {version: 1.0.0, date: 2026-11-01, note: \"the loader's fixture\"}\n---\n\n# Demo: pick a method\n\n## Purpose\n\nA small cookbook that the loader's tests copy and change. It is not content.\n\n## Procedure\n\n### `ask`\n\nAsk for the label when none was given.\n\n### `profile`\n\nProfile the events without looking at the outcome.\n\n### `pick`\n\nLook up `skills/demo.picking/tables/pick.csv`, first match wins.\n\n### `resolve`\n\nOn a tie the planner picks among the options.\n\n#### Notes\n\nA level-4 heading stays inside the step's section.\n\n### `analyse`\n\nAnalyse in careful mode only.\n\n### `report`\n\nWrite the summary.\n\n## Pitfalls\n\nNone.\n",
     "digest_input": {
       "front_matter": {
         "id": "demo.pick_method",
@@ -11,6 +11,10 @@
         "area": "demo",
         "status": "stable",
         "tier_min": "T1",
+        "explain": {
+          "plain": "Knobs only.",
+          "technical": "Knobs only, for tests."
+        },
         "desk": "analyst.statistics",
         "match": {
           "intents": [
@@ -35,22 +39,42 @@
               "careful"
             ],
             "required": true,
-            "description": "how much care to take"
+            "description": "how much care to take",
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           },
           "label": {
             "type": "string",
-            "default": null
+            "default": null,
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           },
           "size": {
             "type": "int",
             "min": 1,
-            "default": 10
+            "default": 10,
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           },
           "alpha": {
             "type": "float",
             "default": 0.05,
             "min": 0.001,
-            "max": 0.2
+            "max": 0.2,
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           },
           "flavour": {
             "type": "enum",
@@ -58,11 +82,21 @@
               "plain",
               "spicy"
             ],
-            "default": "$project.flavour"
+            "default": "$project.flavour",
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           },
           "reviewer": {
             "type": "string",
-            "required_if": "params.mode == 'careful'"
+            "required_if": "params.mode == 'careful'",
+            "label": "Knob",
+            "explain": {
+              "plain": "A knob.",
+              "technical": "A test knob."
+            }
           }
         },
         "requires": [
@@ -408,8 +442,8 @@
       },
       "body": "\n# Demo: pick a method\n\n## Purpose\n\nA small cookbook that the loader's tests copy and change. It is not content.\n\n## Procedure\n\n### `ask`\n\nAsk for the label when none was given.\n\n### `profile`\n\nProfile the events without looking at the outcome.\n\n### `pick`\n\nLook up `skills/demo.picking/tables/pick.csv`, first match wins.\n\n### `resolve`\n\nOn a tie the planner picks among the options.\n\n#### Notes\n\nA level-4 heading stays inside the step's section.\n\n### `analyse`\n\nAnalyse in careful mode only.\n\n### `report`\n\nWrite the summary.\n\n## Pitfalls\n\nNone.\n"
     },
-    "jcs": "{\"body\":\"\\n# Demo: pick a method\\n\\n## Purpose\\n\\nA small cookbook that the loader's tests copy and change. It is not content.\\n\\n## Procedure\\n\\n### `ask`\\n\\nAsk for the label when none was given.\\n\\n### `profile`\\n\\nProfile the events without looking at the outcome.\\n\\n### `pick`\\n\\nLook up `skills/demo.picking/tables/pick.csv`, first match wins.\\n\\n### `resolve`\\n\\nOn a tie the planner picks among the options.\\n\\n#### Notes\\n\\nA level-4 heading stays inside the step's section.\\n\\n### `analyse`\\n\\nAnalyse in careful mode only.\\n\\n### `report`\\n\\nWrite the summary.\\n\\n## Pitfalls\\n\\nNone.\\n\",\"front_matter\":{\"area\":\"demo\",\"budgets\":{\"T1\":{\"usd\":0.5,\"wall_s\":600},\"T2\":{\"usd\":1.5,\"wall_s\":1800}},\"changelog\":[{\"date\":\"2026-11-01\",\"note\":\"the loader's fixture\",\"version\":\"1.0.0\"}],\"desk\":\"analyst.statistics\",\"eta_priors\":{\"pick\":{\"p50_s\":1,\"p90_s\":2},\"report\":{\"p50_s\":30,\"p90_s\":90}},\"goldens\":[\"goldens/pick_known.yaml\"],\"id\":\"demo.pick_method\",\"knowledge\":{\"argus\":\"never\",\"noetrix_queries\":[\"picking a method from a decision table\"]},\"match\":{\"data_kinds\":[\"tabular\"],\"intents\":[\"demo_pick\"],\"keywords\":[\"pick a method\",\"which method\"],\"question_kinds\":[\"empirical\"]},\"params\":{\"alpha\":{\"default\":0.05,\"max\":0.2,\"min\":0.001,\"type\":\"float\"},\"flavour\":{\"default\":\"$project.flavour\",\"type\":\"enum\",\"values\":[\"plain\",\"spicy\"]},\"label\":{\"default\":null,\"type\":\"string\"},\"mode\":{\"description\":\"how much care to take\",\"required\":true,\"type\":\"enum\",\"values\":[\"fast\",\"careful\"]},\"reviewer\":{\"required_if\":\"params.mode == 'careful'\",\"type\":\"string\"},\"size\":{\"default\":10,\"min\":1,\"type\":\"int\"}},\"preregistration\":{\"baselines\":[\"naive\"],\"confirmatory_when\":\"params.mode == 'careful'\",\"hypotheses\":[{\"alpha\":\"$params.alpha\",\"claim\":\"the method for size $params.size beats the baseline\",\"family\":\"$steps.pick.choice.selected\",\"id\":\"H1\"}],\"primary_metric\":\"$params.label\"},\"produces\":[{\"kind\":\"method_choice.json\",\"name\":\"choice\",\"schema\":\"method_choice.v1\"},{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema\":\"pick_result.v1\",\"when\":\"params.mode == 'careful'\"},{\"deliverable\":true,\"kind\":\"report.md\",\"name\":\"summary\"}],\"requires\":[{\"contract\":\"tabular.v1\",\"kind\":\"dataset.tabular\",\"name\":\"events\"}],\"skills\":[\"demo.picking\"],\"status\":\"stable\",\"steps\":[{\"eta_prior\":{\"p50_s\":0,\"p90_s\":0},\"gate\":{\"default\":{\"label\":null},\"fields\":[\"label\"],\"kind\":\"question\",\"prompt\":\"Which label should the demo use?\",\"timeout_s\":3600},\"id\":\"ask\",\"kind\":\"gate\",\"title\":\"Ask for the label ($params.size rows)\",\"when\":\"params.label is null\"},{\"acceptance\":[{\"args\":{\"min\":10},\"check\":\"dq.rows_min\",\"on_fail\":\"abort\"}],\"args\":{\"dataset\":\"$inputs.events\",\"note\":\"label=$params.label\",\"outcome_blind\":true},\"budget\":{\"wall_s\":60},\"id\":\"profile\",\"kind\":\"tool\",\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema\":\"data_profile.v1\"}],\"tool\":\"profiler.profile\"},{\"args\":{\"inputs\":{\"profile\":{\"n_rows\":\"$profile.n_rows\"},\"task\":{\"mode\":\"$params.mode\"}},\"table\":\"skills/demo.picking/tables/pick.csv\"},\"depends_on\":[\"profile\"],\"id\":\"pick\",\"kind\":\"tool\",\"outputs\":[{\"kind\":\"method_choice.json\",\"name\":\"choice\",\"schema\":\"method_choice.v1\"}],\"tool\":\"tables.evaluate\"},{\"acceptance\":[{\"check\":\"schema.method_choice_within_options\",\"on_fail\":\"retry\"}],\"agent\":\"planner\",\"budget\":{\"tokens\":20000,\"tool_calls\":3,\"usd\":0.05,\"wall_s\":120},\"depends_on\":[\"pick\"],\"eta_prior\":{\"p50_s\":20,\"p90_s\":60},\"id\":\"resolve\",\"inputs\":[{\"from\":\"pick.choice\",\"name\":\"choice\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"outputs\":[{\"kind\":\"method_choice.json\",\"name\":\"choice_final\",\"schema\":\"method_choice.v1\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":1,\"on\":[\"acceptance_failed\"]},\"side_effect_max\":\"L0\",\"skills\":[\"demo.picking\"],\"tools\":[\"method.choose\"],\"when\":\"$steps.pick.choice.tie == true\"},{\"acceptance\":[{\"args\":{\"choice\":\"$steps.pick.choice\",\"horizon\":\"$params.size\",\"window\":\"3 * $params.size\"},\"check\":\"demo.check_one\",\"on_fail\":\"gate\"},{\"blocking\":true,\"check\":\"critic\",\"min_score\":0.7,\"rubric\":\"skills/demo.picking/rubrics/pick.v1.md\"}],\"agent\":\"analyst\",\"budget\":{\"sandbox_cpu_s\":\"$params.size * 60\",\"tokens\":60000,\"tool_calls\":10,\"usd\":0.2,\"wall_s\":\"$params.size * 60 + 300\"},\"depends_on\":[\"pick\"],\"desk\":\"statistics\",\"eta_prior\":{\"p50_s\":120,\"p90_s\":300},\"id\":\"analyse\",\"inputs\":[{\"name\":\"events\"},{\"from\":\"pick.choice\",\"name\":\"choice\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"replan\",\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema\":\"pick_result.v1\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":2,\"on\":[\"transient\",\"acceptance_failed\"]},\"side_effect_max\":\"L1\",\"skills\":[\"demo.picking\",{\"id\":\"demo.extra\",\"when\":\"params.size >= 20\"}],\"tools\":[\"sandbox.exec.py\",\"artifact.write\"],\"when\":\"params.mode == 'careful'\"},{\"acceptance\":[{\"check\":\"report.numbers_traced\",\"on_fail\":\"retry\"}],\"agent\":\"reporter\",\"budget\":{\"tokens\":30000,\"tool_calls\":5,\"usd\":0.1,\"wall_s\":180},\"depends_on\":[\"analyse\",\"resolve\"],\"eta_prior\":{\"p50_s\":30,\"p90_s\":90},\"id\":\"report\",\"inputs\":[{\"from\":\"pick.choice\",\"name\":\"choice\"},{\"from\":\"analyse.analysis\",\"name\":\"analysis\",\"optional\":true}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"outputs\":[{\"kind\":\"report.md\",\"name\":\"summary\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":2,\"on\":[\"acceptance_failed\"]},\"side_effect_max\":\"L1\",\"tools\":[\"artifact.read\",\"report.render\"]}],\"tier_min\":\"T1\",\"title\":\"Demo - pick a method from a decision table, then write it up\",\"version\":\"1.0.0\"}}",
-    "digest": "cec3513e9dc2f3ac2e33297e1f4bf3e47d2233c2edfaeb7c0d7012316ee852f8",
+    "jcs": "{\"body\":\"\\n# Demo: pick a method\\n\\n## Purpose\\n\\nA small cookbook that the loader's tests copy and change. It is not content.\\n\\n## Procedure\\n\\n### `ask`\\n\\nAsk for the label when none was given.\\n\\n### `profile`\\n\\nProfile the events without looking at the outcome.\\n\\n### `pick`\\n\\nLook up `skills/demo.picking/tables/pick.csv`, first match wins.\\n\\n### `resolve`\\n\\nOn a tie the planner picks among the options.\\n\\n#### Notes\\n\\nA level-4 heading stays inside the step's section.\\n\\n### `analyse`\\n\\nAnalyse in careful mode only.\\n\\n### `report`\\n\\nWrite the summary.\\n\\n## Pitfalls\\n\\nNone.\\n\",\"front_matter\":{\"area\":\"demo\",\"budgets\":{\"T1\":{\"usd\":0.5,\"wall_s\":600},\"T2\":{\"usd\":1.5,\"wall_s\":1800}},\"changelog\":[{\"date\":\"2026-11-01\",\"note\":\"the loader's fixture\",\"version\":\"1.0.0\"}],\"desk\":\"analyst.statistics\",\"eta_priors\":{\"pick\":{\"p50_s\":1,\"p90_s\":2},\"report\":{\"p50_s\":30,\"p90_s\":90}},\"explain\":{\"plain\":\"Knobs only.\",\"technical\":\"Knobs only, for tests.\"},\"goldens\":[\"goldens/pick_known.yaml\"],\"id\":\"demo.pick_method\",\"knowledge\":{\"argus\":\"never\",\"noetrix_queries\":[\"picking a method from a decision table\"]},\"match\":{\"data_kinds\":[\"tabular\"],\"intents\":[\"demo_pick\"],\"keywords\":[\"pick a method\",\"which method\"],\"question_kinds\":[\"empirical\"]},\"params\":{\"alpha\":{\"default\":0.05,\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"max\":0.2,\"min\":0.001,\"type\":\"float\"},\"flavour\":{\"default\":\"$project.flavour\",\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"type\":\"enum\",\"values\":[\"plain\",\"spicy\"]},\"label\":{\"default\":null,\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"type\":\"string\"},\"mode\":{\"description\":\"how much care to take\",\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"required\":true,\"type\":\"enum\",\"values\":[\"fast\",\"careful\"]},\"reviewer\":{\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"required_if\":\"params.mode == 'careful'\",\"type\":\"string\"},\"size\":{\"default\":10,\"explain\":{\"plain\":\"A knob.\",\"technical\":\"A test knob.\"},\"label\":\"Knob\",\"min\":1,\"type\":\"int\"}},\"preregistration\":{\"baselines\":[\"naive\"],\"confirmatory_when\":\"params.mode == 'careful'\",\"hypotheses\":[{\"alpha\":\"$params.alpha\",\"claim\":\"the method for size $params.size beats the baseline\",\"family\":\"$steps.pick.choice.selected\",\"id\":\"H1\"}],\"primary_metric\":\"$params.label\"},\"produces\":[{\"kind\":\"method_choice.json\",\"name\":\"choice\",\"schema\":\"method_choice.v1\"},{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema\":\"pick_result.v1\",\"when\":\"params.mode == 'careful'\"},{\"deliverable\":true,\"kind\":\"report.md\",\"name\":\"summary\"}],\"requires\":[{\"contract\":\"tabular.v1\",\"kind\":\"dataset.tabular\",\"name\":\"events\"}],\"skills\":[\"demo.picking\"],\"status\":\"stable\",\"steps\":[{\"eta_prior\":{\"p50_s\":0,\"p90_s\":0},\"gate\":{\"default\":{\"label\":null},\"fields\":[\"label\"],\"kind\":\"question\",\"prompt\":\"Which label should the demo use?\",\"timeout_s\":3600},\"id\":\"ask\",\"kind\":\"gate\",\"title\":\"Ask for the label ($params.size rows)\",\"when\":\"params.label is null\"},{\"acceptance\":[{\"args\":{\"min\":10},\"check\":\"dq.rows_min\",\"on_fail\":\"abort\"}],\"args\":{\"dataset\":\"$inputs.events\",\"note\":\"label=$params.label\",\"outcome_blind\":true},\"budget\":{\"wall_s\":60},\"id\":\"profile\",\"kind\":\"tool\",\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema\":\"data_profile.v1\"}],\"tool\":\"profiler.profile\"},{\"args\":{\"inputs\":{\"profile\":{\"n_rows\":\"$profile.n_rows\"},\"task\":{\"mode\":\"$params.mode\"}},\"table\":\"skills/demo.picking/tables/pick.csv\"},\"depends_on\":[\"profile\"],\"id\":\"pick\",\"kind\":\"tool\",\"outputs\":[{\"kind\":\"method_choice.json\",\"name\":\"choice\",\"schema\":\"method_choice.v1\"}],\"tool\":\"tables.evaluate\"},{\"acceptance\":[{\"check\":\"schema.method_choice_within_options\",\"on_fail\":\"retry\"}],\"agent\":\"planner\",\"budget\":{\"tokens\":20000,\"tool_calls\":3,\"usd\":0.05,\"wall_s\":120},\"depends_on\":[\"pick\"],\"eta_prior\":{\"p50_s\":20,\"p90_s\":60},\"id\":\"resolve\",\"inputs\":[{\"from\":\"pick.choice\",\"name\":\"choice\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"outputs\":[{\"kind\":\"method_choice.json\",\"name\":\"choice_final\",\"schema\":\"method_choice.v1\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":1,\"on\":[\"acceptance_failed\"]},\"side_effect_max\":\"L0\",\"skills\":[\"demo.picking\"],\"tools\":[\"method.choose\"],\"when\":\"$steps.pick.choice.tie == true\"},{\"acceptance\":[{\"args\":{\"choice\":\"$steps.pick.choice\",\"horizon\":\"$params.size\",\"window\":\"3 * $params.size\"},\"check\":\"demo.check_one\",\"on_fail\":\"gate\"},{\"blocking\":true,\"check\":\"critic\",\"min_score\":0.7,\"rubric\":\"skills/demo.picking/rubrics/pick.v1.md\"}],\"agent\":\"analyst\",\"budget\":{\"sandbox_cpu_s\":\"$params.size * 60\",\"tokens\":60000,\"tool_calls\":10,\"usd\":0.2,\"wall_s\":\"$params.size * 60 + 300\"},\"depends_on\":[\"pick\"],\"desk\":\"statistics\",\"eta_prior\":{\"p50_s\":120,\"p90_s\":300},\"id\":\"analyse\",\"inputs\":[{\"name\":\"events\"},{\"from\":\"pick.choice\",\"name\":\"choice\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"replan\",\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema\":\"pick_result.v1\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":2,\"on\":[\"transient\",\"acceptance_failed\"]},\"side_effect_max\":\"L1\",\"skills\":[\"demo.picking\",{\"id\":\"demo.extra\",\"when\":\"params.size >= 20\"}],\"tools\":[\"sandbox.exec.py\",\"artifact.write\"],\"when\":\"params.mode == 'careful'\"},{\"acceptance\":[{\"check\":\"report.numbers_traced\",\"on_fail\":\"retry\"}],\"agent\":\"reporter\",\"budget\":{\"tokens\":30000,\"tool_calls\":5,\"usd\":0.1,\"wall_s\":180},\"depends_on\":[\"analyse\",\"resolve\"],\"eta_prior\":{\"p50_s\":30,\"p90_s\":90},\"id\":\"report\",\"inputs\":[{\"from\":\"pick.choice\",\"name\":\"choice\"},{\"from\":\"analyse.analysis\",\"name\":\"analysis\",\"optional\":true}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"outputs\":[{\"kind\":\"report.md\",\"name\":\"summary\"}],\"retry\":{\"fresh_context\":true,\"max_attempts\":2,\"on\":[\"acceptance_failed\"]},\"side_effect_max\":\"L1\",\"tools\":[\"artifact.read\",\"report.render\"]}],\"tier_min\":\"T1\",\"title\":\"Demo - pick a method from a decision table, then write it up\",\"version\":\"1.0.0\"}}",
+    "digest": "ff7b61a4c0789d1d4ead9247238af5aafba94c155416e60cd60ac399fa8aab82",
     "same_digest": [
       {
         "name": "crlf line ends",
@@ -486,7 +520,7 @@
           "id: demo.pick_method\nversion: 1.0.0\n",
           "id: demo.pick_method\nversion: 1.0.1\n"
         ],
-        "digest": "bd1c33bac08890b081a5486a83c53910ed6499c95a72ab5ec69f0323859e8d3c"
+        "digest": "bcf880b00b941e71e26b6ae3f2b538413b92586556f350f09cf1ba41558b519b"
       },
       {
         "name": "a number in a flow mapping",
@@ -494,7 +528,7 @@
           "eta_prior: {p50_s: 120, p90_s: 300}",
           "eta_prior: {p50_s: 120, p90_s: 301}"
         ],
-        "digest": "d3df4ffc6bcf64b1eb4530884457d234195ed4a892be016452c080eeefd9cb3b"
+        "digest": "7c5cbc0a4ba36e36d05e19d3c9bccc3bb2285266b97038284ca823879d48a412"
       },
       {
         "name": "an item of a list",
@@ -502,7 +536,7 @@
           "baselines: [naive]",
           "baselines: [naive, mean]"
         ],
-        "digest": "6365c35a9fdd09d272d07d93b080f65e916e90add286a736f0bd27233a0e9b63"
+        "digest": "feb8d9420dda0b6d2969e1c85bf9cffc73ad060a47d1ba53b5be2c9b14ad0c03"
       },
       {
         "name": "a condition",
@@ -510,7 +544,7 @@
           "when: \"params.label is null\"",
           "when: \"params.label is not null\""
         ],
-        "digest": "83a7d7f6f2913592f5bc4e9a22360631a7f027d6e0b45c02d90b2b0f518df990"
+        "digest": "b000412a388f6538997cf4c00becae38a0d48d8c7b71e77bed4bd8ebb2ffcc66"
       },
       {
         "name": "a date",
@@ -518,7 +552,7 @@
           "date: 2026-11-01",
           "date: 2026-11-02"
         ],
-        "digest": "4ca105e48e7636b39074db8ce8dd1f4b8be8a9c7cd9cceb779822cd04bbeff77"
+        "digest": "7a16b1d626e65d127aa9725c6ca833aaddf3998abb77e75a8ff673a6aa4e9c81"
       },
       {
         "name": "one letter of the body",
@@ -526,7 +560,7 @@
           "A small cookbook",
           "a small cookbook"
         ],
-        "digest": "6fd711503b97d89dc38fb53f8beebf726cab9376a71a6b7f0bd9fa8650d59211"
+        "digest": "a8ad38d4e63a842aad138793413daa73a56713301e5214e4f44954f2ce13bf5c"
       },
       {
         "name": "a trailing space in the body",
@@ -534,7 +568,7 @@
           "Write the summary.\n",
           "Write the summary. \n"
         ],
-        "digest": "d9621871df2ce578be4f4e3498a00de8575f4b6f44edecc05258977b1fafada2"
+        "digest": "6744d19f2e44294035b4bdd7dee9a7d88944d23b7d0268a03484827e39220473"
       },
       {
         "name": "a body heading",
@@ -542,7 +576,7 @@
           "## Pitfalls\n",
           "## Pitfall\n"
         ],
-        "digest": "69654e09286c1c1a724636fc44f2a3a95a5d5ffb2fa179e3cb8c0441584609f3"
+        "digest": "f95a031b1247f45c89b78362be914a377cb03a4c8f93a03661c9822a8ef8a3b6"
       },
       {
         "name": "a removed body section",
@@ -550,12 +584,12 @@
           "\n## Pitfalls\n\nNone.\n",
           ""
         ],
-        "digest": "b56c7609c306d3cdbbb808bcd8078643bf8a609c8b7e544ebb99968a592d4bf1"
+        "digest": "968fe6ea655ed2fd3f3160f1d57c3983e4cc0c51864c7f04bb089d4c45781fb1"
       },
       {
         "name": "a final newline in the body",
         "append": "\n",
-        "digest": "d0ddb7f61bb2bed99f2b4cee00a59eb268104a38278a5b6d41d4fdd0683270e4"
+        "digest": "1abbc6a5ae6ebf2a15460e5205976a6cbd4848c6c2fa9be7a4c15545476f58d3"
       }
     ]
   },

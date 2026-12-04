@@ -30,6 +30,20 @@ Contract:
   a judge; labels hold batch-local ids (`claim:c<i>`, `value:c<i>:<j>`); a claim whose every source is a withholding goes
   to no batch; a report with no batch never passes (its producer joins `not_reviewed`); the cut Markdown and
   `<name>_verify` are built here and nothing is rendered.
+- M6 §3.4 (M6-D44, M6-D47): the grounding pass reads every bundle of the run (`evidence.run_bundles` over this revision and the
+  locked parent it continues, §3.6's rule), each parsed as an `EvidenceBundle` (a stamped output that does not parse is
+  `StepKindUnavailable("critic_invalid")`, before any call). Per report, `conflicts_hidden` over the open conflicts less
+  `ctx.run.state.owner_resolved` (a snapshot with no state resolves none: fail closed) and `banners_unstated` over the bundles. A
+  hidden conflict gives the finding code `conflict_hidden`, an unstated banner `banner_unstated`: either keeps the status from
+  `pass` (so the report gate never auto-approves) and is named in the `critic.verdict` event's `flags`, in that order. The
+  report's `GroundingReport` row carries them as `conflicts_hidden` and `banners_unstated`, so the gate prompt counts them.
+- M7 §32.15 B.3 (UX-9): under `redacted`, `plan_summary(plan, hidden=)` shows every whole-word occurrence of a name of
+  `hidden` in any string as `data_policy.column_alias(name)` (the alias the gate fields show), wherever it stands (a param, a
+  claim the compiler wrote a param into, the goal); the stored plan keeps the real name. A whole word: no letter, digit or
+  `_` on either side; the longest name wins; an empty name matches nothing (`api.policy._aliased`'s rule, pinned by a parity
+  test). `hidden_columns(plan, catalogue)` is that set read from no profile, failing closed as the settled card does (§32.15
+  B.2): every string value of a param whose type takes columns (`engine.questions.COLUMN_TYPES`), and of a param or cookbook
+  the catalogue does not know. `review_plan(..., hidden=)` passes it on.
 - Catching (ruling 9): around `calls.llm` only `llm.EngineDegraded` (plan, results) and `llm.EngineSkipped` (grounding);
   reading and parsing catch `READ_ERRORS` and give the ruling's outcome or `StepKindUnavailable("critic_invalid")`; no
   handler is broader.
@@ -37,6 +51,7 @@ Contract:
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -78,6 +93,7 @@ from ds_agents.checks.registry import strict_json
 from ds_agents.checks.report import input_kind, match_inputs
 from ds_agents.engine.program import StepContext, StepResult
 from ds_agents.engine.protocol import StepKindUnavailable
+from ds_agents.engine.questions import COLUMN_TYPES
 from ds_agents.engine.runtime import (
     FILTER_WINDOW_CHARS,
     PREVIEW_CHARS,
@@ -92,15 +108,18 @@ from ds_agents.engine.runtime import (
     producer_view,
     resolve_inputs,
 )
+from ds_agents.engine.state import LOCK_REASON
 from ds_agents.engines import registry as engine_registry
 from ds_agents.engines.schema import EnginesSnapshot
 from ds_agents.events.models import CriticVerdictEvent, OutputEntry, ServiceDegraded
+from ds_agents.knowledge.evidence import EvidenceBundle, banners_unstated, conflicts_hidden, open_conflicts, run_bundles
 from ds_agents.plan.canonical import CanonicalizationError, jcs, nfc
 from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.compiler import _RUBRIC_PATH
 from ds_agents.plan.content import ContentError
-from ds_agents.plan.ir import CriticSpec, Frozen, InputBinding, Json, NameStr, PlanRevision, Sha256Str, Step
+from ds_agents.plan.ir import Conflict, CriticSpec, Frozen, InputBinding, Json, NameStr, PlanRevision, Sha256Str, Step
 from ds_agents.plan.skills import load_pack
+from ds_agents.policy.data_policy import column_alias
 from ds_agents.redact import scrub_text
 from ds_agents.render.verify import verify_payload
 
@@ -522,8 +541,46 @@ def _as_pairs(value: Any) -> Any:
     return value
 
 
-def plan_summary(plan: PlanRevision) -> bytes:
-    """The `jcs` of the plan-stage summary (ruling 15): built only from the `PlanRevision`; no artifact bytes, sha256 or row."""
+def _strings_of(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list | tuple) else []
+
+
+def hidden_columns(plan: PlanRevision, catalogue: Catalogue) -> frozenset[str]:
+    """§32.15 B.3's fail-closed set: the string values of `plan.params` that may name a column (module docstring)."""
+    out: set[str] = set()
+    for cookbook, values in plan.params.items():
+        loaded = catalogue.cookbooks.get(cookbook)
+        for name, value in values.items() if isinstance(values, Mapping) else ():
+            spec = None if loaded is None else loaded.spec.params.get(name)
+            if spec is None or spec.type in COLUMN_TYPES:
+                out.update(_strings_of(value))
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=64)
+def _names(hidden: frozenset[str]) -> re.Pattern[str] | None:
+    """One pattern for every non-empty name of `hidden` as a whole word, the longest first."""
+    names = sorted((n for n in hidden if n), key=lambda n: (-len(n), n))
+    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)") if names else None
+
+
+def _aliased(value: Any, hidden: frozenset[str]) -> Any:
+    """`value` with every whole-word name of `hidden` in its strings as its column alias, at any depth (keys unchanged)."""
+    if isinstance(value, str):
+        pattern = _names(hidden)
+        return value if pattern is None else pattern.sub(lambda m: column_alias(m.group(0)), value)
+    if isinstance(value, list):
+        return [_aliased(v, hidden) for v in value]
+    if isinstance(value, dict):
+        return {k: _aliased(v, hidden) for k, v in value.items()}
+    return value
+
+
+def plan_summary(plan: PlanRevision, *, hidden: frozenset[str] = frozenset()) -> bytes:
+    """The `jcs` of the plan-stage summary (ruling 15): built only from the `PlanRevision`; no artifact bytes, sha256 or row.
+    Under `redacted` each value in `hidden` is its column alias (§32.15 B.3)."""
     steps = []
     for s in plan.steps:
         steps.append({
@@ -541,14 +598,14 @@ def plan_summary(plan: PlanRevision) -> bytes:
     summary = {"goal": plan.goal, "success_criteria": list(plan.success_criteria), "data_policy": plan.data_policy,
                "tier": plan.tier, "params": _as_pairs(plan.params), "steps": steps, "preregistration": prereg,
                "choices": choices}
-    return jcs(summary)
+    return jcs(_aliased(summary, hidden) if plan.data_policy == "redacted" and hidden else summary)
 
 
 # --- the plan pass (ruling 8) -----------------------------------------------------------------------------------------------
 
 
-async def review_plan(plan: PlanRevision, *, ctx: StepContext, calls: AttemptCalls,
-                      charters_dir: Path) -> tuple[CriticVerdict, Sha256Str]:
+async def review_plan(plan: PlanRevision, *, ctx: StepContext, calls: AttemptCalls, charters_dir: Path,
+                      hidden: frozenset[str] = frozenset()) -> tuple[CriticVerdict, Sha256Str]:
     """The plan pass: role `plan.review`, system `critic.plan.md`, the plan summary as one `DataPart` (`source="plan"`). Returns
     the verdict and the sha256 of its `jcs` in `ctx.blobs`; M5-6 appends the plan `critic.verdict` with it (ruling 18). A rubric
     that is absent or does not parse, a reply shape, a suspect call or a degraded judge gives `unreviewed` with `service.degraded
@@ -571,7 +628,7 @@ async def review_plan(plan: PlanRevision, *, ctx: StepContext, calls: AttemptCal
 
     if rubric is None:
         return await unreviewed("rubric_invalid")
-    part = _Part(DataPart("plan", "llm", None, scrub_text(plan_summary(plan).decode("utf-8"))), "json")
+    part = _Part(DataPart("plan", "llm", None, scrub_text(plan_summary(plan, hidden=hidden).decode("utf-8"))), "json")
     if _shaped([part]):
         return await unreviewed("reply_shape")
     try:
@@ -784,6 +841,8 @@ class _Report:
     match: Any
     anchors: Mapping[str, tuple[str, ...]]
     source: str
+    hidden: tuple[str, ...] = ()              # M6 §3.4: ids of the run's open conflicts this report does not show
+    unstated: tuple[str, ...] = ()            # M6-D44: warning codes of the run's bundles whose banner it does not state
 
 
 def _is_withholding(text: str) -> bool:
@@ -838,6 +897,7 @@ class GroundingPass:
             resolved = resolve_inputs(ctx)
         except LookupError:
             raise StepKindUnavailable("critic_invalid") from None
+        bundles, opens = await self._bundles(ctx)
         notes = await self._upstream(ctx, resolved)
         producers: dict[str, _Producer] = {}
         reports: list[_Report] = []
@@ -850,7 +910,7 @@ class GroundingPass:
                 raise StepKindUnavailable("report_too_large")
             if head not in producers:
                 producers[head] = await self._producer(ctx, head, resolved)
-            reports.append(await self._analyse(ctx, binding, producers[head], data))
+            reports.append(await self._analyse(ctx, binding, producers[head], data, bundles, opens))
         for producer in producers.values():
             producer.reports = [r for r in reports if r.producer is producer]
             await self._shown(ctx, calls, producer)
@@ -911,6 +971,20 @@ class GroundingPass:
                     notes["warned"].append(f"{head}:{o.check_id}")
         return notes
 
+    @staticmethod
+    async def _bundles(ctx: StepContext) -> tuple[dict[str, EvidenceBundle], tuple[tuple[str, Conflict], ...]]:
+        """M6 §3.4: the run's bundles by sha256 and their open conflicts less the owner-resolved pairs."""
+        plan = ctx.plan
+        revisions = {plan.revision, plan.parent_revision if plan.reason == LOCK_REASON else plan.revision}
+        bundles: dict[str, EvidenceBundle] = {}
+        for sha in run_bundles(ctx.run, revisions):
+            try:
+                bundles[sha] = EvidenceBundle.model_validate_json(await ctx.blobs.get_bytes(sha))
+            except READ_ERRORS:
+                raise StepKindUnavailable("critic_invalid") from None
+        state = getattr(ctx.run, "state", None)             # a PlanSnapshot's RunState (engine/plan_program.py)
+        return bundles, open_conflicts(bundles, state.owner_resolved if state is not None else ())
+
     async def _producer(self, ctx: StepContext, head: str, resolved: Mapping[str, Any]) -> _Producer:
         step = next(s for s in ctx.plan.steps if s.id == head)
         claims: StepClaims | None = None
@@ -951,23 +1025,26 @@ class GroundingPass:
         except READ_ERRORS:
             return _NO_JSON
 
-    async def _analyse(self, ctx: StepContext, binding: InputBinding, producer: _Producer, data: bytes) -> _Report:
+    async def _analyse(self, ctx: StepContext, binding: InputBinding, producer: _Producer, data: bytes,
+                       bundles: Mapping[str, EvidenceBundle], opens: Sequence[tuple[str, Conflict]]) -> _Report:
         claims = [c.claim for c in producer.claims.claims] if producer.claims else []
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             raise StepKindUnavailable("critic_invalid") from None
 
-        def analyse() -> tuple[str, Any, Mapping[str, tuple[str, ...]]]:
+        def analyse() -> tuple[str, Any, Mapping[str, tuple[str, ...]], tuple[str, ...], tuple[str, ...]]:
             scrubbed = scrub_text(text)
             kw = match_inputs(ctx.plan, ctx.run.request, producer.step, producer.refs, ctx.run.attempts)
             return (scrubbed, match_numbers(scrubbed, claims, producer.sources, **kw),
-                    anchor_sentences(scrubbed, figures=kw["figures"]))
+                    anchor_sentences(scrubbed, figures=kw["figures"]), conflicts_hidden(scrubbed, claims, opens),
+                    banners_unstated(scrubbed, list(bundles.values())))
         try:
-            scrubbed, match, anchors = await asyncio.to_thread(analyse)
+            scrubbed, match, anchors, hidden, unstated = await asyncio.to_thread(analyse)
         except (DeviationError, *READ_ERRORS):
             raise StepKindUnavailable("critic_invalid") from None
-        return _Report(binding.name, binding, producer, scrubbed, match, anchors, input_source(ctx.plan, binding, "report.md"))
+        return _Report(binding.name, binding, producer, scrubbed, match, anchors, input_source(ctx.plan, binding, "report.md"),
+                       hidden, unstated)
 
     # --- what the judge is shown --------------------------------------------------------------------------------------------
 
@@ -1150,7 +1227,8 @@ class GroundingPass:
                 unsupported=pick({c for c, v in judged.items() if v == "unsupported"}),
                 partial=pick({c for c, v in judged.items() if v == "partial"}),
                 unjudged=pick({c for c, v in judged.items() if v == "unjudged"}),
-                request_literals=report.match.request_literals)
+                request_literals=report.match.request_literals, conflicts_hidden=report.hidden,
+                banners_unstated=report.unstated)
             rows.append(row)
             unjudged_any = unjudged_any or bool(row.unjudged)
             if not any(a in producer.batched for a in report.anchors):
@@ -1159,8 +1237,10 @@ class GroundingPass:
             outputs.append((f"{report.name}_verify", jcs(verify.model_dump(mode="json"))))
         order_of = {s.id: i for i, s in enumerate(ctx.plan.steps)}
         not_reviewed = sorted({*notes["not_reviewed"], *no_batch}, key=lambda s: order_of[s])
+        findings = tuple(code for code, hit in (("conflict_hidden", any(r.hidden for r in reports)),
+                                                ("banner_unstated", any(r.unstated for r in reports))) if hit)
         clean = (all(not getattr(r, n) for r in rows for n in GroundingReport.model_fields if n != "report")
-                 and not not_reviewed and not notes["overridden"] and not notes["warned"])
+                 and not not_reviewed and not notes["overridden"] and not notes["warned"] and not findings)
         batches, judged_n = flags["batches"], flags["judged"]
         status = ("unreviewed" if (batches and not judged_n) or (not batches and clean)
                   else "pass" if not no_batch and judged_n == batches and clean else "attention")
@@ -1180,7 +1260,7 @@ class GroundingPass:
         sha = await _put(ctx, verdict)
         cut = [] if ctx.run.data_policy == "local_only" else [
             u for r in rows for u in r.untraced if u != "<url removed>"]
-        _verdict_event(ctx, calls, stage="grounding", status=status, score=None, rubric=None, flags=(), cut=cut, sha=sha)
+        _verdict_event(ctx, calls, stage="grounding", status=status, score=None, rubric=None, flags=findings, cut=cut, sha=sha)
         entries = [OutputEntry(name="grounding", alias=_alias(ctx, "grounding"), sha256=sha)]
         for name, data in outputs:
             entries.append(OutputEntry(name=name, alias=_alias(ctx, name), sha256=await ctx.blobs.put_bytes(data)))

@@ -1,0 +1,9 @@
+# EVALUATION's five held-out traps (M5b section 8.2 and section 13 item 10), named by the lead on 2026-12-01 (L-167),
+# committed on the owner's ruling. They are the five trap ids outside M5b section 8.3's frozen hermetic subset that have no
+# task file at checkpoint C1, so holding them out removes no row from the PR suite. A trap file written for one of them
+# later belongs to the test split, never to the hermetic subset.
+trap.10
+trap.14
+trap.17
+trap.20
+trap.22

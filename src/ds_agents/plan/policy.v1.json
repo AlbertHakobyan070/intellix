@@ -43,6 +43,7 @@
       "artifact.read",
       "artifact.write",
       "ask_owner",
+      "evidence.lookup",
       "knowledge.ask",
       "lake.write_table",
       "math.verify",

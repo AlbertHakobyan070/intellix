@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "n_rows_shown": {
+      "minimum": 1,
+      "title": "N Rows Shown",
+      "type": "integer"
+    },
+    "project_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "sha256",
+    "n_rows_shown"
+  ],
+  "title": "RowsViewed",
+  "type": "object"
+}

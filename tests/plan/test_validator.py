@@ -463,11 +463,21 @@ def test_v012_at_t1_exactly_one_executor_step():
     assert of(t1, "V012") == []
     two = t1.add(step("demo.second", agent="analyst"))
     assert [(v.step, "found 2" in v.message) for v in of(two, "V012")] == [(None, True)]
-    none = t1.step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    all_tools = t1.step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    none = all_tools.add(step("demo.check", kind="gate", ask=OwnerAsk(kind="approve", prompt="p", default="reject")))
     assert "found 0" in of(none, "V012")[0].message
     assert of(two.plan_(tier="T2"), "V012") == []
     for kind in ("knowledge", "free", "map", "reduce"):
         assert of(t1.add(step("demo.second", kind=kind)), "V012")
+
+
+def test_v012_a_t1_plan_of_tool_steps_only_needs_no_executor():
+    """M4b Revision 30 item 1 (UX-6): the data card's plan is one profiler tool step, no agent step."""
+    all_tools = world().plan_(tier="T1").step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    assert {s.kind for s in all_tools.plan.steps} == {"tool"}
+    assert of(all_tools, "V012") == []
+    two = all_tools.add(step("demo.a", agent="analyst"), step("demo.b", agent="analyst"))
+    assert "found 2" in of(two, "V012")[0].message
 
 
 def test_v013_a_free_step_has_an_after_review_gate_and_at_most_l2():
@@ -528,6 +538,24 @@ def test_v015_a_local_fallback_or_primary_is_enough_and_an_unknown_provider_is_c
     assert of(ok, "V015") == []
     ghost = world().local_only().eng(**{"code.write": binding("code.write", "ghost", "m")})
     assert len(of(ghost, "V015")) == 1
+
+
+def test_v015_a_skippable_role_of_a_tool_steps_service_needs_no_local_engine_under_local_only():
+    # F6 (the owner's session of 2026-11-26): the data card failed "V015: no local engine for role data.profile_summary", a
+    # skip_item role of the profiler service (the raw profile is shown); a cloud binding of it no longer stops a tool step
+    w = world().local_only().eng(**{"data.profile_summary": binding("data.profile_summary", "remote", "gpt-x")})
+    assert of(w, "V015") == []
+    roles = {k: v for k, v in w.engines.roles.items() if k != "data.profile_summary"}
+    snapshot = EnginesSnapshot(profile="p", resolved_at="t0", roles=roles)                   # no binding at all
+    pins = w.plan.pins.model_copy(update={"engines_snapshot": engines_pin(snapshot)})
+    assert of(replace(w, engines=snapshot, plan=w.plan.model_copy(update={"pins": pins})), "V015") == []
+    # a skippable role an agent step calls still needs a local engine, and so does every other role
+    agent = world().local_only().eng(**{"util.extract": binding("util.extract", "remote", "gpt-x")})
+    assert [(v.step, v.message) for v in of(agent, "V015")] == [("demo.analyse", "no local engine for role util.extract")]
+    # only profiler.profile's data.profile_summary is exempt: knowledge.ask's own skippable knowledge.digest is not
+    ask = world().local_only().add(step("demo.ask", kind="tool", tool="knowledge.ask", budget=budget()))
+    ask = ask.eng(**{"knowledge.digest": binding("knowledge.digest", "remote", "gpt-x")})
+    assert [(v.step, v.message) for v in of(ask, "V015")] == [("demo.ask", "no local engine for role knowledge.digest")]
 
 
 def test_v015_a_missing_role_fails_under_local_only_and_is_ignored_otherwise():
@@ -674,10 +702,10 @@ def test_v019_a_sandbox_grant_needs_image_ds_py_pinned():
     w = world()
     assert of(w, "V019") == []
     no_image = w.plan_(pins=w.plan.pins.model_copy(update={"images": ()}))
-    assert [v.step for v in of(no_image, "V019")] == ["demo.analyse"]
+    assert sorted(v.step for v in of(no_image, "V019")) == ["demo.analyse", "demo.profile"]   # profiler.profile runs in ds-py
     other = w.plan_(pins=w.plan.pins.model_copy(update={"images": (("ds-r", IMAGE),)}))
-    assert len(of(other, "V019")) == 1
-    assert of(no_image.step("demo.analyse", tools=()), "V019") == []
+    assert len(of(other, "V019")) == 2                                      # demo.analyse and demo.profile
+    assert [v.step for v in of(no_image.step("demo.analyse", tools=()), "V019")] == ["demo.profile"]
 
 
 # --- V020 --------------------------------------------------------------------------------------------------------------------

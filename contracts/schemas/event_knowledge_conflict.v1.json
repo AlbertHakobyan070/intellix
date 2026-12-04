@@ -1,0 +1,76 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "bundle_id": {
+      "pattern": "^eb_[0-9a-f]{26}$",
+      "title": "Bundle Id",
+      "type": "string"
+    },
+    "bundle_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Bundle Sha256",
+      "type": "string"
+    },
+    "conflict_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Conflict Id",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "pattern": "^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$",
+        "type": "string"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "note": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Note",
+      "type": "string"
+    },
+    "rule": {
+      "enum": [
+        "data",
+        "time_sensitive",
+        "notation",
+        "method"
+      ],
+      "title": "Rule",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "resolved"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "winner": {
+      "anyOf": [
+        {
+          "pattern": "^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Winner"
+    }
+  },
+  "required": [
+    "bundle_id",
+    "bundle_sha256",
+    "conflict_id",
+    "rule",
+    "status",
+    "items"
+  ],
+  "title": "KnowledgeConflict",
+  "type": "object"
+}

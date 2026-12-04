@@ -1,0 +1,21 @@
+{
+  "cadence": "nightly",
+  "gates": [
+    "suite_success",
+    "grounding_precision",
+    "cost",
+    "judge_agreement"
+  ],
+  "gating": true,
+  "k": 1,
+  "layer": "live",
+  "private_tasks": false,
+  "suite": "workflow",
+  "target_n": 25,
+  "tasks": [
+    "wf.ab_conversion_lift_01",
+    "wf.eda_profile_churn_01"
+  ],
+  "tier": "T2",
+  "version": 1
+}

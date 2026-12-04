@@ -1,16 +1,17 @@
 """``stat.power_reported`` and the minimum detectable effect (MDE) at the achieved n.
 
 Power in a finished analysis is stated as the MDE: the smallest true effect the sample would have detected with the target
-power (default 0.8) at the achieved n and the planned alpha (in an experiment family of m metrics under Holm, the primary's
-threshold alpha / m). Observed or post-hoc power, computed from the estimate, is a
-monotone function of the p-value and adds nothing (Hoenig & Heisey 2001, Am Stat 55:19), so ``power_reported`` fails a result
-that carries it. Pure functions over numbers: numpy and scipy only, no I/O.
+power (the plan's registered ``target_power``, which ``power_reported`` binds) at the achieved n and the planned alpha (in an
+experiment family of m metrics under Holm, the primary's threshold alpha / m). Observed or post-hoc power, computed from the
+estimate, is a monotone function of the p-value and adds nothing (Hoenig & Heisey 2001, Am Stat 55:19), so ``power_reported``
+fails a result that carries it. Pure functions over numbers: numpy and scipy only, no I/O.
 
 Each ``mde_*`` returns ``{"value", "scale", "alpha", "power", "n", ["approximation"]}``; ``value`` is on the named scale.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -121,12 +122,12 @@ def mde_rate_ratio(total1: int, total2: int, *, alpha: float = 0.05, power: floa
     )
 
 
-def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
-    """Pass when ``result["mde"]`` has a scale, alpha, power and n, its ``alpha`` is the primary's Holm threshold
-    ``alpha / m`` (m = the length of ``result["family"]``, 1 without a family: Holm's first step tests the smallest p at
-    alpha / m, Holm 1979), and its ``value`` is finite (or null with an ``approximation`` starting
-    ``not computed for <method_used>``: the default row computes no MDE), and the result carries no observed power; a run that
-    ran no test passes."""
+def power_reported(result: Mapping[str, Any], alpha: float, power: float) -> dict[str, Any]:
+    """Pass when ``result["mde"]`` has a scale, alpha, power and n, its ``power`` is the registered target power ``power``
+    (within 1e-9), its ``alpha`` is the primary's Holm threshold ``alpha / m`` (m = the length of ``result["family"]``, 1
+    without a family: Holm's first step tests the smallest p at alpha / m, Holm 1979), and its ``value`` is finite (or null
+    with an ``approximation`` starting ``not computed for <method_used>``: the default row computes no MDE), and the result
+    carries no observed power; a run that ran no test passes."""
     cid, cite = "stat.power_reported", "Hoenig & Heisey 2001 Am Stat 55:19; Goodman & Berlin 1994 Ann Intern Med 121:200"
 
     def out(status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
@@ -153,6 +154,8 @@ def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
     want = alpha / (len(family) if isinstance(family, list) and family else 1)
     if not missing and not (isinstance(mde["alpha"], (int, float)) and abs(mde["alpha"] - want) < 1e-9):
         missing = [f"alpha (the primary's Holm threshold is {want:g})"]
+    if not missing and not (_number(mde["power"]) and abs(mde["power"] - power) < 1e-9):
+        missing = [f"power (the registered target power is {power:g})"]
     return out(
         "fail" if missing else "pass",
         f"mde missing or incomplete: {', '.join(missing)}" if missing else "the MDE at the achieved n is stated",
@@ -161,6 +164,12 @@ def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
 
 
 _SIDED = ("two", "one_greater", "one_less")
+
+
+def column_alias(name: str) -> str:
+    """``data_policy.column_alias`` restated (the kernel cannot import ``ds_agents``): ``col_`` and the first 8 hex digits of
+    the UTF-8 name's SHA-256. A test that imports both pins them equal (M5b Revision 16 addendum A, B1)."""
+    return "col_" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
 
 
 def _n_control(
@@ -178,28 +187,39 @@ def _n_control(
 
 
 def power_recomputed(
-    spec: Any, *, guardrails: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
-    planned_ratios: Any, tolerance: float = 0.02,
+    spec: Any, *, guardrails: Any, metric_type: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
+    planned_ratios: Any, daily_units: Any, tolerance: float = 0.02,
 ) -> dict[str, Any]:
-    """``stat.power_recomputed`` (M5b Revision 13 C4 and its addendum A3): the registered design is the compiled params (the
-    keyword args); the spec is the executor's copy. In order:
+    """``stat.power_recomputed`` (M5b Revision 13 C4 and its addendum A3, Revision 16 and its addendum A): the registered design
+    is the compiled params (the keyword args); the spec is the executor's copy. In order:
     1. ``guardrails`` not a list (or tuple) of distinct names is ``error`` (``family_invalid``); ``planned_ratios`` that is not
        null and not a list (or tuple) of two positive finite numbers is ``error`` (``spec_invalid``, reason ``planned_ratios``:
        v2 has two arms), and one whose two entries differ is ``error`` (``ratios_need_arm_names``, as ``stat.srm``: a list
-       cannot name arms, so a v2 design is an equal allocation); a spec that is not an object, or a spec ``guardrails`` that is
-       not a list of names, is ``error`` (``spec_invalid``).
-    2. ``fail`` (``spec_disagrees_with_params``, the fields in ``details.fields``) when the spec's ``alpha``, ``power``, ``sided``
-       or ``mde`` differs from its arg (numbers by more than 1e-12), the spec's ``ratio`` differs from 1 by more than 1e-12,
-       ``set(spec.guardrails or [])`` is not ``set(guardrails)``,
-       ``metric_type`` is not ``continuous`` exactly when ``sd`` is not null, or (continuous) ``spec.sd`` differs from ``sd`` /
-       (binary) ``spec.baseline_rate`` differs from ``baseline_rate``.
+       cannot name arms, so a v2 design is an equal allocation); ``daily_units`` that is not a positive finite number is
+       ``error`` (``spec_invalid``, reason ``daily_units``); ``metric_type`` other than ``binary`` or ``continuous``, a binary
+       design with ``sd`` set, or a continuous one with ``baseline_rate`` set (or without ``sd``) is ``error``
+       (``spec_invalid``, reason ``metric_type``: the registered metric type, never ``sd``, picks the formula); a spec that is
+       not an object, or a spec ``guardrails`` that is not a list of names, is ``error`` (``spec_invalid``). A spec guardrail
+       equal to ``column_alias(g)`` of a registered guardrail ``g`` is read as ``g``, under every policy (a ``redacted``
+       design step is shown, and writes, the alias); any other name is compared as written.
+    2. ``fail`` (``spec_disagrees_with_params``, the fields in ``details.fields`` and their registered values in the message and
+       in ``details.registered``) when the spec's ``alpha``, ``power``, ``sided``, ``mde`` or ``daily_units`` differs from its
+       arg (numbers by more than 1e-12; a spec without ``daily_units`` differs), the spec's ``ratio`` differs from 1 by more
+       than 1e-12, ``set(spec.guardrails or [])`` (aliases mapped back) is not ``set(guardrails)``, the spec's
+       ``metric_type`` is not ``metric_type``, or (continuous) ``spec.sd`` differs from ``sd`` / (binary)
+       ``spec.baseline_rate`` differs from ``baseline_rate``. The design step is shown these bound args in its contract's
+       ``# Design params`` section; the registered values in this message reach only a ``local_only`` executor (a pack
+       check's message is fixed text under ``cloud_ok`` and ``redacted``).
     3. Recompute the control arm's n and pass when the spec's ``n_per_arm`` is within ``tolerance`` (relative) of it.
        n = (z_{1-alpha/(s m)} + z_power)^2 * V / mde^2 with s = 2 for ``two`` and 1 otherwise, and m = 1 + len(guardrails):
        alpha / m is the primary's Holm threshold when it carries the effect and the guardrails are null (Holm 1979);
        V = p1(1-p1) + p2(1-p2)/ratio with p2 = baseline_rate - mde for ``one_less`` and + mde otherwise (binary), or
        sd^2 (1 + 1/ratio) (continuous); ``ratio`` is treatment n over control n. A missing or invalid field is ``error``
        (``spec_invalid``), and ``n_total`` must be n_per_arm x (1 + ratio); ``sd`` 0 compiles (ParamSpec has no exclusive
-       minimum) and is refused here (``spec_invalid``, reason ``sd``)."""
+       minimum) and is refused here (``spec_invalid``, reason ``sd``).
+    4. ``fail`` when the spec's ``duration_days`` is not 7 ceil(n_total / (7 daily_units)): the required n_total (n_per_arm x
+       (1 + ratio), not the reported one, which step 3 accepts within the tolerance) at ``daily_units`` new units a day (all
+       arms together), rounded up to whole weeks (``details.duration_days_expected``)."""
     cid = "stat.power_recomputed"
     cite = "Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 Sample Size Calculations in Clinical Research sec. 4.2"
 
@@ -226,25 +246,38 @@ def power_recomputed(
             return bad("planned_ratios")
         if planned_ratios[0] != planned_ratios[1]:
             return out("error", "ratios_need_arm_names", {"error": "ratios_need_arm_names"})
+    if not (_number(daily_units) and math.isfinite(daily_units) and daily_units > 0):
+        return bad("daily_units")
+    continuous = metric_type == "continuous"
+    if metric_type not in ("binary", "continuous") or (sd is not None) != continuous or (
+            continuous and baseline_rate is not None):
+        return bad("metric_type")
     if not isinstance(spec, Mapping):
         return bad("spec")
     guards = spec.get("guardrails") or []
     if not isinstance(guards, list) or not all(isinstance(g, str) for g in guards):
         return bad("guardrails")
-    fields = [k for k, want in (("alpha", alpha), ("power", power), ("sided", sided), ("mde", mde)) if differs(k, want)]
+    aliases = {column_alias(g): g for g in guardrails}
+    guards = [aliases.get(g, g) for g in guards]                       # a redacted design writes a guardrail as its alias
+    reg = {"alpha": alpha, "power": power, "sided": sided, "mde": mde, "daily_units": daily_units, "ratio": 1,
+           "guardrails": sorted(guardrails), "metric_type": metric_type, "sd": sd,
+           "baseline_rate": baseline_rate}
+    fields = [k for k in ("alpha", "power", "sided", "mde", "daily_units") if differs(k, reg[k])]
     if _number(spec.get("ratio")) and differs("ratio", 1):                # a missing ratio stays spec_invalid (step 3)
         fields.append("ratio")
     if set(guards) != set(guardrails):
         fields.append("guardrails")
-    if (spec.get("metric_type") == "continuous") != (sd is not None):
+    if spec.get("metric_type") != metric_type:
         fields.append("metric_type")
-    elif sd is not None and differs("sd", sd):
+    elif continuous and differs("sd", sd):
         fields.append("sd")
-    elif sd is None and differs("baseline_rate", baseline_rate):
+    elif not continuous and differs("baseline_rate", baseline_rate):
         fields.append("baseline_rate")
     if fields:
-        return out("fail", f"spec_disagrees_with_params: {', '.join(fields)}", {"fields": fields})
-    kind = spec.get("metric_type")
+        shown = ", ".join(f"{k} (registered {reg[k]!r})" for k in fields)
+        details = {"fields": fields, "registered": {k: reg[k] for k in fields}}
+        return out("fail", f"spec_disagrees_with_params: {shown}", details)
+    kind = metric_type
     mde, alpha, power, ratio, n_spec = (num(k) for k in ("mde", "alpha", "power", "ratio", "n_per_arm"))
     if kind not in ("binary", "continuous") or spec.get("sided") not in _SIDED:
         return bad("metric_type or sided")
@@ -271,6 +304,12 @@ def power_recomputed(
     if n_total is None or abs(n_total - n_total_expected) > 1 + tolerance * n_total_expected:
         return out("fail", f"n_total {n_total if n_total is None else format(n_total, 'g')} is not n_per_arm x (1 + ratio) = "
                            f"{n_total_expected:g}", details)
-    if rel <= tolerance:
-        return out("pass", f"n per arm {n_spec:g} is within {tolerance:.0%} of the recomputed {n}", details)
-    return out("fail", f"n per arm {n_spec:g} differs from the recomputed {n} by {rel:.1%} (tolerance {tolerance:.0%})", details)
+    if rel > tolerance:
+        return out("fail", f"n per arm {n_spec:g} differs from the recomputed {n} by {rel:.1%} (tolerance {tolerance:.0%})",
+                   details)
+    days = 7 * math.ceil(n_total_expected / (7 * daily_units))
+    details["duration_days_expected"] = days
+    if num("duration_days") != days:
+        return out("fail", f"duration_days {spec.get('duration_days')!r} is not n_total {n_total_expected:g} at "
+                           f"{daily_units:g} units a day rounded up to whole weeks = {days}", details)
+    return out("pass", f"n per arm {n_spec:g} is within {tolerance:.0%} of the recomputed {n}; {days} days", details)

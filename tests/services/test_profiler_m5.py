@@ -307,7 +307,7 @@ def test_a_long_layout_profile_has_exactly_the_m4_keys(tmp_path):
     assert not NEW_KEYS & set(p)
     assert set(p) == {"schema_v", "input", "sha256", "media_type", "n_rows", "columns", "outcome_blind", "outcome", "arms",
                       "profiler", "image_digest"}
-    assert p["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.1.0"
+    assert p["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.3.0"
 
 
 def test_the_none_layout_profile_is_deterministic(tmp_path):

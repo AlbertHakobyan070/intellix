@@ -1,11 +1,11 @@
 ---
 name: eda.profiling
-version: 1.1.0
+version: 1.3.0
 description: Describe a dataset from its platform-built profile without touching the outcome, and restate the profiler's PII flags as entity types.
 provides:
   checks: [checks/profiling_checks.py, checks/dq_checks.py]
   templates: [templates/profile_report.md]
-loads_for: [eda.profile, stats.ab_test]
+loads_for: [eda.profile, stats.ab_test, ml.tabular_classification]
 desk: analyst.eda
 ---
 
@@ -49,3 +49,15 @@ only; the PII scan covers `sample_rows` rows per column; the leakage screen is a
 the randomisation unit repeats, so rows are not the unit of analysis; the message never prints a key value) and `dq.arms_present`
 (abort with fewer than two arms, more than `max_arms` when set (stats.ab_test sets 2: k-arm experiments are outside it), an
 empty arm or a control arm that is not an arm).
+
+## Data-quality guards (classification)
+
+`ml.tabular_classification` runs `dq.target_present` on its profile step (abort): rows with a null target are left out, and the
+target needs at least 2 classes, each with at least `min_class_count` rows (the bound is inclusive). A target column that is
+absent is the `target_missing` error. The message and details state counts only (classes, the smallest class, the classes under
+the bound), never a class label.
+
+It then runs `dq.target_categorical` (abort, `allowed: [binary, multiclass]`): the profiler's `target.type` must be one of
+`allowed`, so a continuous target (a float with a fractional value, or a numeric column with more levels than the profiler's
+multiclass bound) is refused before any table picks a classifier; the message names the type and points to
+`ml.tabular_regression`. A null type is `target_missing`, an empty or non-string `allowed` is `spec_invalid`.

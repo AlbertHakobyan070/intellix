@@ -47,9 +47,14 @@ def profile(sha256: str, *, pii: tuple[str, ...] = ("email",), arms: dict | None
     return json.dumps(doc).encode()
 
 
-def preview_doc(sha256: str, *, masked: tuple[str, ...] = ("email",), rows: list | None = None) -> bytes:
+def preview_doc(sha256: str, *, masked: tuple[str, ...] = ("email",), rows: list | None = None, n_rows: int = 50) -> bytes:
+    """A TablePreviewDoc (M7 section 32.8): the first 25 `rows` are its head (numbered from 1), the rest its tail (ending at
+    `n_rows`)."""
     rows = [["***", str(n)] for n in range(3)] if rows is None else rows
-    return json.dumps({"sha256": sha256, "columns": ["email", "amount"], "masked": list(masked), "rows": rows}).encode()
+    head = [{"n": k + 1, "cells": r} for k, r in enumerate(rows[:25])]
+    tail = [{"n": n_rows - len(rows[25:]) + k + 1, "cells": r} for k, r in enumerate(rows[25:])]
+    return json.dumps({"sha256": sha256, "columns": ["email", "amount"], "masked": list(masked), "n_rows": n_rows,
+                       "head": head, "tail": tail}).encode()
 
 
 TABLE = f"email,amount\n{SENTINEL}@example.com,3\n".encode()
@@ -231,7 +236,8 @@ async def test_the_sentinel_and_kind_matrix_refuses_what_section_4_withholds(api
     world.bind(run, "preview", preview_doc(hashlib.sha256(TABLE).hexdigest()), "table_preview.json", "application/json",
                step="profiler.preview", inputs=[["data", hashlib.sha256(TABLE).hexdigest()]])
     preview = (await api.call("GET", f"/api/artifacts/{table}/preview")).json
-    assert preview["withheld"] is None and preview["rows"] == [["***", "0"], ["***", "1"], ["***", "2"]]
+    assert preview["withheld"] is None and preview["tail"] == []
+    assert preview["head"] == [{"n": 1, "cells": ["***", "0"]}, {"n": 2, "cells": ["***", "1"]}, {"n": 3, "cells": ["***", "2"]}]
     assert [(c["name"], c["pii"], c["masked"]) for c in preview["columns"]] == [("email", True, True), ("amount", False, False)]
     await api.refused(table)
     # without a profile: no preview and no download
@@ -290,6 +296,28 @@ async def test_cloud_ok_blob_input_withheld(api, world):
     assert not api.leaked()
 
 
+async def test_cloud_ok_names_only_the_fields_its_viewer_would_carry_in_withheld(api, world):
+    # F5 (the owner's session of 2026-11-26): a flagged cloud_ok table named content_url, html and verify as withheld,
+    # three fields a table never carries; the viewer's own fields only, while redacted keeps naming all four
+    world.project("demo")
+    world.project("red", "redacted")
+    run, red = world.run(1, "demo"), world.run(2, "red", "redacted")
+    table = world.bind(run, "table", TABLE, "dataset.tabular", "text/csv")
+    world.profiled(run, TABLE)
+    view = await api.view(table)
+    assert (view["viewer"], view["download_url"], view["withheld"]) == ("table", None, ["download_url"])
+    # the flagged bytes collected under other kinds (O-1): refused, each naming what its viewer would have carried
+    figure = world.bind(run, "figure", TABLE, "figure.png", "image/svg+xml")
+    assert (await api.view(figure))["withheld"] == ["content_url", "download_url"]
+    notebook = world.bind(run, "nb", TABLE, "notebook.ipynb", "application/x-ipynb+json")
+    assert (await api.view(notebook))["withheld"] == ["download_url", "html"]
+    report = world.bind(run, "report", TABLE, "report.md", "text/markdown")
+    assert (await api.view(report))["withheld"] == ["download_url", "html", "verify"]
+    red_table = world.bind(red, "table", TABLE, "dataset.tabular", "text/csv")
+    assert (await api.view(red_table))["withheld"] == ["content_url", "download_url", "html", "verify"]
+    assert not api.leaked()
+
+
 async def test_profile_never_served_raw(api, world):
     world.project("demo")
     run = world.run(1, "demo")
@@ -314,7 +342,7 @@ def _unmasked_preview(world: World, run: str, table: bytes) -> None:
 async def _no_preview(api: Api, ref: str) -> None:
     await api.refused(ref)
     preview = (await api.call("GET", f"/api/artifacts/{ref}/preview")).json
-    assert (preview["withheld"], preview["rows"]) == ("no_preview", [])
+    assert (preview["withheld"], preview["head"], preview["tail"]) == ("no_preview", [], [])
     assert not api.leaked()
 
 

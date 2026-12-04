@@ -27,11 +27,17 @@ Contract:
   the upload (409 "sha256 differs: send the file again"), the hash and the project (`project_id`, else `projects.default`
   read now) go into `<id>.json`, then `<id>/` is made (`after_mkdir`) and the `.part` renamed into it (`after_rename`);
   4.4 the `ingest` command (`core.SQL_INSERT`; kind `ingest`, run null, actor `console:<owner>`, dedupe
-  `api:upload:<id>`, `Ingest(source="upload", ...)`, section 7.2) and 202 `Accepted`. A crash at any point is recovered by
+  `api:upload:<id>`, `Ingest(source="upload", ...)`, section 7.2; `staged` copied from the request, section 32's note of
+  2026-11-26) and 202 `Accepted`. A crash at any point is recovered by
   a retried finish or by `sweep`.
 - `GET /api/uploads/{id}` is `UploadOut` from the files (plus the command's id once finished). `UploadOut.file.ref` is
   null and named `file.ref` when the effective policy is `local_only`: `effective_policy(project, sha256=hex)`, by the
   project alone while nothing binds the hash yet, and `local_only` for an unknown project (fail closed; C6-1).
+  A finished upload's `columns` (section 32.11, the lead's note of 2026-11-26) are `core._profiled_columns` over the input
+  intake binds the file to (`core._file_inputs`), each a `ColumnChoice` as a question field lists it (a flagged column's
+  alias and `core.HIDDEN_COLUMN` under `redacted`); `columns_state` is `listed`, `not_profiled` (no profile: a staged
+  upload has none) or `withheld:local_only` (under that same policy; no profile read). The profile only: no row is read and
+  no event is written (no `data.rows_viewed`). An open upload has none and `columns_state` null.
 - `DELETE /api/uploads/{id}` removes an open upload (204); a finished one is 409.
 - `sweep(deps)` (section 7.1 step 6), at the start and every `SWEEP_S` through `setup(app)`'s cleanup context: an open
   upload older than `upload_ttl_s` is deleted; a finished one with no command gets step 4.4; a finished one whose command
@@ -64,7 +70,7 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError
 
 from ds_agents.api import DEPS, ApiDeps, auth, policy
-from ds_agents.api.models import DataPolicy, UploadFile, UploadIn, UploadOut
+from ds_agents.api.models import ColumnChoice, DataPolicy, UploadFile, UploadIn, UploadOut
 from ds_agents.api.routes import core
 from ds_agents.api.server import ApiFailure
 from ds_agents.config import paths
@@ -72,6 +78,7 @@ from ds_agents.engine.state import _ulid_shaped
 from ds_agents.gateway.inbox import safe_name
 from ds_agents.payloads import DROP_MEDIA_TYPES, Ingest, RunFile
 from ds_agents.plan.ir import PROJECT_ID, Frozen
+from ds_agents.policy.data_policy import column_alias
 
 __all__ = ["CHUNK_BYTES", "SWEEP_S", "after_mkdir", "after_rename", "routes", "run_files", "setup", "sweep", "upload_id"]
 
@@ -254,19 +261,36 @@ async def _out(conn: AsyncConnection, deps: ApiDeps, uid: str, meta: dict[str, A
                finished: bool) -> UploadOut:
     request = meta["request"]
     expires_at = datetime.fromisoformat(meta["created_at"]) + timedelta(seconds=deps.config.upload_ttl_s)
-    command_id, file, withheld = None, None, ()
+    command_id, file, withheld, columns, columns_state = None, None, (), (), None
     if finished:
         found = await (await conn.execute(core.SQL_DEDUPE, (f"api:upload:{uid}",))).fetchone()
         command_id = None if found is None else found[0]
         stored, sha256, project_id = meta["stored"], meta["sha256"], meta["project_id"]
         ref: str | None = f"art://{project_id}/sha256/{sha256}"
-        if await _ref_policy(conn, project_id, sha256) == "local_only":
+        effective = await _ref_policy(conn, project_id, sha256)
+        if effective == "local_only":
             ref, withheld = None, ("file.ref",)                          # C6-1
         file = UploadFile(ref=ref, file_name=request["file_name"], media_type=_media_type(stored),
                           size_bytes=request["size_bytes"])
+        columns, columns_state = await _columns(conn, project_id, effective, file, sha256)
     return UploadOut(upload_id=uid, file_name=request["file_name"], size_bytes=request["size_bytes"], received=received,
                      status="finished" if finished else "open", expires_at=expires_at, command_id=command_id, file=file,
-                     withheld=withheld)
+                     withheld=withheld, columns=columns, columns_state=columns_state)
+
+
+async def _columns(conn: AsyncConnection, project_id: str, effective: DataPolicy, file: UploadFile,
+                   sha256: str) -> tuple[tuple[ColumnChoice, ...], core._ColumnsState]:
+    """A finished upload's `columns` and `columns_state` (see the module's contract): its profile's names, never its rows."""
+    if effective == "local_only":
+        return (), "withheld:local_only"
+    run_file = RunFile(ref=f"art://{project_id}/sha256/{sha256}", file_name=file.file_name, media_type=file.media_type,
+                       size_bytes=file.size_bytes)
+    found = await core._profiled_columns(conn, project_id, core._file_inputs([run_file]), effective)
+    if found is None:
+        return (), "not_profiled"
+    return tuple(ColumnChoice(input=name, value=column_alias(column) if alias else column,
+                              label=core.HIDDEN_COLUMN if alias else column, dtype=dtype)
+                 for name, column, dtype, alias in found), "listed"
 
 
 def _media_type(stored: str) -> str:
@@ -278,7 +302,8 @@ async def _insert(conn: AsyncConnection, deps: ApiDeps, uid: str, meta: dict[str
     request, stored, dedupe_key = meta["request"], meta["stored"], f"api:upload:{uid}"
     command = Ingest(source="upload", inbox_path=f"uploads/{uid}/{stored}", file_name=request["file_name"],
                      size_bytes=request["size_bytes"], sha256=meta["sha256"], media_type=_media_type(stored),
-                     project_id=meta["project_id"], caption=request.get("request") or "")
+                     project_id=meta["project_id"], caption=request.get("request") or "",
+                     staged=request.get("staged", False))                # New's attachment: no data card run (§32)
     actor = f"console:{deps.config.owner_id}"                            # section 3.1: the api's actor, an ingest's included
     row = await (await conn.execute(core.SQL_INSERT, ("ingest", None, Jsonb(command.model_dump(mode="json")), actor,
                                                       dedupe_key))).fetchone()

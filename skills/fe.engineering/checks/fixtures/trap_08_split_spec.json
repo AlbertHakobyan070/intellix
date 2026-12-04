@@ -1,0 +1,30 @@
+{
+ "checks": [],
+ "embargo": null,
+ "fold_assignment_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+ "group_column": null,
+ "holdout": "random_or_stratified_20pct",
+ "holdout_fingerprint": "950420799804277b0f0caaf418749c4d177b11cca99c00e9d313a02c251b7e3f",
+ "holdout_fingerprint_basis": {
+  "form": "holdout",
+  "key": "customer_id",
+  "key_type": "str",
+  "n_folds": null,
+  "n_holdout": 400,
+  "n_purged": 0,
+  "repeat": null,
+  "repeats": null,
+  "v": 1
+ },
+ "method_choice": {
+  "rule_id": "default"
+ },
+ "n_splits": 5,
+ "repeats": 1,
+ "schema_version": 1,
+ "scheme": "stratified_kfold",
+ "seed": 8,
+ "stratify_column": "churned",
+ "time_column": null,
+ "tuning": "nested"
+}

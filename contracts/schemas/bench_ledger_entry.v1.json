@@ -1,0 +1,65 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "bench_run_id": {
+      "pattern": "^bench_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Bench Run Id",
+      "type": "string"
+    },
+    "deviation": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "minLength": 10,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deviation"
+    },
+    "git_sha": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Git Sha",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 300,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+    },
+    "suites": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Suites",
+      "type": "array"
+    },
+    "time": {
+      "format": "date-time",
+      "title": "Time",
+      "type": "string"
+    },
+    "who": {
+      "enum": [
+        "owner",
+        "lead"
+      ],
+      "title": "Who",
+      "type": "string"
+    }
+  },
+  "required": [
+    "time",
+    "bench_run_id",
+    "git_sha",
+    "suites",
+    "reason",
+    "who"
+  ],
+  "title": "LedgerEntry",
+  "type": "object"
+}

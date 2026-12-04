@@ -23,6 +23,15 @@ Contract:
   `core.runs.data_policy` as `run_policy`; C7-2), `plan_ir_view`, `check_detail` and `cell_view`. What a policy withholds
   is null and named in `withheld` in section 4's spelling (ruling 21 for `StepDetail`). What `local_only` withholds of a
   cell or a check is not read from the CAS at all.
+- §32.15 B.3 (UX-9): under `redacted`, `GET /api/runs/{run}/plan` (its `ir` and its `gate` alike) and `GET /api/gates/gate_...`
+  of a plan gate show the names `_hidden_names` reads (the flagged columns of the revision's inputs, as the gate fields alias
+  them) as their `column_alias`; the stored plan and payload keep the real names.
+- §32.16 C.9 (UX-8): a plan gate, from `GET /api/gates/gate_...` and in `GET /api/runs/{run}/plan` alike (`_plan_gate_view`),
+  adds `body.params`, its revision's `ir.params` (the plan Edit's current values; the gate route reads them with the inputs
+  by `_GATE_INPUTS`), through `plan_ir_view` (the aliases above under `redacted`); under `local_only` nothing more is read
+  and `body.params` is named in `withheld`. The stored payload, its digest
+  and its tag do not change. A question's `default_label` for a default with no stored option (a required typed param's
+  `not_sure`) is `gate_cards.option_label`'s, the fixed sentence, never the raw id.
 - M7-D10: `GateView.payload_sha256` is the hex of `HMAC_SHA256(k_gate, <the row's payload_sha256 as ASCII>)` with
   `k_gate = tag_key.derive(config.tag_key, tag_key.GATE)`, under every policy on one code path (`_tag`); no answer
   holds a gate's plain digest.
@@ -39,12 +48,36 @@ Contract:
   each `RunFile` taken from the upload's `ingest` command as recorded; its refusal (400 naming `project_id` or
   `uploads.<i>`, 409 for an ingest still pending) is (2). A key whose earlier command cannot be matched to every named
   upload is 409, so a key never replays a command without the files the request names (FC-3).
+- `POST /api/runs` and `POST /api/requests/dry_run` with a pin (§32.6; ADR-0018 3.2): `cookbook` names a `stable`,
+  `tier_min: T1` cookbook of the mounted catalogue, else 400 naming `cookbook`; with a cookbook a `tier` other than null or
+  `T1` is 400 naming `tier`; `params` without `cookbook` is the model's 400 naming `params`. A run's refusals come before
+  any query. `StartRun` carries `cookbook` and `params`, each `params` value of a column type (the pinned cookbook's
+  `ParamSpec`) mapped back as §32.4 says over the named uploads' profiles, under the project's `redacted` only. A pinned dry
+  run runs no rules: tier `T1`, `confidence` null, `cookbooks` the pin, the T1 cap.
 - `POST /api/runs/{run}/fork` is 503 `unavailable` after its request is validated: no handler serves `fork` (M7-D9).
 - `POST /api/gates/{id}` (M7-D10): a gate takes a decision and a batch an `answer`, else 400 naming `action`. A gate's
   posted `payload_sha256` is compared with the row's tag by `hmac.compare_digest` before (1), under any key: any other
   value, the plain digest included, is 409 (`STALE`) and nothing is written or looked up; the command carries the row's
   own digest. For a new key, a gate whose `status != 'open'` is 409 (`CLOSED`) and a hidden one 409 (`HIDDEN`); a batch
   with no open item is `CLOSED`, and one whose open items are all hidden is `HIDDEN`.
+- `GET /api/gates/<batch>`'s `QuestionView.field` (§32.3; ADR-0018 1.2) is built only from the stored row (`ask`, `options`,
+  `default_option`): no catalogue is read, so a later cookbook version changes nothing an open question shows; an `ask`-null
+  row has none. A type that takes columns (`COLUMN_TYPES`) lists the columns of the run's current plan revision's inputs of a
+  `PROFILED_KINDS` kind (while that revision binds none, as during intake and planning, the inputs intake binds the files of
+  `core.runs.request` to: names by `intake.input_names`, kinds by `kind_for`; §32.15 B.6), input by input in name order,
+  each in profile order from `artifacts.preview.profile_of`'s profile:
+  `local_only` lists none and reads nothing (`withheld:local_only`); no profile for any input is `not_profiled`. Under
+  `redacted` a column that any profile of its blob flags, or every column when a profile of the blob did not read back (fail
+  closed), is shown as `data_policy.column_alias(name)` with `HIDDEN_COLUMN`, and so is each such name in the `answer.value`
+  (a string or list elements) of an item of that type: the stored answer holds the real name the POST mapped back.
+- §32.4: under `redacted` only, a posted string (or list element) that begins `col_` is mapped back before the command is
+  built: on `POST /api/gates/<batch>` for a `values` item whose stored `ParamAsk.type` takes columns, over the inputs the
+  field lists (the run's current plan inputs, else its request's files); on a gate's `edit` for a
+  `changes.params.<cookbook>.<param>` whose type in the mounted catalogue takes columns, over the inputs of the gate's own
+  plan revision (a plan gate's revision is not the current one yet). The flagged names F
+  and the shown names A are read as the field lists them; an alias of exactly one name of F that is not in A becomes that
+  name; an alias of two names of F, or of one that is also in A, is 400 `bad_request` `column_ref_ambiguous: <field path>` and
+  nothing is written; any other value passes unchanged. A post with no such value reads nothing more than before.
 - No message of a write holds a data value, a digest, a tag or a key.
 - `GET /api/commands/{id}` shows only a command whose actor is `console:<owner id>`; any other id answers as one that
   does not exist (C6-2). An `internal_error` result's message is `""` and named unless the command's effective policy is
@@ -79,10 +112,10 @@ from aiohttp import web
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from ds_agents import tag_key
-from ds_agents.agents.intake import rules_classification
+from ds_agents.agents.intake import input_names, kind_for, rules_classification
 from ds_agents.api import DEPS, ApiDeps, policy
 from ds_agents.api.auth import is_local
 from ds_agents.api.models import (
@@ -94,11 +127,13 @@ from ds_agents.api.models import (
     CellRow,
     CheckCounts,
     CheckRow,
+    ColumnChoice,
     CommandView,
     DataPolicy,
     DryRunIn,
     DryRunOut,
     Estimate,
+    FieldView,
     ForkIn,
     GateActionIn,
     GateView,
@@ -119,17 +154,20 @@ from ds_agents.api.models import (
     StartRunIn,
     StepDetail,
     StepRow,
+    ValueChoice,
     WaitingItem,
 )
 from ds_agents.api.server import ApiFailure
+from ds_agents.artifacts import preview
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.budget.kinds import LedgerKind, load_ledger_kinds
 from ds_agents.budget.reservation import quantity
 from ds_agents.checks.models import ChecksReport
 from ds_agents.config import paths
-from ds_agents.engine.program import QuestionItem
+from ds_agents.engine.program import ParamAsk, QuestionAsk, QuestionItem, StepFailedAsk
+from ds_agents.engine.questions import COLUMN_TYPES
 from ds_agents.events.listen import EventRow
-from ds_agents.gateway.gate_cards import item_name
+from ds_agents.gateway.gate_cards import failure_sentence, item_name, option_label
 from ds_agents.health.status import ComponentHealth, read_health
 from ds_agents.ids import run_id_for_command
 from ds_agents.payloads import (
@@ -140,15 +178,17 @@ from ds_agents.payloads import (
     CommandResult,
     Continue,
     GateDecisionCommand,
+    RunFile,
     StartRun,
 )
 from ds_agents.plan.canonical import digest as canonical_digest
 from ds_agents.plan.catalogue import Catalogue, load_catalogue
 from ds_agents.plan.content import ContentError
-from ds_agents.plan.ir import GATE_ID, RUN_ID, STEP_ID, Frozen, PlanRevision, ProjectIdStr, RunIdStr, Step, Tier
+from ds_agents.plan.ir import GATE_ID, RUN_ID, STEP_ID, Frozen, Json, PlanRevision, ProjectIdStr, RunIdStr, Step, Tier
+from ds_agents.policy.data_policy import PROFILED_KINDS, column_alias
 
-__all__ = ["CLOSED", "HIDDEN", "SQL_BATCH_STATE", "SQL_DEDUPE", "SQL_GATE_STATE", "SQL_INSERT", "SQL_SETTING", "STALE",
-           "home_view", "routes"]
+__all__ = ["CLOSED", "COLUMN_TYPES", "HIDDEN", "HIDDEN_COLUMN", "SQL_BATCH_STATE", "SQL_DEDUPE", "SQL_GATE_STATE", "SQL_INSERT",
+           "SQL_SETTING", "STALE", "home_view", "routes"]
 
 log = logging.getLogger("ds_agents.api")
 routes = web.RouteTableDef()
@@ -304,15 +344,17 @@ async def _effective(conn: AsyncConnection, project_id: str, run_id: str | None 
 # --- run cards ---------------------------------------------------------------------------------------------------------------
 
 # usd: core.run_spend (commits); reserved: the run's open llm_usd reservations (core.ledger_open); needs: open, unhidden
-# gates plus batches with an open, unhidden question (section 3.3; a hidden row counts nowhere, M3b section 8.8).
+# gates plus batches with an open, unhidden question (section 3.3; a hidden row counts nowhere, M3b section 8.8), and 0 for a
+# terminal run: the predicate `_waiting` reads (L-155), so a card and the waiting list never disagree.
 _CARDS = f"""
 SELECT r.id, r.title, r.tier, r.project_id, r.status, r.origin, r.data_policy, p.data_policy, r.created_at, r.updated_at,
        r.finished_at, r.budget, r.request ->> 'text', r.current_revision, r.last_seq,
        coalesce((SELECT s.usd FROM core.run_spend s WHERE s.run_id = r.id), 0),
        coalesce((SELECT sum(o.qty) FROM core.ledger_open o WHERE o.run_id = r.id AND o.kind = 'llm_usd'), 0),
+       CASE WHEN r.status IN {_TERMINAL} THEN 0 ELSE
        (SELECT count(*) FROM core.gates g WHERE g.run_id = r.id AND g.status = 'open' AND g.hidden_at IS NULL)
        + (SELECT count(DISTINCT q.batch_id) FROM core.questions q
-           WHERE q.run_id = r.id AND q.status = 'open' AND q.hidden_at IS NULL)
+           WHERE q.run_id = r.id AND q.status = 'open' AND q.hidden_at IS NULL) END
   FROM core.runs r JOIN core.projects p ON p.id = r.project_id
  WHERE (%(run)s::text IS NULL OR r.id = %(run)s)
    AND (%(status)s::text IS NULL OR CASE %(status)s::text WHEN 'active' THEN r.status NOT IN {_TERMINAL}
@@ -346,23 +388,29 @@ def _card(row: tuple, effective: DataPolicy | None = None) -> RunCard:
         needs_you=needs_you)
 
 
-_WAITING_GATES = """
+# a run that is not terminal: a resumable cancel keeps its open gates and questions for /continue (M3a-D29), and the rows a
+# cancel left open before L-155 are never shown either (this read is their repair: cancelling them would break /continue)
+_LIVE_RUN = f"SELECT r.id FROM core.runs r WHERE r.status NOT IN {_TERMINAL}"
+_WAITING_GATES = f"""
 SELECT g.id, g.run_id, g.kind, coalesce(g.payload ->> 'title', ''), g.step_id, g.created_at, g.deadline_at
   FROM core.gates g
- WHERE g.status = 'open' AND g.hidden_at IS NULL AND (%(run)s::text IS NULL OR g.run_id = %(run)s)"""
+ WHERE g.status = 'open' AND g.hidden_at IS NULL AND (%(run)s::text IS NULL OR g.run_id = %(run)s)
+   AND g.run_id IN ({_LIVE_RUN})"""
 # a batch with an open, unhidden question: its first question (by id, the order every card uses), when it opened, and
 # the earliest deadline of what is still open
-_WAITING_BATCHES = """
+_WAITING_BATCHES = f"""
 SELECT q.batch_id, q.run_id, (array_agg(q.question ORDER BY q.id))[1], (array_agg(q.step_id ORDER BY q.id))[1],
        min(q.created_at), min(q.deadline_at) FILTER (WHERE q.status = 'open' AND q.hidden_at IS NULL)
   FROM core.questions q
  WHERE q.batch_id IN (SELECT o.batch_id FROM core.questions o
-                       WHERE o.status = 'open' AND o.hidden_at IS NULL AND (%(run)s::text IS NULL OR o.run_id = %(run)s))
+                       WHERE o.status = 'open' AND o.hidden_at IS NULL AND (%(run)s::text IS NULL OR o.run_id = %(run)s)
+                         AND o.run_id IN ({_LIVE_RUN}))
  GROUP BY q.batch_id, q.run_id"""
 
 
 async def _waiting(conn: AsyncConnection, run: str | None = None) -> tuple[WaitingItem, ...]:
-    """What waits for the owner, oldest first: open gates and batches with an open question; hidden rows never."""
+    """What waits for the owner, oldest first: open gates and batches with an open question; hidden rows and the items of a
+    terminal run never."""
     gates = await (await conn.execute(_WAITING_GATES, {"run": run})).fetchall()
     batches = await (await conn.execute(_WAITING_BATCHES, {"run": run})).fetchall()
     items = [WaitingItem(object="gate", id=gate, run_id=run_id, gate_kind=kind, title=title, step_id=step_id,
@@ -464,16 +512,31 @@ async def dry_run(request: web.Request) -> web.Response:
         if not isinstance(project, str):                                 # no default project is set
             raise _not_found("project")
         data_policy = await _effective(conn, project, what="project")
+    catalogue = await _mounted()
+    if body.cookbook is not None:                                        # §32.6: a pin runs no rules
+        _pin(catalogue, body.cookbook)
+        tier, confidence, cookbooks = "T1", None, (body.cookbook,)
+    else:
+        found = rules_classification(body.text, body.attachments, catalogue)     # pure: the rules and match_candidates only
+        tier, confidence, cookbooks = found.tier, found.confidence, tuple(c.id for c in found.cookbook_candidates)
+    return _json(DryRunOut(
+        tier=tier, confidence=confidence, cookbooks=cookbooks, missing_params=(), data_policy=data_policy,
+        estimate=Estimate(cap_usd=float(_kinds()["llm_usd"].caps[tier]), eta_p50_s=None, eta_p80_s=None, eta_source=None)))
+
+
+async def _mounted() -> Catalogue:
+    """The mounted catalogue (section 8.1), read once per process in a worker thread; 503 when it is not mounted."""
     try:
-        catalogue = await asyncio.to_thread(_load_catalogue, paths().cookbooks.parent)
+        return await asyncio.to_thread(_load_catalogue, paths().cookbooks.parent)
     except ContentError:
         raise ApiFailure("unavailable", "the cookbook catalogue is not mounted") from None
-    found = rules_classification(body.text, body.attachments, catalogue)     # pure: the rules and match_candidates only
-    return _json(DryRunOut(
-        tier=found.tier, confidence=found.confidence, cookbooks=tuple(c.id for c in found.cookbook_candidates),
-        missing_params=(), data_policy=data_policy,
-        estimate=Estimate(cap_usd=float(_kinds()["llm_usd"].caps[found.tier]), eta_p50_s=None, eta_p80_s=None,
-                          eta_source=None)))
+
+
+def _pin(catalogue: Catalogue, cookbook: str) -> None:
+    """§32.6: a pinned cookbook is a `stable`, `tier_min: T1` one of the mounted catalogue, else 400 naming `cookbook`."""
+    loaded = catalogue.cookbooks.get(cookbook)
+    if loaded is None or loaded.spec.status != "stable" or loaded.spec.tier_min != "T1":
+        raise _fields(["cookbook"])
 
 
 # --- GET /api/projects (R3-2) ------------------------------------------------------------------------------------------------
@@ -640,8 +703,19 @@ _PLAN_GATE = (_GATES + "WHERE g.run_id = %s AND g.revision = %s AND g.kind = 'pl
               "ORDER BY g.created_at DESC, g.id DESC LIMIT 1")               # the revision's plan gate, the newest
 _BATCH_ITEMS = """
 SELECT q.id, q.run_id, q.step_id, q.question, q.options, q.default_option, q.consequence, q.status, q.hidden_at IS NOT NULL,
-       q.answer, q.deadline_at, r.project_id
+       q.answer, q.deadline_at, r.project_id, q.ask
   FROM core.questions q JOIN core.runs r ON r.id = q.run_id WHERE q.batch_id = %s ORDER BY q.id"""
+# §32.3-§32.4: the inputs of the run's current plan revision; of a gate's own revision, with the run's project
+_RUN_INPUTS = ("SELECT p.ir -> 'inputs' FROM core.runs r JOIN core.plan_revisions p ON p.run_id = r.id "
+               "AND p.revision = r.current_revision WHERE r.id = %s")
+_GATE_INPUTS = ("SELECT p.ir -> 'inputs', r.project_id, p.ir -> 'params' FROM core.gates g JOIN core.runs r ON r.id = g.run_id "
+                "JOIN core.plan_revisions p ON p.run_id = g.run_id AND p.revision = g.revision WHERE g.id = %s")
+_BATCH_ASKS = ("SELECT q.id, q.question, q.ask, r.project_id FROM core.questions q JOIN core.runs r ON r.id = q.run_id "
+               "WHERE q.batch_id = %s ORDER BY q.id")
+_RUN_FILES = "SELECT request -> 'files' FROM core.runs WHERE id = %s"            # §32.15 B.6: before the plan binds inputs
+HIDDEN_COLUMN = "personal-data column (name hidden)"
+_ASK: TypeAdapter[ParamAsk | StepFailedAsk] = TypeAdapter(QuestionAsk)
+_ColumnsState = Literal["listed", "not_profiled", "withheld:local_only"]
 
 
 def _tag(deps: ApiDeps, digest: str) -> str:
@@ -651,16 +725,125 @@ def _tag(deps: ApiDeps, digest: str) -> str:
     return hmac.new(k_gate, digest.encode("ascii"), "sha256").hexdigest()
 
 
-def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy) -> GateView:
+def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy, names: frozenset[str] = frozenset()) -> GateView:
     """A `_GATE_COLUMNS` row (with the run's project and its own policy) as section 4 shows it: the tag, never the plain
-    digest (M7-D10; C6-1)."""
+    digest (M7-D10; C6-1); a plan gate's names in `names` as their alias under `redacted` (§32.15 B.3)."""
     (gate_id, run_id, kind, status, hidden, payload, digest, default_action, deadline_at, created_at, decided_by, decided_at,
      _project_id, run_policy) = row
-    shown, withheld = policy.gate_payload_view(payload, effective, run_policy=run_policy)     # the run's own copy (C7-2)
+    shown, withheld = policy.gate_payload_view(payload, effective, run_policy=run_policy,     # the run's own copy (C7-2)
+                                               hidden=names)
     return GateView(
         gate_id=gate_id, run_id=run_id, kind=kind, status=status, hidden=hidden, payload=shown,
         payload_sha256=_tag(deps, digest), default_action=default_action,
         deadline_at=deadline_at, created_at=created_at, decided_by=decided_by, decided_at=decided_at, withheld=withheld)
+
+
+def _plan_gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy, names: frozenset[str], params: Json) -> GateView:
+    """A plan gate's `_gate_view` with §32.16 C.9's `body.params`, its revision's `ir.params` (None: not read, none shown)
+    through `plan_ir_view` with `names`; under `local_only` none, and `body.params` named in `withheld`."""
+    view = _gate_view(row, deps, effective, names)
+    if effective == "local_only":
+        return view.model_copy(update={"withheld": (*view.withheld, "body.params")})
+    body = view.payload.get("body")
+    if params is None or not isinstance(body, dict):
+        return view
+    shown = policy.plan_ir_view({"params": params}, effective, hidden=names)["params"]
+    return view.model_copy(update={"payload": {**view.payload, "body": {**body, "params": shown}}})
+
+
+async def _profiled_columns(conn: AsyncConnection, project_id: str, inputs: Json,
+                            effective: DataPolicy) -> list[tuple[str, str, str, bool]] | None:
+    """(input, column name, dtype, shown as its alias) of every profiled input, input by input, in profile order; None when
+    no input has a profile. Not for `local_only` (its columns are withheld unread)."""
+    profiled = [i for i in inputs or () if i["kind"] in PROFILED_KINDS]
+    cas = LocalCas(paths().cas) if profiled else None
+    found: list[tuple[str, str, str, bool]] | None = None
+    for item in profiled:
+        own, flagged, intact = await preview.profile_of(conn, cas, project_id=project_id, sha256=item["sha256"])
+        if own is None:
+            continue
+        found = found or []
+        found += [(item["name"], c["name"], c["dtype"], effective == "redacted" and (not intact or c["name"] in flagged))
+                  for c in own[1]["columns"]]
+    return found
+
+
+async def _hidden_names(conn: AsyncConnection, project_id: str, inputs: Json, effective: DataPolicy) -> frozenset[str]:
+    """§32.15 B.3: under `redacted`, the column names of `inputs`' profiles that the gate fields show as their alias (the plan
+    api's alias set); empty, with nothing read, under any other policy."""
+    if effective != "redacted":
+        return frozenset()
+    listed = await _profiled_columns(conn, project_id, inputs, effective) or []
+    return frozenset(column for _, column, _, alias in listed if alias)
+
+
+def _file_inputs(files: Iterable[RunFile]) -> list[dict[str, str]]:
+    """The run inputs intake binds `files` to (`name`, `kind`, `sha256`; agents/intake.py `_t1_select`), sorted by name as
+    a plan's inputs are."""
+    files = list(files)
+    names = input_names([f.file_name for f in files])
+    return sorted(({"name": name, "kind": kind_for(f.media_type), "sha256": f.ref.rsplit("/", 1)[-1]}
+                   for name, f in zip(names, files, strict=True)), key=lambda i: i["name"])
+
+
+async def _question_inputs(conn: AsyncConnection, run_id: str) -> Json:
+    """§32.3's inputs of a run's question: the current plan revision's; while it binds none (intake and planning run on the
+    bootstrap revision), the inputs of `core.runs.request`'s files (§32.15 B.6)."""
+    row = await (await conn.execute(_RUN_INPUTS, (run_id,))).fetchone()
+    if row is not None and row[0]:
+        return row[0]
+    found = await (await conn.execute(_RUN_FILES, (run_id,))).fetchone()
+    return _file_inputs(RunFile.model_validate(f) for f in (found[0] if found is not None and found[0] else ()))
+
+
+async def _run_columns(conn: AsyncConnection, run_id: str, project_id: str,
+                       effective: DataPolicy) -> tuple[tuple[ColumnChoice, ...], _ColumnsState, frozenset[str]]:
+    """§32.3's `columns` and `columns_state` of a run's question, with the names it shows as their alias (§32.4)."""
+    if effective == "local_only":
+        return (), "withheld:local_only", frozenset()
+    found = await _profiled_columns(conn, project_id, await _question_inputs(conn, run_id), effective)
+    if found is None:
+        return (), "not_profiled", frozenset()
+    return tuple(ColumnChoice(input=name, value=column_alias(column) if alias else column,
+                              label=HIDDEN_COLUMN if alias else column, dtype=dtype)
+                 for name, column, dtype, alias in found), "listed", frozenset(c for _, c, _, alias in found if alias)
+
+
+def _shown_answer(answer: Json, ask: ParamAsk | StepFailedAsk | None, hidden: frozenset[str]) -> Json:
+    """A stored answer as §32.4 shows it: a column answer's names in `hidden` (aliased under `redacted`) as their alias, the
+    way the field lists them; any other answer as stored."""
+    if not hidden or not _takes_columns(ask) or not isinstance(answer, dict):
+        return answer
+
+    def shown(value: Json) -> Json:
+        return column_alias(value) if isinstance(value, str) and value in hidden else value
+    value = answer.get("value")
+    return answer | {"value": [shown(v) for v in value] if isinstance(value, list) else shown(value)}
+
+
+def _field(ask: ParamAsk | StepFailedAsk | None, options: list[dict[str, str]], default: str | None,
+           columns: tuple[tuple[ColumnChoice, ...], _ColumnsState, frozenset[str]] | None) -> FieldView | None:
+    """§32.3's `FieldView` of a stored row; `columns` is the run's (read when a type of the batch takes them)."""
+    if ask is None:
+        return None
+    labels = {o["id"]: o["label"] for o in options}
+    common = {"values": tuple(ValueChoice(value=o["id"], label=o["label"]) for o in options), "default": default,
+              "default_label": None if default is None else labels[default] if default in labels
+              else option_label(QuestionItem("", "", ask=ask), default)}                  # §32.16 C.9: not_sure's sentence
+    if isinstance(ask, StepFailedAsk):
+        technical = ask.failure + (" short of " + " and ".join(ask.short_of) if ask.short_of else "")
+        return FieldView(kind="step_failed", label=ask.step_title, plain=failure_sentence(ask.failure, ask.short_of),
+                         technical=technical, note=None, param=None, type="choice", min=None, max=None, columns=(),
+                         columns_state=None, **common)
+    listed, state = columns[:2] if ask.type in COLUMN_TYPES and columns is not None else ((), None)
+    return FieldView(kind="param", label=ask.label or ask.param, plain=None if ask.explain is None else ask.explain.plain,
+                     technical=None if ask.explain is None else ask.explain.technical,
+                     note="no_plain_explanation" if ask.explain is None else None, param=f"{ask.cookbook}.{ask.param}",
+                     type=ask.type, min=ask.min, max=ask.max, columns=listed, columns_state=state, **common)
+
+
+def _takes_columns(ask: ParamAsk | StepFailedAsk | None) -> bool:
+    return isinstance(ask, ParamAsk) and ask.type in COLUMN_TYPES
 
 
 @routes.get("/api/gates/{id}")
@@ -675,17 +858,30 @@ async def gate(request: web.Request) -> web.Response:
             row = await (await conn.execute(_GATE_ROW, (given,))).fetchone()
             if row is None:
                 raise _not_found("gate")
-            return _json(_gate_view(row, deps, await _effective(conn, row[12], row[1], "gate")))
+            effective = await _effective(conn, row[12], row[1], "gate")
+            if row[2] != "plan":
+                return _json(_gate_view(row, deps, effective))
+            if effective == "local_only":                                   # §32.16 C.9: the params withheld, unread
+                return _json(_plan_gate_view(row, deps, effective, frozenset(), None))
+            found = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()   # the gate revision's inputs and params
+            if found is None:                                               # no revision row: no names, no params to show
+                return _json(_plan_gate_view(row, deps, effective, frozenset(), None))
+            names = await _hidden_names(conn, row[12], found[0], effective)  # §32.15 B.3: empty unless redacted
+            return _json(_plan_gate_view(row, deps, effective, names, found[2]))
         rows = await (await conn.execute(_BATCH_ITEMS, (given,))).fetchall()
         if not rows:
             raise _not_found("gate")
-        await _effective(conn, rows[0][11], rows[0][1], "gate")          # a question is shown as its card shows it (section 4)
+        effective = await _effective(conn, rows[0][11], rows[0][1], "gate")   # a question is shown as its card shows it (§4)
+        asks = [None if row[12] is None else _ASK.validate_python(row[12]) for row in rows]
+        columns = await _run_columns(conn, rows[0][1], rows[0][11], effective) if any(map(_takes_columns, asks)) else None
     items = tuple(
         QuestionView(question_id=question_id, text=text, options=tuple(QuestionOption(**option) for option in options),
                      name=item_name(QuestionItem(question_id, text)) or str(position),       # AnswerCommand.values' key
-                     default_option=default_option, consequence=consequence, status=status, hidden=hidden, answer=answer)
-        for position, (question_id, _run, _step, text, options, default_option, consequence, status, hidden, answer, _due, _p)
-        in enumerate(rows, start=1))
+                     default_option=default_option, consequence=consequence, status=status, hidden=hidden,
+                     answer=_shown_answer(answer, ask, frozenset() if columns is None else columns[2]),
+                     field=_field(ask, options, default_option, columns))
+        for position, ((question_id, _run, _step, text, options, default_option, consequence, status, hidden, answer, _due, _p,
+                        _ask), ask) in enumerate(zip(rows, asks, strict=True), start=1))
     open_deadlines = [row[10] for row in rows if row[7] == "open" and not row[8] and row[10] is not None]
     return _json(QuestionBatchView(
         batch_id=given, run_id=rows[0][1], step_id=rows[0][2], items=items, deadline_at=min(open_deadlines, default=None),
@@ -709,11 +905,13 @@ async def plan_view(request: web.Request) -> web.Response:
         revision, parent_revision, digest, ir, reason, status, created_at, approved_by, locked_at = found
         steps = await _step_rows(conn, PlanRevision.model_validate(ir), row[3], effective)
         gate_row = await (await conn.execute(_PLAN_GATE, (run_id, revision))).fetchone()
+        hidden = await _hidden_names(conn, row[3], ir.get("inputs"), effective)      # §32.15 B.3: in `ir` and `gate` alike
     local = effective == "local_only"
     return _json(PlanView(
         revision=revision, parent_revision=parent_revision, digest=None if local else digest, status=status, reason=reason,
         created_at=created_at, approved_by=approved_by, locked_at=locked_at, steps=steps,
-        gate=None if gate_row is None else _gate_view(gate_row, deps, effective), ir=policy.plan_ir_view(ir, effective),
+        gate=None if gate_row is None else _plan_gate_view(gate_row, deps, effective, hidden, ir.get("params")),
+        ir=policy.plan_ir_view(ir, effective, hidden=hidden),
         withheld=("digest", "ir", "steps[*].outputs[*].sha256") if local else ()))
 
 
@@ -979,7 +1177,13 @@ async def _write(request: web.Request, conn: AsyncConnection, dedupe_key: str, k
 async def start_run(request: web.Request) -> web.Response:
     _query(request, _NoQuery)
     dedupe_key = _dedupe_key(request)
-    body = await _body(request, StartRunIn, whole="text")       # its one model rule
+    body = await _body(request, StartRunIn, whole="text")       # its model rule; params without cookbook: its field's
+    catalogue = None
+    if body.cookbook is not None:                               # §32.6: a pin is a stable T1 cookbook, at T1
+        if body.tier not in (None, "T1"):
+            raise _fields(["tier"])
+        catalogue = await _mounted()
+        _pin(catalogue, body.cookbook)
     # uploads: M7-6's lines (section 3.4; S3-1, R3-2): `files` from the owner's own upload ingests, as recorded
     if body.uploads:
         from ds_agents.api.uploads import run_files  # here: api.uploads imports this module
@@ -987,12 +1191,41 @@ async def start_run(request: web.Request) -> web.Response:
             files, refusal, complete = await run_files(conn, request["owner"].user_id, body.project_id, body.uploads)
             if not complete and await (await conn.execute(SQL_DEDUPE, (dedupe_key,))).fetchone() is not None:
                 raise ApiFailure("conflict", "this Idempotency-Key was used for another request")   # never a partial replay
-            command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id, files=files)
+            params = body.params
+            if catalogue is not None and refusal is None:
+                params = await _start_params(conn, body, catalogue, files)                       # §32.4
+            command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id, files=files,
+                               cookbook=body.cookbook, params=params)
             return await _write(request, conn, dedupe_key, "start_run", command, None, refusal)
     # end of uploads
-    command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id)
+    command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id, cookbook=body.cookbook,
+                       params=body.params)                      # no file: no profile an alias could name
     async with request.app[DEPS].pool.connection() as conn:
         return await _write(request, conn, dedupe_key, "start_run", command, None)
+
+
+async def _start_params(conn: AsyncConnection, body: StartRunIn, catalogue: Catalogue,
+                        files: tuple[RunFile, ...]) -> dict[str, Json]:
+    """§32.4 on `POST /api/runs`: under `redacted`, each alias in a column-type param of the pinned cookbook mapped back over
+    the profiles of the named uploads, as the gate POST maps a batch's values. `redacted` is the project's, or (§32.11,
+    2026-11-26) a file's under file.ref's judge, the strictest of the project and every run binding it, which is how
+    `GET /api/uploads/{id}` aliased the columns the console shows."""
+    specs = catalogue.cookbooks[body.cookbook].spec.params
+    wanted = {name for name, value in body.params.items()
+              if name in specs and specs[name].type in COLUMN_TYPES and _maybe_alias(value)}
+    if not wanted:
+        return body.params
+    redacted = (judged := await _effective(conn, body.project_id, what="project")) == "redacted"
+    for f in files if judged == "cloud_ok" else ():                      # a stricter project already decided
+        try:
+            redacted = redacted or await policy.effective_policy(
+                conn, project_id=body.project_id, sha256=f.ref.rsplit("/", 1)[-1]) == "redacted"
+        except policy.NotBound:                                          # nothing binds the hash: the project's policy decides
+            continue
+    if not redacted:
+        return body.params
+    mapped = await _unaliaser(conn, body.project_id, _file_inputs(files))
+    return {name: mapped(f"params.{name}", value) if name in wanted else value for name, value in body.params.items()}
 
 
 @routes.post("/api/runs/{run}/cancel")
@@ -1025,6 +1258,73 @@ async def fork(request: web.Request) -> web.Response:
     raise ApiFailure("unavailable", "fork has no handler yet")           # the pump never takes an unregistered kind (M7-D9)
 
 
+def _maybe_alias(value: Any) -> bool:
+    """Whether a posted value may hold a column alias: a string, or a list element, that begins `col_` (§32.4)."""
+    values = value if isinstance(value, list | tuple) else [value]                     # `Json` holds a list as a tuple
+    return any(isinstance(v, str) and v.startswith("col_") for v in values)
+
+
+async def _unaliaser(conn: AsyncConnection, project_id: str, inputs: Json):
+    """§32.4's mapping over the flagged (F) and shown (A) names of `inputs`' profiles, under `redacted`: a function of the
+    field path and the posted value."""
+    found = await _profiled_columns(conn, project_id, inputs, "redacted") or []
+    flagged = {column for _, column, _, alias in found if alias}
+    shown = {column for _, column, _, alias in found if not alias}
+
+    def one(path: str, value: Any) -> Any:
+        if not isinstance(value, str) or not value.startswith("col_"):
+            return value
+        hits = {f for f in flagged if column_alias(f) == value}
+        if len(hits) > 1 or (hits and value in shown):
+            raise ApiFailure("bad_request", f"column_ref_ambiguous: {path}")
+        return hits.pop() if hits else value
+
+    def mapped(path: str, value: Any) -> Any:
+        if isinstance(value, list | tuple):
+            return [one(f"{path}.{i}", v) for i, v in enumerate(value)]
+        return one(path, value)
+    return mapped
+
+
+async def _answer_values(conn: AsyncConnection, batch: str, run_id: str, values: dict[str, Json]) -> dict[str, Json]:
+    """A batch answer's `values` with each column alias mapped back (§32.4); the reply names are the GET's."""
+    rows = await (await conn.execute(_BATCH_ASKS, (batch,))).fetchall()
+    types = {item_name(QuestionItem(qid, text)) or str(n): (ask or {}).get("type")
+             for n, (qid, text, ask, _project) in enumerate(rows, start=1)}
+    wanted = {name for name, value in values.items() if types.get(name) in COLUMN_TYPES and _maybe_alias(value)}
+    if not wanted or await _effective(conn, rows[0][3], run_id, "gate") != "redacted":
+        return values
+    mapped = await _unaliaser(conn, rows[0][3], await _question_inputs(conn, run_id))       # the inputs the field lists
+    return {name: mapped(f"values.{name}", value) if name in wanted else value for name, value in values.items()}
+
+
+async def _edit_changes(conn: AsyncConnection, gate_id: str, run_id: str, changes: dict[str, Json]) -> dict[str, Json]:
+    """A plan edit's `changes` with each column alias of `params.<cookbook>.<param>` mapped back (§32.4); a shape the
+    engine refuses passes unchanged (its handler names the problem)."""
+    params = changes.get("params")
+    if not isinstance(params, dict) or not any(isinstance(v, dict) and any(map(_maybe_alias, v.values()))
+                                               for v in params.values()):
+        return changes
+    found = await (await conn.execute(_GATE_INPUTS, (gate_id,))).fetchone()
+    if found is None or await _effective(conn, found[1], run_id, "gate") != "redacted":
+        return changes
+    try:
+        catalogue = await asyncio.to_thread(_load_catalogue, paths().cookbooks.parent)
+    except ContentError:
+        raise ApiFailure("unavailable", "the cookbook catalogue is not mounted") from None
+    mapped = await _unaliaser(conn, found[1], found[0])
+
+    def typed(cookbook: str, param: str) -> str | None:
+        loaded = catalogue.cookbooks.get(cookbook)
+        spec = None if loaded is None else loaded.spec.params.get(param)
+        return None if spec is None else spec.type
+
+    return {**changes, "params": {
+        cookbook: {param: mapped(f"changes.params.{cookbook}.{param}", value)
+                   if typed(cookbook, param) in COLUMN_TYPES and _maybe_alias(value) else value for param, value in given.items()}
+        if isinstance(given, dict) else given for cookbook, given in params.items()}}
+
+
 @routes.post("/api/gates/{id}")
 async def decide(request: web.Request) -> web.Response:
     given = request.match_info["id"]
@@ -1046,8 +1346,10 @@ async def decide(request: web.Request) -> web.Response:
             if not hmac.compare_digest(_tag(deps, row_digest), body.payload_sha256):
                 raise ApiFailure("conflict", STALE)                      # before (1), under any key (M7-D10; C6-1)
             kind = "gate_decision"                                       # the row's own digest, as the chat inserts it
+            changes = body.changes if body.action != "edit" or body.changes is None else await _edit_changes(
+                conn, given, run_id, body.changes)                           # §32.4, after the tag check
             command: CommandPayload = GateDecisionCommand(gate_id=given, action=body.action, payload_sha256=row_digest,
-                                                          changes=body.changes, feedback=body.feedback, option=body.option)
+                                                          changes=changes, feedback=body.feedback, option=body.option)
         else:
             row = await (await conn.execute(SQL_BATCH_STATE, (given,))).fetchone()
             if row is None:
@@ -1055,7 +1357,10 @@ async def decide(request: web.Request) -> web.Response:
             run_id, any_open, open_shown = row
             closed, hidden = not any_open, not open_shown
             kind = "answer"
-            command = AnswerCommand(batch_id=given, question_id=body.question_id, option=body.option, values=body.values,
+            values = body.values
+            if values is not None and any(map(_maybe_alias, values.values())):
+                values = await _answer_values(conn, given, run_id, values)   # §32.4
+            command = AnswerCommand(batch_id=given, question_id=body.question_id, option=body.option, values=values,
                                     use_defaults=body.use_defaults)
         refusal = ApiFailure("conflict", CLOSED if closed else HIDDEN) if closed or hidden else None
         return await _write(request, conn, dedupe_key, kind, command, run_id, refusal)

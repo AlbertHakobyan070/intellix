@@ -210,7 +210,14 @@ def test_the_check_error_codes_are_section_7_7s_set_and_pack_changed_is_not_one(
                                    "key_missing", "arms_missing", "family_missing", "family_invalid", "method_unsupported",
                                    "spec_invalid", "rule_unknown", "column_missing", "metric_not_numeric",
                                    # M5b Revision 14 T4: the ml.validation_design floor's codes
-                                   "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid"}
+                                   "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid",
+                                   # M5b Revision 17 (ML-b): the ml.evaluation, ml.explainability and fingerprint codes
+                                   "metrics_invalid", "metric_unsupported", "feature_report_invalid", "explanations_invalid",
+                                   "keys_invalid",
+                                   # M5b Revision 18 section 18.3: the ts.diagnostics and ts.forecasting codes
+                                   "freq_invalid", "value_not_numeric", "diagnostics_invalid", "backtest_invalid",
+                                   "choice_invalid", "forecast_invalid", "forecast_checks_invalid", "metric_undefined",
+                                   "lags_too_few"}
     assert "pack_changed" not in m.CHECK_ERROR_CODES and all(isinstance(c, str) and ":" not in c for c in m.CHECK_ERROR_CODES)
 
 
@@ -366,7 +373,7 @@ def test_a_judge_dimension_id_is_d_and_a_row_number_from_1_to_99(dimension_id):
 
 
 GROUNDING_REPORT_LISTS = ("untraced", "unknown_anchors", "false_claims", "citations_unresolved", "unsupported", "partial",
-                          "unjudged", "request_literals")
+                          "unjudged", "request_literals", "conflicts_hidden", "banners_unstated")   # the last two: M6-D47
 
 
 def grounding_report(**lists) -> m.GroundingReport:
@@ -442,6 +449,7 @@ RUBRICS = {     # ruling 1's Tests line: each shipped rubric, and the plan chart
     "skills/viz.charts/rubrics/chart.v1.md": (),
     "skills/db.selection/rubrics/db_selection.v1.md": (),
     "skills/knowledge.navigator/rubrics/knowledge_navigator.v1.md": (),     # M6 W0k-a (M6.md section 13 erratum)
+    "skills/ts.forecasting/rubrics/forecast.v1.md": (1, 4),                 # M5b Revision 18 (t2, wave 31)
     "src/ds_agents/agents/charters/critic.plan.md": (2, 4),
 }
 _NAMED_ROWS = re.compile(r"\bdimensions?\s+(\d+(?:\s*(?:,|\bor\b|\band\b)\s*\d+)*)")
@@ -547,8 +555,8 @@ PROFILES = {
     "data_engineer": ["artifact.delete", "artifact.read", "artifact.write", "ask_owner", "data.api_pull", "data.fetch_url",
                       "data.sql_ddl_drop", "data.sql_read", "data.sql_write", "git.push", "image.build", "knowledge.ask",
                       "lake.drop", "lake.write_table", "sandbox.exec"],
-    "analyst": ["artifact.read", "artifact.write", "ask_owner", "knowledge.ask", "lake.write_table", "math.verify",
-                "prereg.deviate", "sandbox.exec"],
+    "analyst": ["artifact.read", "artifact.write", "ask_owner", "evidence.lookup", "knowledge.ask", "lake.write_table",
+                "math.verify", "prereg.deviate", "sandbox.exec"],  # M6 section 24 (L-168)
     "reporter": ["artifact.read", "evidence.lookup", "report.render"],
     "critic": ["artifact.read", "checks.run", "evidence.lookup", "math.verify"],
 }

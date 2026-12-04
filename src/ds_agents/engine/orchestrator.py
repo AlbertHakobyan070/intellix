@@ -25,7 +25,9 @@ Contract:
 - ``t2_support(deps, t1, gate_policy, *, method_choice_timeout_s)`` builds intake's ``T2Support`` (production and ``dsa replay
   --audit``): ``method_select`` rebound to ``select_method`` with that timeout in ``runtime`` and as ``PlannerDeps.select``,
   ``PlannerDeps(charters_dir=<the package's charters>, gate_policy=..., images=_current_images, params_timeout_s=
-  t1.params_timeout_s)`` and ``policy=t1.policy``. The T2 policy lives in ``PlannerDeps`` only: ``RuntimeDeps`` has no
+  t1.params_timeout_s, rows_seen=t1.rows_seen)`` and ``policy=t1.policy``. ``serve``'s ``T1Support.rows_seen`` is M7 section
+  32.9's ``artifacts.rows_viewed.rows_seen_before_lock`` on its own pool connection per read (``_rows_seen``). The T2 policy
+  lives in ``PlannerDeps`` only: ``RuntimeDeps`` has no
   ``gate_policy`` field.
 - ``serve`` loads the engines config, launches a ``ReconcilerSubstrate`` over a ``LocalCas`` (``SchemaNotReady`` exits 2), builds
   its program (``_default_program``: ``PlanProgram`` over ``production_deps``, with revisions of the intake step going to an
@@ -33,7 +35,9 @@ Contract:
   provider localities, the pin file's current image ids, and the settings ``questions.timeout_s`` and ``t1.none_timeout_s``)
   and the T2 wiring (``m5_settings`` read once: ``check_gate_timeout_s`` and ``deviation_timeout_s`` set with
   ``dataclasses.replace``, ``method_select`` rebound with ``method_choice.timeout_s``, and ``t2_support`` with
-  ``gates.auto_approve``'s policy); content that does not load, and a missing or invalid setting, exit 2). When it builds the
+  ``gates.auto_approve``'s policy, both over ``knowledge.setup(deps, pool=pool)``'s deps (M6 section 13 W0k-b: every M6 tool
+  and, with the pool, M6's command handlers registered, ``ground`` the Noetrix gate's; never inside ``production_deps``,
+  which ``dsa replay`` also calls); content that does not load, and a missing or invalid setting, exit 2). When it builds the
   program it also registers the plan reviser (M4b section 3.5;
   ``production_deps`` has neither the CAS nor the policy) and runs the publisher (section 6.2). It calls ``ingest.register``
   (the ``ingest`` handler over the CAS) with the disk floor
@@ -47,11 +51,18 @@ Contract:
   after ``poll_s``; the third consecutive failed run also tells the owner, once per failing streak, as the host notice does; a
   lost database ends the process); the probes (``probe_noetrix``, ``probe_argus``, ``probe_provider`` in a
   thread every ``INTERVAL_S``, the latest results kept, so a probe never delays a beat); and the ``Heartbeater`` with the
-  probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). A stop runs
-  ``worker.stop(STOP_GRACE_S)``, stops the pump, closes everything and returns (exit 0).
+  probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). When it
+  built the program it also runs ``obs.tasks.m8_tasks(pool)``'s tasks (docs/contracts/M8.md section 11 W0m-b, 21.1: the ETA
+  service always, the span exporter and the MLflow mirror only when their variable is non-blank), each named after its
+  coroutine, and the heartbeat's counters merge ``obs.tasks.m8_counters()``; ``probe_all`` merges ``obs.tasks.m8_probes()``;
+  and the librarian's ``services.librarian.sweep_loop(pool)`` (M6 section 8.4), a task named ``librarian`` (a failed pass is
+  the sweep's own logged error; the task itself dying ends the process as any task does).
+  Before it starts anything, a non-blank ``DSA_MLFLOW_URL`` that ``mlflow_mirror.check_url`` refuses exits 2 with a message
+  that names the variable and holds no part of the URL (M8 22.1 item 1). A stop runs ``worker.stop(STOP_GRACE_S)``, stops the
+  pump, closes everything and returns (exit 0); the M8 tasks and the sweep end cancelled.
 - A task that dies stops the process: ``OrchestratorExit(70)`` for a lost database (``psycopg.OperationalError``) or a lost
-  pump lock; anything else propagates (exit 1, logged at critical by the CLI). The worker itself exits 70 through ``die`` on
-  a lost lease or listener (§6.2).
+  pump lock; anything else propagates with the note ``the <task> task died`` (exit 1, logged at critical by the CLI). The
+  worker itself exits 70 through ``die`` on a lost lease or listener (§6.2).
 """
 from __future__ import annotations
 
@@ -73,7 +84,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 import psycopg
 
-from ds_agents import llm
+from ds_agents import knowledge, llm
 from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.config import DEFAULT_HOME, Paths, PathUnavailable, paths
 from ds_agents.db.pool import DbConfigError, conninfo_from_env, make_pool
@@ -100,10 +111,12 @@ from ds_agents.health.probes import (
     probe_sandboxd_and_host,
     sandboxd_url,
 )
+from ds_agents.obs import tasks as m8
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
 from ds_agents.plan.ir import GatePolicy
 from ds_agents.policy.data_policy import DataPolicyFilter
+from ds_agents.services import librarian, mlflow_mirror
 from ds_agents.tag_key import TagKeyError, read_tag_key
 
 if TYPE_CHECKING:
@@ -196,6 +209,7 @@ def probe_all() -> dict[str, ProbeResult]:
     for name in used:
         if _lists_models(cfg.providers[name]) and not _keyless(cfg.providers[name]):
             results[f"provider:{name}"] = probe_provider(cfg.providers[name])
+    results.update(m8.m8_probes())                       # M8 W0m-b: tunnel, Phoenix, MLflow, each only when its variable is set
     return results
 
 
@@ -393,7 +407,7 @@ def t2_support(deps: RuntimeDeps, t1: T1Support, gate_policy: GatePolicy, *,
 
     select = functools.partial(select_method, timeout_s=method_choice_timeout_s)
     planner = PlannerDeps(charters_dir=_charters(), gate_policy=gate_policy, select=select, images=_current_images,
-                          params_timeout_s=t1.params_timeout_s)
+                          params_timeout_s=t1.params_timeout_s, rows_seen=t1.rows_seen)
     return T2Support(planner=planner, runtime=dataclasses.replace(deps, method_select=select), policy=t1.policy)
 
 
@@ -445,12 +459,23 @@ def t1_support(catalogue: Catalogue, *, params_timeout_s: int | None = None, non
 async def _t1_support(pool: AsyncConnectionPool, catalogue: Catalogue) -> T1Support:
     asked = await _setting_int(pool, "questions.timeout_s")
     none = await _setting_int(pool, "t1.none_timeout_s")
-    return t1_support(catalogue, params_timeout_s=asked, none_timeout_s=none)
+    return dataclasses.replace(t1_support(catalogue, params_timeout_s=asked, none_timeout_s=none), rows_seen=_rows_seen(pool))
+
+
+def _rows_seen(pool: AsyncConnectionPool):
+    """M7 section 32.9's fact for intake's and the T2 planner's compiles, read on its own connection right before each one."""
+    from ds_agents.artifacts.rows_viewed import rows_seen_before_lock
+
+    async def read(run_id, inputs):
+        async with pool.connection() as conn:
+            return await rows_seen_before_lock(conn, run_id=run_id, inputs=inputs)
+    return read
 
 
 async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = None) -> RunProgram:
     """M4b section 11's wiring: ``PlanProgram`` over ``production_deps``, its intake step the T1- and T2-aware ``IntakeProgram``
-    (M5b §4: the M5 settings read once). With ``blobs`` (the CAS) it also registers the plan reviser (section 3.5). The
+    (M5b §4: the M5 settings read once), over ``knowledge.setup(deps, pool=pool)`` (M6 section 13 W0k-b). With ``blobs`` (the
+    CAS) it also registers the plan reviser (section 3.5). The
     ``Replanner`` is ``serve()``'s, on the ``Worker`` (M5b Revision 10 item 8; it replaces M4b-D24's none)."""
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine.plan_program import PlanProgram
@@ -463,6 +488,7 @@ async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = 
         settings = await m5_settings(conn)
     deps = dataclasses.replace(deps, check_gate_timeout_s=settings.check_gate_timeout_s,
                                deviation_timeout_s=settings.deviation_timeout_s)
+    deps = knowledge.setup(deps, pool=pool)            # M6 section 13 W0k-b: here, never in production_deps (dsa replay's)
     t2 = t2_support(deps, t1, settings.gate_policy, method_choice_timeout_s=settings.method_choice_timeout_s)
     if blobs is not None:
         gates.register_plan_reviser(plan_reviser.reviser(catalogue=loaded, policy=t1.policy, blobs=blobs))
@@ -480,6 +506,18 @@ def _disk_floor_bytes(env: Mapping[str, str] | None = None) -> int:
     return int(gib * (1 << 30))
 
 
+def _mlflow_url(env: Mapping[str, str] | None = None) -> str:
+    """``DSA_MLFLOW_URL`` stripped: "" when blank, else the URL ``mlflow_mirror.check_url`` accepts (M8 22.1 item 1)."""
+    url = (os.environ if env is None else env).get("DSA_MLFLOW_URL", "").strip()
+    if not url:
+        return ""
+    try:
+        return mlflow_mirror.check_url(url)
+    except ValueError:
+        raise OrchestratorExit(2, "DSA_MLFLOW_URL must be a plain http(s)://host[:port][/path] URL with no userinfo, query or "
+                                  "fragment (or empty)") from None
+
+
 async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None, blobs: BlobStore | None = None,
                 die: Callable[[int], NoReturn] = os._exit, pump_poll_s: float = 5.0, interval_s: float = INTERVAL_S,
                 stop_grace_s: float = STOP_GRACE_S, probes: Callable[[], dict[str, ProbeResult]] = probe_all) -> None:
@@ -490,6 +528,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
 
     owner_chat_id = _owner_chat_id()
     floor_bytes = _disk_floor_bytes()
+    _mlflow_url()
     await registry.load_config()
     cas = blobs if blobs is not None else LocalCas(config.cas_root)
     substrate = ReconcilerSubstrate(config.conninfo, blobs=cas)
@@ -585,7 +624,8 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     def detail() -> HeartbeatDetail:
         return HeartbeatDetail(version=metadata.version("ds-agents"), pid=os.getpid(), started_at=started_at,
                                probes=dict(state["probes"]),
-                               counters={**worker.counters(), "pump_active": int(state["pump_active"])})
+                               counters={**worker.counters(), **(m8.m8_counters() if program is None else {}),
+                                         "pump_active": int(state["pump_active"])})
 
     heart = HostNoticeHeartbeater(pool, detail=detail, owner_chat_id=owner_chat_id, interval_s=interval_s)
     stopping = asyncio.Event()
@@ -594,6 +634,8 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
              asyncio.create_task(probe_loop(), name="probes"), asyncio.create_task(heart.run(), name="heartbeat")}
     if program is None:                                 # an injected program (a test's) has no catalogue to publish with
         tasks.add(asyncio.create_task(publish(), name="publisher"))
+        tasks.update(asyncio.create_task(each, name=each.__name__) for each in m8.m8_tasks(pool))    # M8 W0m-b
+        tasks.add(asyncio.create_task(librarian.sweep_loop(pool), name="librarian"))                # M6 section 8.4
     stop = asyncio.create_task(stopping.wait())
     try:
         done, _ = await asyncio.wait({*tasks, stop}, return_when=asyncio.FIRST_COMPLETED)
@@ -605,6 +647,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
         if isinstance(error, PumpLockLost | psycopg.OperationalError):
             raise OrchestratorExit(EXIT_LEASE_LOST, f"{dead.get_name()}: {type(error).__name__}") from error
         if error is not None:
+            error.add_note(f"the {dead.get_name()} task died")     # the CLI's critical log names the task
             raise error
         raise RuntimeError(f"the {dead.get_name()} task ended")
     finally:

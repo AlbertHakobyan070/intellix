@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:cv_metrics.v1",
+  "title": "cv_metrics.v1 — cross-validated scores of the baselines (tuning null) or of the tuned model (M5b Revision 17 sections 17.6 and 17.11)",
+  "type": "object",
+  "required": ["schema_version", "primary_metric", "greater_is_better", "n_folds", "repeats", "seed", "models", "tuning"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "primary_metric": {"$ref": "#/$defs/metric"},
+    "greater_is_better": {"type": "boolean", "description": "false for log_loss and brier, true otherwise (the checks refuse any other pairing)"},
+    "n_folds": {"type": "integer", "minimum": 2, "description": "outer folds per repeat (split_spec.n_splits)"},
+    "repeats": {"type": "integer", "minimum": 1},
+    "seed": {"type": "integer"},
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "family", "params", "folds", "summary"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "family": {"type": "string", "minLength": 1},
+          "params": {"type": "object"},
+          "folds": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/fold"}, "description": "every fold of every repeat"},
+          "summary": {
+            "type": "object",
+            "description": "per metric, over the validation scores of every fold: mean, sample SD (ddof 1) and n",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["mean", "sd", "n"],
+              "properties": {"mean": {"type": "number"}, "sd": {"type": "number", "minimum": 0}, "n": {"type": "integer", "minimum": 2}}
+            }
+          }
+        }
+      }
+    },
+    "tuning": {
+      "type": ["object", "null"],
+      "description": "null for the baselines; the nested search for the tuned model",
+      "required": ["scheme", "inner_n_splits", "search", "n_candidates", "budget_s"],
+      "properties": {
+        "scheme": {"enum": ["nested", "nested_forward_chaining", "inner_validation_split"]},
+        "inner_n_splits": {"type": "integer"},
+        "search": {"type": "string"},
+        "n_candidates": {"type": "integer"},
+        "budget_s": {"type": "number"}
+      }
+    }
+  },
+  "$defs": {
+    "metric": {"enum": ["pr_auc", "roc_auc", "log_loss", "brier", "f1", "balanced_accuracy"]},
+    "scores": {
+      "type": "object",
+      "description": "metric name -> score; the primary metric and roc_auc at least (model.implausible_score reads roc_auc whatever the primary metric)",
+      "properties": {
+        "pr_auc": {"type": "number", "minimum": 0, "maximum": 1},
+        "roc_auc": {"type": "number", "minimum": 0, "maximum": 1},
+        "log_loss": {"type": "number", "minimum": 0},
+        "brier": {"type": "number", "minimum": 0, "maximum": 1},
+        "f1": {"type": "number", "minimum": 0, "maximum": 1},
+        "balanced_accuracy": {"type": "number", "minimum": 0, "maximum": 1}
+      },
+      "additionalProperties": {"type": "number"}
+    },
+    "fold": {
+      "type": "object",
+      "required": ["fold", "repeat", "train", "validation"],
+      "properties": {
+        "fold": {"type": "integer", "minimum": 0},
+        "repeat": {"type": "integer", "minimum": 0},
+        "train": {"$ref": "#/$defs/scores", "required": ["roc_auc"]},
+        "validation": {"$ref": "#/$defs/scores", "required": ["roc_auc"]}
+      }
+    }
+  }
+}

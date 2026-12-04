@@ -282,6 +282,21 @@ def test_plan_ir_view_is_the_ir_under_cloud_ok_and_redacted_and_none_under_local
     assert policy.plan_ir_view(ir, "local_only") is None
 
 
+def test_plan_ir_view_shows_a_hidden_column_as_its_alias_under_redacted_only():
+    # M7 section 32.15 B.3 (UX-9): the alias the gate fields show, wherever the name stands; the stored IR is unchanged
+    from ds_agents.policy.data_policy import column_alias
+    ir = {"params": {"stats.ab_test": {"arm_column": "email", "cols": ["email", "amount"]}},
+          "steps": [{"id": STEP, "args": {"arm": "email"}}], "preregistration": {"locked": {"arm_column": "email"}}}
+    stored = copy.deepcopy(ir)
+    shown = policy.plan_ir_view(ir, "redacted", hidden=frozenset({"email"}))
+    alias = column_alias("email")
+    assert shown == {"params": {"stats.ab_test": {"arm_column": alias, "cols": [alias, "amount"]}},
+                     "steps": [{"id": STEP, "args": {"arm": alias}}], "preregistration": {"locked": {"arm_column": alias}}}
+    assert ir == stored
+    assert policy.plan_ir_view(ir, "cloud_ok", hidden=frozenset({"email"})) == ir
+    assert policy.plan_ir_view(ir, "local_only", hidden=frozenset({"email"})) is None
+
+
 def test_check_detail_follows_the_table():
     detail, message = f"ratio {SENTINEL}", "sample ratio mismatch"
     assert policy.check_detail(detail, message, "cloud_ok") == detail
@@ -573,3 +588,31 @@ def test_artifact_read_stays_withheld(data_policy):
     shown = DataPolicyFilter().filter_text(text, data_policy=data_policy, source="artifact.read")
     assert SENTINEL not in shown
     assert shown == DataPolicyFilter().filter_text("other bytes", data_policy=data_policy, source="artifact.read")   # fixed
+
+
+def test_plan_ir_view_aliases_a_hidden_name_inside_an_interpolated_claim():
+    # the compiler writes params into text: ab_test's H1 "treatment minus $params.control_arm on $params.metric is not 0"
+    from ds_agents.policy.data_policy import column_alias
+    ir = {"preregistration": {"primary_metric": "email", "hypotheses": [{"id": "H1", "claim": "treatment minus control on email "
+                                                                         "is not 0"}]}, "goal": "emails per email_domain"}
+    shown = policy.plan_ir_view(ir, "redacted", hidden=frozenset({"email"}))
+    assert shown["preregistration"]["hypotheses"][0]["claim"] == f"treatment minus control on {column_alias('email')} is not 0"
+    assert shown["preregistration"]["primary_metric"] == column_alias("email")
+    assert shown["goal"] == "emails per email_domain"                    # whole words only
+
+
+def test_a_plan_gate_under_redacted_shows_a_hidden_name_as_its_alias_in_the_preregistration_and_the_diff():
+    # M7 section 32.15 B.3: the plan gate payload is an api view of plan params too (GET /api/runs/{run}/plan, /api/gates/{id})
+    from ds_agents.policy.data_policy import column_alias
+    alias = column_alias("email")
+    prereg = {"primary_metric": "email", "hypotheses": [{"id": "H1", "claim": "treatment minus control on email is not 0"}]}
+    source = plan(prereg=prereg, diff=('param stats.ab_test.metric: "converted" -> "email"', "step s.x changed"))
+    stored = copy.deepcopy(source)
+    shown, named = policy.gate_payload_view(source, "redacted", run_policy="redacted", hidden=frozenset({"email"}))
+    claim = f"treatment minus control on {alias} is not 0"
+    assert shown["body"]["preregistration"] == {"primary_metric": alias, "hypotheses": [{"id": "H1", "claim": claim}]}
+    assert shown["body"]["diff"] == [f'param stats.ab_test.metric: "converted" -> "{alias}"', "step s.x changed"]
+    assert "email" not in json.dumps(shown) and named == () and source == stored
+    assert policy.gate_payload_view(source, "cloud_ok", run_policy="cloud_ok", hidden=frozenset({"email"})) == (source, ())
+    local, named = policy.gate_payload_view(source, "local_only", run_policy="redacted", hidden=frozenset({"email"}))
+    assert local["body"]["preregistration"] is None and named == ("body.preregistration",)

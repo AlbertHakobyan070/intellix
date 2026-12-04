@@ -1,0 +1,12 @@
+# The bench smoke (docs/contracts/M5b.md 8.2; read by src/ds_agents/bench/smoke.py).
+# workflow: one dev-split task per stable Wave 1 T2 cookbook (eda.profile, stats.ab_test and ml.tabular_classification today; the other
+#   four are not in the catalogue). Each is bench/tasks/workflow/<id>.yaml, scored hermetically from
+#   tests/bench/fixtures/<id>.json.
+# traps.cookbook_cut: the cookbooks the lead cut from section 8.3's subset (each row of a cut cookbook prints
+#   cookbook_cut:<id> and leaves the denominator); listed in the close note. None is cut.
+workflow:
+  - wf.eda_profile_churn_01
+  - wf.ab_conversion_lift_01
+  - wf.churn_classifier_01
+traps:
+  cookbook_cut: []

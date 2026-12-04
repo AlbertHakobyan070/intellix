@@ -8,7 +8,7 @@ SHA="$1"
 mkdir "$R/lock" 2>/dev/null || { echo "another job holds $R/lock"; exit 3; }
 trap 'rmdir "$R/lock"' EXIT
 free_gb=$(df -g "$R" | awk 'NR==2{print $4}')
-[ "$free_gb" -ge 60 ] || { echo "free ${free_gb} GB is below the 60 GB floor"; exit 4; }
+[ "$free_gb" -ge 45 ] || { echo "free ${free_gb} GB is below the 45 GB floor"; exit 4; }   # owner, 2026-12-03 (L-168)
 export UV_CACHE_DIR="$R/cache/uv" UV_PYTHON_INSTALL_DIR="$R/cache/python" TMPDIR="$R/cache/tmp"
 mkdir -p "$TMPDIR" "$R/results/$SHA"
 CO="$R/checkouts/$SHA"

@@ -11,7 +11,8 @@
 //   deeper at night). Static boxes have only the faces a stop sees; nothing static lies on a stop's cutting plane.
 // - The bots (bots.js, L-144): when createGl is given the loaded asset (not at the low tier) each agent is a skinned bot at its
 //   body's matrix, 7 more calls; the coat, head, goggles, arms and the head-worn props (headset, glasses, hat) and the coat's
-//   outline are not drawn, the x-ray keeps the coat's and head's silhouette, and the roster's tiles keep the procedural figure.
+//   outline are not drawn, the x-ray keeps the coat's and head's silhouette. The roster's tiles draw the same bots, and the
+//   procedural figure only without the asset.
 //   animating() is true while a bot walks, gestures, sits down or crossfades (the scene keeps its loop at 30 fps for them);
 //   an idle bot holds a pose.
 // - Draw order: the poche, floors and the analyst's bank (-3); the x-ray (-2: the bodies and heads blended at 35 % with
@@ -23,7 +24,8 @@
 //   recolours in place (--scene-night lights it for night); no tone mapping, sRGB out, no shadow map (blobs and the
 //   contact shadow: a map cast the cut levels' furniture through the floors). setTier() sets the pixel ratio and the low
 //   tier's drops (no pools, washes, trees, bollards or glass). render(tiles)
-//   draws the stage or the roster's scissored viewports. dispose() frees all but the renderer and its context.
+//   draws the stage or the roster's scissored viewports; the bots' clips advance in both. dispose() frees all but the
+//   renderer and its context.
 
 import { AGENT, FAMILY, OUT, PALETTE } from "../engine/abi.js";
 import { CAMERA, BUILDING as B, BOLLARDS, DECOR, DESKS, LEVEL_H as LH, LEVELS, PATHS, PENDANTS, PLANTS, PLAZA, RUGS,
@@ -43,6 +45,9 @@ for (let l = 0; l < 6; l += 1) {
 export const TOKENS = [...new Set([...PALETTE, ...Object.keys(FALLBACK)])];
 
 const RATIO = { high: 2, medium: 1.5, low: 1 };
+const BOT_LAYER = 2 + AGENT.length;  // agent a's bot: this layer + a (1: the tiles' procedural parts; 2 + a: props)
+const TILE_HALF = 1.0;  // u: a roster tile camera's half-height
+const [TILE_TURN, TILE_EL] = [0.5, 0.3];  // rad: a bot tile's camera, 3/4 front, above
 const DYNAMIC_DRAW = 35048;  // WebGL's DYNAMIC_DRAW: instances change often
 const [NL, TOP, D, FX] = [LEVELS.length, B.roof_y, B.depth, B.floor_x];
 const [LX0, LX1, LZ0, LZ1] = [B.lift.x - B.lift.w / 2, B.lift.x + B.lift.w / 2, B.aisle_z - 0.7, B.aisle_z + 0.7];
@@ -624,8 +629,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const sun = new T.DirectionalLight(0xffffff, 1.6);
   sun.target.position.set(9, 10, 3);
   scene.add(hemi, sun, sun.target);
-  // a roster tile's live figure (AGENT_STUDIO.md section 8): these meshes (layer 1) take its body, head, goggles, arms
-  // and badge; its prop family is on layer 2 + its index
+  // a roster tile's live figure without the bots (AGENT_STUDIO.md section 8): these meshes (layer 1) take its body, head,
+  // goggles, arms and badge; its prop family is on layer 2 + its index
   const FIG = FAMILY.map((f, k) => k).filter((k) => FIGURE.has(FAMILY[k].name));
   const solo = FIG.map((k) => {
     const mesh = new T.InstancedMesh(families[k].geometry, families[k].material, 2);
@@ -640,7 +645,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   hemi.layers.enableAll();
   sun.layers.enableAll();
 
-  const figures = bots ? createBots(T, bots, { material: mat.lit, reduced, count: AGENT.length, scene, liftX: B.lift.x }) : null;
+  const figures = bots ? createBots(T, bots, { material: mat.lit, reduced, count: AGENT.length, scene, liftX: B.lift.x,
+    layer: BOT_LAYER }) : null;
   const plane = new T.Plane(new T.Vector3(0, -1, 0), 0);
   const [NONE, ONE] = [[], [plane]];
   let colours = new Map();
@@ -974,20 +980,23 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
         if (!compiled) warm();
         return drawn;
       } else {
+        const botsOn = Boolean(figures) && tierNow !== "low";
+        if (botsOn) figures.tick();
         renderer.clippingPlanes = NONE;
         const [w, h] = size;
         const az = CAMERA.azimuth_deg * Math.PI / 180;
         const el = CAMERA.elevation_deg * Math.PI / 180;
         renderer.setScissorTest(true);
         for (const { a, rect } of tiles) {
-          tile.layers.set(1);
+          tile.layers.set(botsOn ? BOT_LAYER + a : 1);
           tile.layers.enable(2 + a);
           const o = FAMILY[0].matrices + 16 * a;
           const [x, y, z] = out ? [out[o + 12], out[o + 13], out[o + 14]] : DESKS[a].pos;
-          if (out) solos(a);
+          if (out && !botsOn) solos(a);
           const aspect = rect.width / Math.max(rect.height, 1);
-          Object.assign(tile, { left: -1.3 * aspect, right: 1.3 * aspect, top: 1.3, bottom: -1.3 });
-          tile.position.set(x + 50 * Math.sin(az) * Math.cos(el), y + 0.3 + 50 * Math.sin(el), z + 50 * Math.cos(az) * Math.cos(el));
+          Object.assign(tile, { left: -TILE_HALF * aspect, right: TILE_HALF * aspect, top: TILE_HALF, bottom: -TILE_HALF });
+          const [ya, ye] = botsOn && out ? [Math.atan2(-out[o + 2], out[o]) + TILE_TURN, TILE_EL] : [az, el];
+          tile.position.set(x + 50 * Math.sin(ya) * Math.cos(ye), y + 0.3 + 50 * Math.sin(ye), z + 50 * Math.cos(ya) * Math.cos(ye));
           tile.lookAt(x, y + 0.3, z);
           tile.updateProjectionMatrix();
           tile.updateMatrixWorld();

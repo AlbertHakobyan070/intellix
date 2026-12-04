@@ -23,7 +23,15 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import Route  # noqa: E402
 
-from ds_agents.api.models import ArtifactView, EvidenceView, GateView, QuestionBatchView, TablePreview  # noqa: E402
+from ds_agents.api.models import (  # noqa: E402
+    ArtifactView,
+    CookbookDetail,
+    EvidenceView,
+    GateView,
+    QuestionBatchView,
+    TablePreview,
+)
+from ds_agents.render.data_card import data_card  # noqa: E402
 from tests.ui import test_home as harness  # noqa: E402
 
 pytestmark = pytest.mark.ui
@@ -177,6 +185,107 @@ def batch(*items: dict[str, Any], **changes: Any) -> dict[str, Any]:
     return QuestionBatchView.model_validate({**base, **changes}).model_dump(mode="json")
 
 
+NOT_SURE = "I don't know: stop the run here"            # §32.2's label of `not_sure`
+HYP = "stats.hypothesis_test"
+HIDDEN = "personal-data column (name hidden)"
+COLUMNS = [{"input": "sales", "value": "arm", "label": "arm", "dtype": "string"},
+           {"input": "sales", "value": "col_1a2b3c4d", "label": HIDDEN, "dtype": "string"},
+           {"input": "sales", "value": "revenue", "label": "revenue", "dtype": "float"}]
+
+
+def fv(type_: str, **changes: Any) -> dict[str, Any]:
+    """A `FieldView` (M7 §32.3) of a param ask of `type_`; QuestionBatchView validates it in batch()."""
+    base = {"kind": "param", "label": f"The {type_} value", "plain": f"What the {type_} value means.",
+            "technical": f"The {type_} value, technically.", "note": None, "param": f"{HYP}.p_{type_}", "type": type_,
+            "min": None, "max": None, "values": [], "default": None, "default_label": None, "columns": [], "columns_state": None}
+    return {**base, **changes}
+
+
+def asked(name: str, field_: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """An item as intake stores it: options and default from the field, the stored text `<cookbook>.<param>: ...`."""
+    options = [{"id": v["value"], "label": v["label"]} for v in field_["values"]]
+    base = {"question_id": f"q_{name}", "text": f"{field_['param'] or 'step'}: stored text of {name}", "options": options,
+            "default_option": field_["default"], "field": field_}
+    return question(name, **{**base, **changes})
+
+
+def yes_no(default: str = "not_sure") -> list[dict[str, str]]:
+    return [{"value": "true", "label": "Yes"}, {"value": "false", "label": "No"}, {"value": "not_sure", "label": NOT_SURE}]
+
+
+LAYOUT = asked("layout", fv(
+    "enum", label="Table shape", plain="How your table is laid out.", technical="long: an arm column; wide: value_columns.",
+    param=f"{HYP}.layout", default="long", default_label="One row per measurement",
+    values=[{"value": "long", "label": "One row per measurement"}, {"value": "wide", "label": "One column per group"},
+            {"value": "not_sure", "label": NOT_SURE}]))
+TYPED = (                                                   # one item per control (ADR-0018 1.2)
+    LAYOUT,
+    asked("paired", fv("bool", label="Same units in each group?", values=yes_no(), default="not_sure", default_label=NOT_SURE)),
+    asked("arm_column", fv("column_ref", label="Group column", default="not_sure", default_label="not_sure", columns=COLUMNS,
+                           columns_state="listed")),
+    asked("value_columns", fv("column_list", label="Group columns", default="not_sure", default_label="not_sure",
+                              columns=COLUMNS, columns_state="listed")),
+    asked("rows", fv("int", label="Rows to sample", min=1, max=9, default="5", default_label="5")),
+    asked("alpha", fv("float", label="Significance level", min=0.001, max=0.2, default="0.05", default_label="0.05")),
+    asked("start", fv("date", label="First day", default="not_sure", default_label="not_sure")),
+    asked("outcome_name", fv("string", label="Name of the measure", default='"primary outcome"',
+                             default_label='"primary outcome"')),
+)
+FAILED = asked("1", {"kind": "step_failed", "label": "Fit the model", "plain": "It ran out of memory.", "technical": "oom",
+                     "note": None, "param": None, "type": "choice", "min": None, "max": None,
+                     "values": [{"value": "retry", "label": "Try the step again"},
+                                {"value": "skip", "label": "Skip this step and go on without it"},
+                                {"value": "abort", "label": "Stop the run here"}],
+                     "default": "abort", "default_label": "Stop the run here", "columns": [], "columns_state": None},
+               text="Step t.fit failed (oom): retry, skip or abort?")
+# what the SDK adds past the conftest stub: SecondaryButton (7.10), showConfirm and closing confirmation (6.2)
+SDK_FORM = """
+(() => {
+  const w = window.Telegram.WebApp, sdk = window.__sdk, own = {};
+  const note = (name) => (...args) => { sdk.calls.push([name, ...args.filter((a) => typeof a !== "function")]); };
+  w.SecondaryButton = Object.fromEntries(["setText", "show", "hide", "enable", "disable"]
+    .map((m) => [m, note(`SecondaryButton.${m}`)]));
+  w.SecondaryButton.onClick = (fn) => { sdk.calls.push(["SecondaryButton.onClick"]); (own.SecondaryButton ||= []).push(fn); };
+  w.SecondaryButton.offClick = (fn) => {
+    sdk.calls.push(["SecondaryButton.offClick"]);
+    own.SecondaryButton = (own.SecondaryButton || []).filter((x) => x !== fn);
+  };
+  w.enableClosingConfirmation = note("enableClosingConfirmation");
+  w.disableClosingConfirmation = note("disableClosingConfirmation");
+  sdk.confirm = true;
+  w.showConfirm = (message, done) => { sdk.calls.push(["showConfirm", message]); setTimeout(() => done(sdk.confirm), 0); };
+  const click = sdk.click;
+  sdk.click = (name) => { if (own[name]) { for (const fn of [...own[name]]) fn(); } else { click(name); } };
+})();
+"""
+COOKBOOK = {    # GET /api/cookbooks/stats.hypothesis_test, a subset of its params as written (CookbookDetail validates it)
+    "card": {"cookbook_id": HYP, "title": "Hypothesis test", "area": "stats", "version": "1.9.1", "status": "stable",
+             "tier_min": "T1"},
+    "params": [
+        {"name": "paired", "type": "bool", "required": True, "label": "Same units measured in each group?",
+         "explain": {"plain": "Yes when the same people are measured under each condition.", "technical": "A paired design."}},
+        {"name": "layout", "type": "enum", "values": ["long", "wide"], "required": True, "label": "Table shape",
+         "explain": {"plain": "How your table is laid out.", "technical": "long: an arm column; wide: value_columns."},
+         "value_labels": {"long": "One row per measurement", "wide": "One column per group"}},
+        {"name": "arm_column", "type": "column_ref", "required_if": "params.layout == 'long'", "label": "Group column",
+         "explain": {"plain": "The column that says which group each row belongs to.", "technical": "Long layout: the arm."}},
+        {"name": "alpha", "type": "float", "default": 0.05, "min": 0.001, "max": 0.2, "label": "Significance level",
+         "explain": {"plain": "The false-alarm rate you accept.", "technical": "The two-sided significance level."}},
+        {"name": "outcome_name", "type": "string", "default": "primary outcome", "label": "Name of the measure"},
+    ],
+    "steps": [],
+    "body_html": "<p>x</p>",
+}
+
+
+def with_form_sdk(stub: str) -> str:
+    return stub + SDK_FORM
+
+
+def sdk_calls(view, name: str) -> list[list[Any]]:
+    return [c for c in view.get("window.__sdk.calls") if c[0] == name]
+
+
 FREE = question("alpha", text="Which significance level?", consequence="the default 0.05 is used")
 CHOICE = question(
     "2",
@@ -235,11 +344,26 @@ def preview(**changes: Any) -> dict[str, Any]:
     base = {
         "ref": REF,
         "columns": cols,
-        "rows": [["2026-01", "***", "12.5"], ["2026-02", "***", None]],
+        "head": [{"n": 1, "cells": ["2026-01", "***", "12.5"]}, {"n": 2, "cells": ["2026-02", "***", None]}],
+        "tail": [{"n": 1200, "cells": ["2026-12", "***", "31.0"]}],
         "n_rows": 1200,
+        "flags": FLAGS,
         "withheld": None,
     }
     return TablePreview.model_validate({**base, **changes}).model_dump(mode="json")
+
+
+def _column(name: str, dtype: str, role: str, n_null: int, n_unique: int | None, pii: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {"name": name, "dtype": dtype, "role": role, "n_non_null": 1200 - n_null, "n_null": n_null, "n_unique": n_unique,
+            "numeric": None, "pii": list(pii)}
+
+
+# the data card of preview()'s three columns (M7 section 32.8): render.data_card over a profile of them
+FLAGS = data_card({
+    "schema_v": 1, "input": "data", "sha256": SHA, "media_type": "text/csv", "n_rows": 1200, "outcome_blind": True,
+    "profiler": "dsa_kernel.profile 1.1.0", "image_digest": "sha256:" + "1" * 64,
+    "columns": [_column("month", "string", "categorical", 0, 12), _column("email", "string", "text", 3, None, ("EMAIL_ADDRESS",)),
+                _column("amount", "float", "numeric", 1, 1100)]}).model_dump(mode="json")
 
 
 def verify() -> dict[str, Any]:
@@ -375,6 +499,7 @@ class Fake(harness.Api):
         self.previews: dict[str, Any] = {}
         self.files: dict[str, tuple[str, bytes]] = {}
         self.evidence: dict[str, Any] = {}
+        self.cookbooks: dict[str, Any] = {}
         self.sends: list[str | None] = []
         self.command_status = "done"
         self.download_status = 200
@@ -436,6 +561,11 @@ class Fake(harness.Api):
             else:
                 found = self.artifacts.get(ref, (404, "not_found", "no such artifact"))
                 self._answer(route, found if isinstance(found, (tuple, str)) else None, found)
+        elif path.startswith("/api/cookbooks/"):
+            found = self.cookbooks.get(path[len("/api/cookbooks/") :], (404, "not_found", "no such cookbook"))
+            if isinstance(found, dict):
+                found = CookbookDetail.model_validate(found).model_dump(mode="json")
+            self._answer(route, found if isinstance(found, (tuple, str)) else None, found)
         elif path.startswith("/api/evidence/"):
             found = self.evidence.get(path[len("/api/evidence/") :], (404, "not_found", "no such evidence"))
             self._answer(route, found if isinstance(found, (tuple, str)) else None, found)
@@ -452,7 +582,7 @@ def lab(chromium, console, local_init_data, monkeypatch):
 
 def harness_faked(path: str) -> bool:
     return path.startswith(
-        ("/api/studio", "/api/runs", "/api/gates", "/api/commands", "/api/artifacts", "/api/evidence")
+        ("/api/studio", "/api/runs", "/api/gates", "/api/commands", "/api/artifacts", "/api/evidence", "/api/cookbooks")
     ) or path in (harness.HOME, harness.HOME_STREAM, "/api/projects")
 
 
@@ -573,7 +703,7 @@ def test_a_method_choice_preselects_its_default_and_sends_the_chosen_option(lab)
     view.clean()
 
 
-def test_reject_asks_first_and_edit_sends_params_as_changes(lab):
+def test_reject_asks_first(lab):
     api = Fake()
     api.gates[GATE] = gate()
     view = open_gate(lab, api)
@@ -585,17 +715,157 @@ def test_reject_asks_first_and_edit_sends_params_as_changes(lab):
     dialog.get_by_role("button", name="Reject").click()
     posted(view, api)
     assert api.posts[0][1] == {"action": "reject", "payload_sha256": TAG, "feedback": "The test is wrong"}
-    settled(view)
-    page.get_by_role("button", name="Edit").click()
-    dialog = page.get_by_role("dialog")
-    dialog.locator("textarea").first.fill("[1]")
-    dialog.get_by_role("button", name="Send the edit").click()
-    assert dialog.locator(".err").first.is_visible() and len(api.posts) == 1  # not an object: nothing sent
-    dialog.locator("textarea").first.fill('{"alpha": 0.01}')
-    dialog.get_by_role("button", name="Send the edit").click()
-    posted(view, api, 2)
-    assert api.posts[1][1] == {"action": "edit", "payload_sha256": TAG, "changes": {"params": {"alpha": 0.01}}}
     view.clean()
+
+
+def open_edit(view) -> None:
+    view.page.get_by_role("button", name="Edit").click()
+    view.until(lambda: view.page.locator("[data-name='stats.hypothesis_test.alpha']").count() == 1, "the edit fields")
+
+
+def test_the_plan_gates_edit_is_typed_fields_over_the_cookbooks_params_and_sends_them_per_cookbook(lab):
+    """UX-4: Edit shows the plan's cookbooks' params (GET /api/cookbooks/{id}) as the form's typed fields, each kept as planned
+    until changed; Send the edit is MainButton and sends `changes: {params: {<cookbook>: {<param>: value}}}` with only the
+    changed ones, typed (engine/gates.py's edit rule); Cancel goes back to the gate's own action."""
+    api = Fake()
+    api.gates[GATE] = gate()
+    api.cookbooks[HYP] = COOKBOOK
+    view = open_gate(lab, api)
+    page = view.page
+    open_edit(view)
+    assert view.text("#main-action") == "Send the edit" and page.locator("#main-action").is_disabled()   # nothing changed yet
+    assert page.get_by_role("button", name="Reject").count() == 0
+    layout = page.locator(f"[data-name='{HYP}.layout']")
+    assert layout.locator("legend").text_content() == "Table shape"
+    assert [t.strip() for t in layout.locator(".gate-opt").all_text_contents()] == [
+        "Keep as planned", "One row per measurement", "One column per group"]
+    assert layout.locator("input:checked + span").text_content() == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.paired'] .gate-opt").all_text_contents() == ["Keep as planned", "Yes", "No"]
+    alpha = page.locator(f"[data-name='{HYP}.alpha'] input")
+    assert (alpha.get_attribute("type"), alpha.get_attribute("min"), alpha.get_attribute("max")) == ("number", "0.001", "0.2")
+    assert "0.05" in view.text(f"[data-name='{HYP}.alpha'] .gate-default")
+    assert page.locator(f"[data-name='{HYP}.alpha'] details").get_attribute("open") is None
+    alpha.fill("0.5")                                                        # past max: not a value to send
+    assert page.locator("#main-action").is_disabled() and alpha.get_attribute("aria-invalid") == "true"
+    alpha.fill("0.01")
+    layout.get_by_label("One column per group").check()
+    page.locator(f"[data-name='{HYP}.paired']").get_by_label("Yes").check()
+    page.locator(f"[data-name='{HYP}.outcome_name'] input").fill("revenue per user")
+    page.locator("[data-name=edit-feedback] textarea").fill("Stricter")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "edit", "payload_sha256": TAG, "feedback": "Stricter", "changes": {"params": {
+        HYP: {"alpha": 0.01, "layout": "wide", "paired": True, "outcome_name": "revenue per user"}}}}
+    settled(view)
+    assert view.text("#main-action") == "Approve plan"                       # read again: the gate's own action
+    open_edit(view)
+    page.get_by_role("button", name="Cancel").click()
+    assert view.text("#main-action") == "Approve plan" and page.get_by_role("button", name="Reject").count() == 1
+    view.clean()
+
+
+PLANNED = {HYP: {"paired": True, "layout": "wide", "alpha": 0.01, "arm_column": "col_1a2b3c4d"}}   # body.params (C.9)
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_the_edit_starts_each_param_at_its_planned_value_and_sends_only_what_differs(lab, tmp_path, size, theme):
+    """M7 section 32.16 C.9 (the lead's note of 2026-11-26): a param with a planned value (`body.params`) starts at it, offers
+    no "Keep as planned" and names it ("Planned: <value>"); one without keeps "Keep as planned". Send the edit sends only the
+    values that differ from the planned ones (a value set back to its planned one is not sent)."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": PLANNED})
+    api.cookbooks[HYP] = COOKBOOK
+    view = open_edit_at(lab, api, size=size, theme=theme)
+    page = view.page
+    layout = page.locator(f"[data-name='{HYP}.layout']")
+    assert view.texts(f"[data-name='{HYP}.layout'] .gate-opt span") == ["One row per measurement", "One column per group"]
+    assert layout.locator("input:checked + span").text_content() == "One column per group"
+    assert view.text(f"[data-name='{HYP}.layout'] .gate-planned") == "Planned: One column per group"
+    assert view.texts(f"[data-name='{HYP}.paired'] .gate-opt span") == ["Yes", "No"]
+    assert view.text(f"[data-name='{HYP}.paired'] .gate-planned") == "Planned: Yes"
+    alpha = page.locator(f"[data-name='{HYP}.alpha'] input")
+    assert alpha.input_value() == "0.01" and alpha.get_attribute("placeholder") is None
+    assert view.text(f"[data-name='{HYP}.alpha'] .gate-planned") == "Planned: 0.01"
+    arm = page.locator(f"[data-name='{HYP}.arm_column'] input")
+    assert arm.input_value() == "col_1a2b3c4d"                               # the alias the api shows under redacted
+    outcome = page.locator(f"[data-name='{HYP}.outcome_name'] input")        # no planned value: kept as planned
+    assert outcome.input_value() == "" and outcome.get_attribute("placeholder") == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.outcome_name'] .gate-planned").count() == 0
+    assert page.locator("#main-action").is_disabled()                        # nothing differs yet
+    no_scroll(view, size[0])
+    page.screenshot(path=str(harness.shots(tmp_path) / f"gate-edit-planned-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    alpha.fill("0.02")
+    alpha.fill("0.01")                                                       # back to the planned value: nothing to send
+    assert page.locator("#main-action").is_disabled()
+    alpha.fill("0.02")
+    layout.get_by_label("One row per measurement").check()
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "edit", "payload_sha256": TAG,
+                               "changes": {"params": {HYP: {"alpha": 0.02, "layout": "long"}}}}
+    view.clean()
+
+
+TEXT_COOKBOOK = {**COOKBOOK, "params": [*COOKBOOK["params"],             # text boxes that send typed() values
+    {"name": "claims", "type": "json", "required": True, "label": "Claims"},
+    {"name": "strict", "type": "json", "label": "Strict"},
+    {"name": "horizon", "type": "duration", "label": "Horizon"},
+    {"name": "bands", "type": "list[float]", "label": "Bands"}]}
+TEXT_PLANNED = {HYP: {"claims": "42", "strict": "null", "horizon": "P1D",
+                       "bands": [0.025, 0.975]}}
+
+
+def test_an_untouched_text_box_whose_planned_string_parses_as_json_sends_nothing(lab):
+    """C.9's "only values that differ from the planned one", for a text box that types what it holds (common.js typed()): a
+    planned "42" or "null" reads back as something else, so an untouched param is compared with what
+    its control reads, not with the raw planned value. Nothing is sent until one is edited, and then only that one."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": TEXT_PLANNED})
+    api.cookbooks[HYP] = TEXT_COOKBOOK
+    view = open_edit_at(lab, api)
+    page = view.page
+    assert page.locator(f"[data-name='{HYP}.claims'] input").input_value() == "42"
+    assert page.locator("#main-action").is_disabled()                        # nothing touched: nothing differs
+    page.locator(f"[data-name='{HYP}.claims'] input").fill("43")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "edit", "payload_sha256": TAG, "changes": {"params": {HYP: {"claims": 43}}}}
+    view.clean()
+
+
+def test_with_the_params_withheld_the_edit_keeps_keep_as_planned(lab):
+    """Under local_only the api lists "body.params" in `withheld` and sends none: every param offers "Keep as planned" and
+    no planned line (a params object beside the name is not read)."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": PLANNED}, withheld=["body.params"])
+    api.cookbooks[HYP] = COOKBOOK
+    view = open_edit_at(lab, api)
+    page = view.page
+    assert view.texts(f"[data-name='{HYP}.layout'] .gate-opt span")[0] == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.alpha'] input").get_attribute("placeholder") == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.alpha'] input").input_value() == "" and page.locator(".gate-planned").count() == 0
+    view.clean()
+
+
+def open_edit_at(lab, api: Fake, **options: Any):
+    view = open_gate(lab, api, **options)
+    open_edit(view)
+    return view
+
+
+def test_the_edit_shows_a_problem_panel_when_a_cookbook_cannot_be_read_and_retries(lab):
+    api = Fake()
+    api.gates[GATE] = gate()
+    api.cookbooks[HYP] = (503, "unavailable", "the catalogue does not load")
+    view = open_gate(lab, api)
+    view.page.get_by_role("button", name="Edit").click()
+    view.until(lambda: view.page.locator(".gate-edit [data-panel=problem]").count() == 1, "the panel")
+    assert view.page.get_attribute(".gate-edit [data-panel=problem]", "data-code") == "unavailable"
+    api.cookbooks[HYP] = COOKBOOK
+    view.page.get_by_role("button", name="Try again").click()
+    view.until(lambda: view.page.locator(f"[data-name='{HYP}.alpha']").count() == 1, "the fields")
+    view.clean(HYP)
 
 
 def test_a_hidden_gate_or_batch_says_the_plan_changed_and_offers_no_action(lab):
@@ -796,6 +1066,283 @@ def test_with_the_sdk_the_primary_action_is_telegrams_main_button_and_the_page_h
     view.clean()
 
 
+# --- the form (UX-4, M7 §32.11; ADR-0018 1.2) ----------------------------------------------------------------------------------
+
+
+def open_batch(lab, api: Fake, *items: dict[str, Any], **options: Any):
+    api.gates[BATCH] = batch(*items)
+    view = open_gate(lab, api, f"/run/{RUN}/gate/{BATCH}", **options)
+    view.until(lambda: view.page.locator("[data-kind=questions]").count() == 1, "the batch")
+    return view
+
+
+def target(view, selector: str) -> dict[str, float]:
+    return view.page.locator(selector).first.bounding_box()
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [PHONE, SMALL, WIDE], ids=["390x844", "360x640", "1280x800"])
+def test_a_param_item_shows_its_label_plain_line_default_and_a_closed_technical_toggle(lab, tmp_path, size, theme):
+    """The label and the plain line first, the default selected and named by its label; under Technical, closed, the technical
+    line, the stored text and the param id. No param id, `not_sure` or stored text outside the toggle. Each value names its
+    served field; the radios and the toggle are 44 px targets; no horizontal scroll."""
+    api = Fake()
+    view = open_batch(lab, api, LAYOUT, size=size, theme=theme)
+    page = view.page
+    item = page.locator("[data-name=layout]")
+    assert item.locator("legend").text_content() == "Table shape"
+    assert item.locator("legend").get_attribute("title") == "FieldView.label"
+    assert view.text("[data-name=layout] .gate-plain") == "How your table is laid out."
+    assert item.locator("input:checked").get_attribute("value") == "long"
+    assert [t.strip() for t in item.locator(".gate-opt").all_text_contents()] == [
+        "One row per measurement", "One column per group", NOT_SURE]
+    assert view.text("[data-name=layout] .gate-default") == "Default: One row per measurement"
+    tech = item.locator("details")
+    assert tech.get_attribute("open") is None and view.text("[data-name=layout] summary").strip() == "Technical"
+    inside = tech.locator(".acc-b").text_content()
+    assert "long: an arm column; wide: value_columns." in inside and LAYOUT["text"] in inside and f"{HYP}.layout" in inside
+    shown = item.inner_text()                                              # what the closed toggle leaves visible
+    assert f"{HYP}.layout" not in shown and "not_sure" not in shown and "stored text" not in shown
+    assert target(view, "[data-name=layout] .gate-opt")["height"] >= 44
+    assert target(view, "[data-name=layout] summary")["height"] >= 44
+    page.locator("[data-name=layout] summary").focus()
+    page.keyboard.press("Enter")                                           # keyboard reachable
+    assert tech.get_attribute("open") == ""
+    no_scroll(view, size[0])
+    page.screenshot(path=str(harness.shots(tmp_path) / f"form-param-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    view.clean()
+
+
+def test_each_type_gets_its_native_control_and_sends_its_typed_value(lab):
+    """Enum radios with labels, bool Yes/No, a column select (multiple for column_list), int and float number boxes with min and
+    max, a date box, a text box; Send answers sends each by its name, typed: option ids, numbers, the date and text as written,
+    the column values (an alias as listed)."""
+    api = Fake()
+    view = open_batch(lab, api, *TYPED)
+    page = view.page
+    assert page.locator("[data-name=paired] .gate-opt").all_text_contents()[:2] == ["Yes", "No"]
+    arm = page.locator("[data-name=arm_column] select")
+    assert arm.get_attribute("multiple") is None
+    assert arm.locator("option").all_text_contents() == ["Choose a column", "arm · string",
+                                                         f"col_1a2b3c4d · string · {HIDDEN}", "revenue · float"]
+    assert page.locator("[data-name=value_columns] select").get_attribute("multiple") is not None
+    assert view.text("[data-name=value_columns] .hint") == "Pick one or more"          # an open list box, not a dropdown
+    assert page.locator("[data-name=arm_column] .hint").count() == 0
+    rows = page.locator("[data-name=rows] input")
+    assert [rows.get_attribute(a) for a in ("type", "min", "max", "step")] == ["number", "1", "9", "1"]
+    assert rows.input_value() == "5" and page.locator("[data-name=alpha] input").input_value() == "0.05"   # the defaults
+    assert page.locator("[data-name=alpha] input").get_attribute("step") == "any"
+    assert page.locator("[data-name=start] input[type=date]").count() == 1
+    assert page.locator("[data-name=outcome_name] input").input_value() == "primary outcome"
+    assert view.text("[data-name=outcome_name] .gate-default") == "Default: primary outcome"     # decoded, not the JSON
+    assert page.locator("#main-action").is_disabled()                     # the column and date items wait for a value
+    page.locator("[data-name=paired]").get_by_label("Yes").check()
+    arm.select_option("col_1a2b3c4d")
+    page.locator("[data-name=value_columns] select").select_option(["arm", "revenue"])
+    rows.fill("12")
+    assert page.locator("#main-action").is_disabled() and rows.get_attribute("aria-invalid") == "true"     # past max
+    rows.fill("7")
+    page.locator("[data-name=alpha] input").fill("0.01")
+    page.locator("[data-name=start] input[type=date]").fill("2026-12-01")
+    page.locator("[data-name=outcome_name] input").fill("123")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {
+        "layout": "long", "paired": "true", "arm_column": "col_1a2b3c4d", "value_columns": ["arm", "revenue"], "rows": 7,
+        "alpha": 0.01, "start": "2026-12-01", "outcome_name": "123"}}
+    view.clean()
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_each_hidden_column_reads_as_its_own_alias_in_the_servers_order(lab, tmp_path, size, theme):
+    """F4 (the owner's session, 2026-11-26): two flagged columns used to read alike, "personal-data column (name hidden)".
+    Each option names its alias (ColumnChoice.value, M7 §32.3 and §32.4) with the server's label, in the order the server
+    sent, and sends that alias; a column shown as written keeps its name alone. No horizontal scroll at 360 px."""
+    hidden = [{"input": "sales", "value": "col_99990000", "label": HIDDEN, "dtype": "string"},
+              {"input": "sales", "value": "arm", "label": "arm", "dtype": "string"},
+              {"input": "sales", "value": "col_1a2b3c4d", "label": HIDDEN, "dtype": "datetime"}]
+    shown = [f"col_99990000 · string · {HIDDEN}", "arm · string", f"col_1a2b3c4d · datetime · {HIDDEN}"]
+    api = Fake()
+    view = open_batch(lab, api, asked("arm_column", fv("column_ref", label="Group column", default="not_sure",
+                                                       default_label="not_sure", columns=hidden, columns_state="listed")),
+                      asked("value_columns", fv("column_list", label="Group columns", default="not_sure",
+                                                default_label="not_sure", columns=hidden, columns_state="listed")),
+                      size=size, theme=theme)
+    page = view.page
+    arm, many = page.locator("[data-name=arm_column] select"), page.locator("[data-name=value_columns] select")
+    assert arm.locator("option").all_text_contents() == ["Choose a column", *shown]
+    assert many.locator("option").all_text_contents() == shown
+    assert [o.get_attribute("value") for o in arm.locator("option").all()] == ["", "col_99990000", "arm", "col_1a2b3c4d"]
+    no_scroll(view, size[0])
+    page.screenshot(path=str(harness.shots(tmp_path) / f"form-columns-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    arm.select_option("col_1a2b3c4d")
+    many.select_option(["col_99990000", "col_1a2b3c4d"])
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"arm_column": "col_1a2b3c4d",
+                                                              "value_columns": ["col_99990000", "col_1a2b3c4d"]}}
+    view.clean()
+
+
+def test_the_forms_boxes_and_column_select_are_44_px_targets_on_the_phone(lab):
+    api = Fake()
+    view = open_batch(lab, api, *TYPED, size=PHONE)
+    for name in ("rows", "alpha", "start", "outcome_name"):
+        assert target(view, f"[data-name={name}] input")["height"] >= 44, name
+    assert target(view, "[data-name=arm_column] select")["height"] >= 44
+    view.clean()
+
+
+def test_an_int_past_the_safe_range_is_refused_not_rounded(lab):
+    """An int with no max: 2^53 + 1 would reach the engine as 2^53 through Number(); the box is bounded by the safe range, so it
+    reads as invalid and nothing is sent."""
+    api = Fake()
+    view = open_batch(lab, api, asked("rows", fv("int", label="Rows to sample", default="5", default_label="5")))
+    page = view.page
+    rows = page.locator("[data-name=rows] input")
+    assert (rows.get_attribute("min"), rows.get_attribute("max")) == ("-9007199254740991", "9007199254740991")
+    assert view.text("[data-name=rows] .hint") == "a whole number"                     # the hint names no invented limit
+    rows.fill("9007199254740993")
+    assert page.locator("#main-action").is_disabled() and rows.get_attribute("aria-invalid") == "true"
+    rows.fill("9007199254740991")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"rows": 9007199254740991}}
+    view.clean()
+
+
+def test_abort_typed_into_a_free_param_is_text_and_does_not_ask_to_stop(lab):
+    """`abort` stops the run only as a failed step's option; typed into a string param it is the value (intake reads only
+    `not_sure` there)."""
+    api = Fake()
+    view = open_batch(lab, api, TYPED[7])
+    page = view.page
+    page.locator("[data-name=outcome_name] input").fill("abort")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert page.get_by_role("dialog", name="Stop the run?").count() == 0
+    assert api.posts[0][1] == {"action": "answer", "values": {"outcome_name": "abort"}}
+    view.clean()
+
+
+def test_a_free_item_without_a_default_offers_i_dont_know_which_asks_before_it_stops_the_run(lab):
+    """A required free-typed param's default is `not_sure` (intake._item): the form offers it by its label, and an answer that
+    stops the run (`not_sure`, a failed step's `abort`) asks first; Cancel sends nothing."""
+    api = Fake()
+    start = TYPED[6]
+    view = open_batch(lab, api, start)
+    page = view.page
+    assert view.text("[data-name=start] .gate-default") == f"Default: {NOT_SURE}"
+    page.locator("[data-name=start]").get_by_label(NOT_SURE).check()
+    assert page.locator("[data-name=start] input[type=date]").is_disabled() and page.locator("#main-action").is_enabled()
+    page.locator("#main-action").click()
+    dialog = page.get_by_role("dialog", name="Stop the run?")
+    assert dialog.is_visible() and "First day" in dialog.text_content()
+    dialog.get_by_role("button", name="Cancel").click()
+    assert api.posts == []
+    page.locator("#main-action").click()
+    page.get_by_role("dialog", name="Stop the run?").get_by_role("button", name="Send and stop").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"start": "not_sure"}}
+    view.clean()
+
+
+def test_a_failed_step_names_the_step_says_why_and_its_stop_default_asks_before_use_the_defaults(lab):
+    api = Fake()
+    view = open_batch(lab, api, FAILED)
+    page = view.page
+    item = page.locator("[data-name='1']")
+    assert item.locator("legend").text_content() == "Fit the model"
+    assert view.text("[data-name='1'] .gate-plain") == "It ran out of memory."
+    assert [t.strip() for t in item.locator(".gate-opt").all_text_contents()] == [
+        "Try the step again", "Skip this step and go on without it", "Stop the run here"]
+    assert item.locator("input:checked").get_attribute("value") == "abort"
+    inside = item.locator("details .acc-b").text_content()
+    assert "oom" in inside and FAILED["text"] in inside and "Parameter" not in inside
+    page.get_by_role("button", name="Use the defaults").click()
+    dialog = page.get_by_role("dialog", name="Stop the run?")
+    assert "Fit the model" in dialog.text_content() and api.posts == []
+    dialog.get_by_role("button", name="Send and stop").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "use_defaults": True}
+    view.clean()
+
+
+@pytest.mark.parametrize("state, note", [("not_profiled", "not profiled yet"), ("withheld:local_only", "open it on the PC")])
+def test_columns_not_listed_give_the_text_box_and_the_named_note(lab, state, note):
+    api = Fake()
+    item = asked("arm_column", fv("column_ref", label="Group column", default="not_sure", default_label="not_sure",
+                                  columns_state=state))
+    view = open_batch(lab, api, item)
+    page = view.page
+    assert page.locator("[data-name=arm_column] select").count() == 0
+    assert note in view.text("[data-name=arm_column] .named-state")
+    assert page.locator("[data-name=arm_column] .named-state").get_attribute("data-code") == state.split(":")[0]
+    page.locator("[data-name=arm_column] input[type=text]").fill("group")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"arm_column": "group"}}               # a name, as written
+    view.clean()
+
+
+def test_a_draft_param_without_an_explanation_shows_its_name_and_the_named_note(lab):
+    api = Fake()
+    draft = asked("rows", fv("int", label="rows", plain=None, technical=None, note="no_plain_explanation", param="db.draft.rows",
+                             min=1, max=9, default="5", default_label="5"))
+    view = open_batch(lab, api, draft)
+    assert view.page.locator("[data-name=rows] [data-code=no_plain_explanation]").count() == 1
+    assert view.page.locator("[data-name=rows] .gate-plain").count() == 0
+    view.clean()
+
+
+def test_with_the_sdk_use_the_defaults_is_the_secondary_button_and_closing_asks_while_answers_are_unsent(
+        lab, telegram_stub, telegram_init_data):
+    """SecondaryButton "Use the defaults" (Bot API 7.10) when every open item has a default, and no page button; closing
+    confirmation from the first change until the answers are sent; showConfirm before a stop, and "no" sends nothing."""
+    api = Fake()
+    api.gates[BATCH] = batch(LAYOUT, TYPED[4])
+    view = open_gate(lab, api, f"/run/{RUN}/gate/{BATCH}", sdk=with_form_sdk(telegram_stub(telegram_init_data, version="7.10")))
+    page = view.page
+    view.until(lambda: ["SecondaryButton.setText", "Use the defaults"] in view.get("window.__sdk.calls"), "SecondaryButton set")
+    assert ["SecondaryButton.show"] in view.get("window.__sdk.calls")
+    assert page.get_by_role("button", name="Use the defaults").count() == 0
+    assert ["MainButton.setText", "Send answers"] in view.get("window.__sdk.calls")
+    assert sdk_calls(view, "enableClosingConfirmation") == []             # nothing typed yet
+    page.locator("[data-name=rows] input").fill("6")
+    view.until(lambda: sdk_calls(view, "enableClosingConfirmation") == [["enableClosingConfirmation"]], "closing confirmation")
+    page.locator("[data-name=layout]").get_by_label(NOT_SURE).check()
+    view.get("(window.__sdk.confirm = false)")
+    view.get("window.__sdk.click('MainButton')")
+    view.until(lambda: len(sdk_calls(view, "showConfirm")) == 1, "showConfirm")
+    assert "Table shape" in sdk_calls(view, "showConfirm")[0][1] and len(sdk_calls(view, "showConfirm")[0][1]) <= 256
+    page.wait_for_timeout(200)
+    assert api.posts == []
+    view.get("(window.__sdk.confirm = true)")
+    view.get("window.__sdk.click('MainButton')")
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"layout": "not_sure", "rows": 6}}
+    view.until(lambda: len(sdk_calls(view, "disableClosingConfirmation")) >= 1, "closing confirmation off once sent")
+    view.get("window.__sdk.click('SecondaryButton')")
+    posted(view, api, 2)
+    assert api.posts[1][1] == {"action": "answer", "use_defaults": True}  # the default "long" is no stop: no confirm
+    assert len(sdk_calls(view, "showConfirm")) == 2              # the refused one and the sent one
+    view.clean()
+
+
+def test_with_an_older_client_or_an_item_without_a_default_there_is_no_secondary_button(lab, telegram_stub, telegram_init_data):
+    api = Fake()
+    api.gates[BATCH] = batch(LAYOUT)
+    view = open_gate(lab, api, f"/run/{RUN}/gate/{BATCH}", sdk=with_form_sdk(telegram_stub(telegram_init_data, version="7.7")))
+    view.until(lambda: view.page.get_by_role("button", name="Use the defaults").count() == 1, "the page button")
+    assert sdk_calls(view, "SecondaryButton.show") == []
+    api.gates[BATCH] = batch(LAYOUT, FREE)
+    view = open_gate(lab, api, f"/run/{RUN}/gate/{BATCH}", sdk=with_form_sdk(telegram_stub(telegram_init_data, version="7.10")))
+    view.until(lambda: ["MainButton.setText", "Send answers"] in view.get("window.__sdk.calls"), "MainButton set")
+    assert sdk_calls(view, "SecondaryButton.show") == [] and view.page.get_by_role("button", name="Use the defaults").count() == 0
+    view.clean()
+
+
 # --- Artifact -----------------------------------------------------------------------------------------------------------------
 
 
@@ -815,13 +1362,36 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
     page = view.page
     view.until(lambda: page.locator(".art-viewer table").count() >= 1, "the preview")
     assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:first-child td") == ["2026-01", "***", "12.5"]
-    assert view.text(".art-viewer caption") == "2 of 1200 rows"
+    assert view.text(".art-viewer caption") == "3 of 1200 rows"
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody th") == ["1", "2", "1200"]               # the row numbers
+    assert view.text(".art-viewer .tw:not([hidden]) tbody tr.gap") == "…"                            # head, a gap, the tail
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:last-child td") == ["2026-12", "***", "31.0"]
+    assert view.text("[data-name=data-card]") == (
+        "1,200 rows × 3 columns · 1 number, 2 text · 2 columns have gaps (worst <1 %) · "
+        "1 column looks like personal data (masked) · some checks not run for this file")
+    assert "flagged in the profile sample or in the rows shown are ***" in view.text("[data-name=masked-note]")
     page.screenshot(path=str(harness.shots(tmp_path) / f"artifact-table-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
     page.get_by_role("button", name="Columns").click()
     assert page.locator(".art-viewer .tw:not([hidden]) tbody tr").count() == 3
     assert "PII, masked" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
+    assert "has gaps (<1 %)" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
+    assert "not checked for this file" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
     no_scroll(view, size[0])
     assert page.locator("#main-action").count() == 0
+    view.clean()
+
+
+def test_the_outcome_columns_of_a_wide_table_show_name_type_and_nulls_and_one_note(lab):
+    api = Fake()
+    api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
+    cols = [{"name": n, "dtype": "float", "pii": False, "masked": False, "n_null": 0, "n_unique": None, "numeric": None}
+            for n in ("A", "B")]
+    api.previews[REF] = preview(columns=cols, outcome_columns=["A", "B"], flags=None, head=[], tail=[])
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator(".art-viewer table").count() >= 1, "the preview")
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:first-child td") == ["A", "float", "-", "0"]
+    assert "not checked" not in view.text(".art-viewer .tw:not([hidden])")
+    assert view.text("[data-name=outcome-note]").startswith("These columns hold the values being compared, one per group.")
     view.clean()
 
 
@@ -831,17 +1401,32 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
         ("redacted", "not shown under this project"),
         ("not_profiled", "no profile yet"),
         ("no_preview", "No preview was written"),
+        ("before_lock", "Rows are hidden until the plan is approved, so the choices stay blind."),
         ("unsupported:text/x", "No viewer"),
     ],
 )
 def test_a_withheld_table_preview_says_why(lab, withheld, text):
     api = Fake()
     api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
-    api.previews[REF] = preview(withheld=withheld, rows=[], columns=[])
+    api.previews[REF] = preview(withheld=withheld, head=[], tail=[], columns=[], flags=None)
     view = open_artifact(lab, api)
     view.until(lambda: view.page.locator("[data-code=withheld]").count() == 1, "the named state")
     assert text in view.text("[data-code=withheld]")
     assert (view.page.locator("[data-name=pc-banner]").count() == 1) == (withheld == "redacted")
+    view.clean()
+
+
+def test_a_preview_without_a_tail_has_no_gap_and_a_withheld_one_keeps_its_data_card(lab):
+    api = Fake()
+    api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
+    api.previews[REF] = preview(tail=[], n_rows=2)
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator(".art-viewer table").count() >= 1, "the preview")
+    assert view.page.locator(".art-viewer tbody tr.gap").count() == 0 and view.text(".art-viewer caption") == "2 of 2 rows"
+    api.previews[REF] = preview(withheld="no_preview", head=[], tail=[])
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator("[data-code=withheld]").count() == 1, "the named state")
+    assert view.text("[data-name=data-card]").startswith("1,200 rows × 3 columns")
     view.clean()
 
 

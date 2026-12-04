@@ -19,13 +19,23 @@ Contract:
   `DataPolicyFilter().filter_text(raw, data_policy="redacted", source="profiler.profile")`, called by M7-6.
 - `blob_flags` reads the CAS at `config.paths().cas` (the container view, as the api runs; the host view raises
   `PathUnavailable`), each candidate in a worker thread. The views are pure: no I/O, no clock, no randomness.
-- No message and no log line of this module holds a hash (section 4's hashes bullet; C6-1)."""
+- No message and no log line of this module holds a hash (section 4's hashes bullet; C6-1).
+- **Plan params under `redacted`** (section 32.15 B.3, UX-9): `plan_ir_view(ir, policy, hidden=)` shows every whole-word
+  occurrence of a name of `hidden` (the flagged columns of the plan's inputs, as the gate fields alias them) in any string of
+  the IR as `data_policy.column_alias(name)`, wherever it stands (params, step args, the pre-registration, a claim the
+  compiler wrote a param into); keys are unchanged and the stored IR keeps the real name (section 32.4). A whole word: no
+  letter, digit or `_` on either side; the longest name wins; an empty name matches nothing. `gate_payload_view(..., hidden=)`
+  does the same to a plan gate's `body.preregistration` and `body.diff` under `redacted` (one plan answer never aliases a
+  name in `ir` and shows it in `gate`); nothing is named in `withheld` for an alias. `agents.critic._aliased` is the same
+  rule for the `plan.review` prompt (a parity test pins the two)."""
 from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,7 +47,7 @@ from ds_agents.api.models import DataPolicy, EventView
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.config import paths
 from ds_agents.plan.ir import Json
-from ds_agents.policy.data_policy import PROFILED_KINDS, flagged_columns, validate_profile
+from ds_agents.policy.data_policy import PROFILED_KINDS, column_alias, flagged_columns, validate_profile
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -152,8 +162,8 @@ def event_view(row: EventRow, policy: DataPolicy) -> EventView:
 # --- gate payloads -----------------------------------------------------------------------------------------------------------
 
 
-def gate_payload_view(payload: dict[str, Json], policy: DataPolicy, *,
-                      run_policy: DataPolicy) -> tuple[dict[str, Json], tuple[str, ...]]:
+def gate_payload_view(payload: dict[str, Json], policy: DataPolicy, *, run_policy: DataPolicy,
+                      hidden: frozenset[str] = frozenset()) -> tuple[dict[str, Json], tuple[str, ...]]:
     """`core.gates.payload` as its card shows it, and the withheld paths inside it (Q-7). `policy` is the effective one,
     `run_policy` the run's own copy, under which M5 filled the payload.
 
@@ -163,7 +173,9 @@ def gate_payload_view(payload: dict[str, Json], policy: DataPolicy, *,
       review payload is null, named once (C6-1); names, aliases and `body.diff` stay.
     - When `policy` is stricter than `run_policy` (a tightened project; C7-2) a deviation payload's `prompt`,
       `body.reason`, `body.locked` and `body.proposed` and a review payload's `body.findings` are null: M5 filled them
-      as the weaker copy allowed."""
+      as the weaker copy allowed.
+    - Under `redacted` a plan body's `preregistration` and `diff` show each name of `hidden` as its column alias (section
+      32.15 B.3; the module docstring)."""
     rank, tightened = _rank(policy), _rank(policy) > _rank(run_policy)
     shown = copy.deepcopy(payload)
     withheld: list[str] = []
@@ -196,15 +208,43 @@ def gate_payload_view(payload: dict[str, Json], policy: DataPolicy, *,
             blank(body, "findings", "body.findings")
     elif kind == "plan" and rank == _LOCAL_ONLY:
         blank(body, "preregistration", "body.preregistration")
+    elif kind == "plan" and rank == _REDACTED and hidden:
+        for key in ("preregistration", "diff"):
+            if key in body:
+                body[key] = _aliased(body[key], hidden)
     return shown, tuple(withheld)
 
 
 # --- the plan IR, check text, cells ------------------------------------------------------------------------------------------
 
 
-def plan_ir_view(ir: dict[str, Json], policy: DataPolicy) -> dict[str, Json] | None:
-    """`PlanView.ir`: the PlanRevision JSON, None under `local_only` (section 4's plan IR row)."""
-    return None if _rank(policy) == _LOCAL_ONLY else ir
+@functools.lru_cache(maxsize=64)
+def _names(hidden: frozenset[str]) -> re.Pattern[str] | None:
+    """One pattern for every non-empty name of `hidden` as a whole word, the longest first."""
+    names = sorted((n for n in hidden if n), key=lambda n: (-len(n), n))
+    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)") if names else None
+
+
+def _aliased(value: Any, hidden: frozenset[str]) -> Any:
+    """A new `value` with every whole-word name of `hidden` in its strings as its column alias, at any depth (keys
+    unchanged). The same rule as `agents.critic._aliased` (module docstring)."""
+    if isinstance(value, str):
+        pattern = _names(hidden)
+        return value if pattern is None else pattern.sub(lambda m: column_alias(m.group(0)), value)
+    if isinstance(value, list):
+        return [_aliased(v, hidden) for v in value]
+    if isinstance(value, dict):
+        return {k: _aliased(v, hidden) for k, v in value.items()}
+    return value
+
+
+def plan_ir_view(ir: dict[str, Json], policy: DataPolicy, *, hidden: frozenset[str] = frozenset()) -> dict[str, Json] | None:
+    """`PlanView.ir`: the PlanRevision JSON, None under `local_only` (section 4's plan IR row); under `redacted` each value in
+    `hidden` as its column alias (section 32.15 B.3)."""
+    rank = _rank(policy)
+    if rank == _LOCAL_ONLY:
+        return None
+    return _aliased(ir, hidden) if rank == _REDACTED and hidden else ir
 
 
 def check_detail(event_detail: str, outcome_message: str | None, policy: DataPolicy) -> str | None:

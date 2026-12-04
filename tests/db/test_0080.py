@@ -55,18 +55,18 @@ def versions_but(*skip: int):
 
 @pytest.mark.pg
 def test_it_applies_on_a_database_that_holds_0070_but_not_0060_to_0062_and_the_lower_ones_follow_out_of_order(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(60, 61, 80, 81))
-    report = migrate(pg_empty_dsn, versions_but(60, 61))
+    migrate(pg_empty_dsn, versions_but(60, 61, 80, 81, 90))         # 0090 came after 0081 on the live database (L-164)
+    report = migrate(pg_empty_dsn, versions_but(60, 61, 90))
     assert report.applied == (80, 81) and report.out_of_order == ()
     report = migrate(pg_empty_dsn)
-    assert report.applied == (60, 61) and report.out_of_order == (60, 61)
+    assert report.applied == (60, 61, 90) and report.out_of_order == (60, 61)
 
 
 @pytest.mark.pg
 def test_it_applies_on_a_database_that_holds_every_other_migration(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(80, 81))
+    migrate(pg_empty_dsn, versions_but(80, 81, 90))                 # 0090 came after 0081 on the live database (L-164)
     report = migrate(pg_empty_dsn)
-    assert report.applied == (80, 81) and report.out_of_order == ()
+    assert report.applied == (80, 81, 90) and report.out_of_order == ()
 
 
 @pytest.mark.pg

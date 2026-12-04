@@ -1,0 +1,442 @@
+{
+  "schema": 1,
+  "run": {
+    "run_id": "a1b2c3d4",
+    "thread_id": "research:a1b2c3d4",
+    "topic": "mixed models for grouped data",
+    "generated_at": "2026-11-20T10:00:00+00:00",
+    "length": "medium",
+    "depth": "standard",
+    "recency": null,
+    "archetype": "explainer",
+    "origin": "api"
+  },
+  "run_config": {
+    "length": "medium",
+    "depth": "standard",
+    "origin": "api"
+  },
+  "engines": {
+    "calls": 0,
+    "exhausted": 0,
+    "attempts": 0,
+    "by_role": {
+      "search.exa:": {
+        "calls": 0,
+        "ok": 0,
+        "exhausted": 0,
+        "attempts": 0,
+        "failed_attempts": 0,
+        "exhausted_attempts": 0,
+        "served_models": {},
+        "fallbacks": 0,
+        "skipped": 0,
+        "degraded": 1,
+        "retries": {},
+        "avg_latency_ms": 0.0
+      },
+      "fetch.pdf:": {
+        "calls": 0,
+        "ok": 0,
+        "exhausted": 0,
+        "attempts": 0,
+        "failed_attempts": 0,
+        "exhausted_attempts": 0,
+        "served_models": {},
+        "fallbacks": 0,
+        "skipped": 1,
+        "degraded": 0,
+        "retries": {},
+        "avg_latency_ms": 0.0
+      }
+    },
+    "reroute_rate": null,
+    "judge_families": [],
+    "writer_families": [],
+    "judge_writer_same_family": null,
+    "warnings": [],
+    "degradations": [
+      "[r1] degrade: search.exa: quota"
+    ],
+    "exa_usd": 0.042
+  },
+  "brief": {
+    "sub_questions": [],
+    "must_have_keywords": [],
+    "summary": "",
+    "success_criteria": [],
+    "archetype": "explainer",
+    "time_sensitive": false,
+    "recency_hint": null,
+    "is_academic_topic": false,
+    "entities": []
+  },
+  "coverage": {
+    "0": 2
+  },
+  "gap_history": [],
+  "compose_runs": 1,
+  "revision_rounds": 0,
+  "gap_waves": 0,
+  "revise_rounds": 0,
+  "extend_rounds": 0,
+  "degraded": true,
+  "sources": [
+    {
+      "id": 1,
+      "url": "https://docs.python.org/3/library/statistics.html",
+      "canonical_url": "https://docs.python.org/3/library/statistics.html",
+      "domain": "docs.python.org",
+      "registrable_domain": "python.org",
+      "title": "statistics",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "2025-03-01",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.9,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 2,
+      "url": "https://www.example-blog.com/post",
+      "canonical_url": "https://www.example-blog.com/post",
+      "domain": "example-blog.com",
+      "registrable_domain": "example-blog.com",
+      "title": "Source 2",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.6,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 3,
+      "url": "https://arxiv.org/abs/2401.00001",
+      "canonical_url": "https://arxiv.org/abs/2401.00001",
+      "domain": "arxiv.org",
+      "registrable_domain": "arxiv.org",
+      "title": "Source 3",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.8,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 4,
+      "url": "https://en.wikipedia.org/wiki/Mixed_model",
+      "canonical_url": "https://en.wikipedia.org/wiki/Mixed_model",
+      "domain": "en.wikipedia.org",
+      "registrable_domain": "wikipedia.org",
+      "title": "Source 4",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.7,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 5,
+      "url": "https://forum.posit.co/t/mixed-models/123",
+      "canonical_url": "https://forum.posit.co/t/mixed-models/123",
+      "domain": "forum.posit.co",
+      "registrable_domain": "posit.co",
+      "title": "Source 5",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.5,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 6,
+      "url": "javascript:alert(1)",
+      "canonical_url": "",
+      "domain": "",
+      "registrable_domain": "",
+      "title": "Source 6",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.9,
+      "chars": 1000,
+      "pinned": false
+    },
+    {
+      "id": 7,
+      "url": "https://stats.example.org/no-quote",
+      "canonical_url": "https://stats.example.org/no-quote",
+      "domain": "stats.example.org",
+      "registrable_domain": "example.org",
+      "title": "Source 7",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": null,
+      "chars": 1000,
+      "pinned": false
+    }
+  ],
+  "notes": [
+    {
+      "source_id": 1,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Median is robust.",
+          "quote": "the median is robust to outliers",
+          "confidence": "high",
+          "quote_verified": true
+        },
+        {
+          "text": "Mean is not.",
+          "quote": "the mean is not robust",
+          "confidence": "high",
+          "quote_verified": false
+        },
+        {
+          "text": "Mode exists.",
+          "quote": "a dataset may have several modes",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 2,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Cut text.",
+          "quote": "a quote only a cut finding cites",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 3,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Flagged text.",
+          "quote": "a quote only a flagged finding cites",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 4,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Unlocated text.",
+          "quote": "a quote only an unlocated finding cites",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 5,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Forum says.",
+          "quote": "random intercepts are usually enough",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 6,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Script.",
+          "quote": "a quote from a javascript source",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "source_id": 7,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Unchecked.",
+          "quote": "a quote never checked",
+          "confidence": "high",
+          "quote_verified": null
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "f0",
+      "claim": "claim of f0",
+      "sentence": "Sentence of f0.",
+      "source_ids": [
+        1,
+        5
+      ],
+      "section": "Findings",
+      "status": "kept"
+    },
+    {
+      "id": "f1",
+      "claim": "claim of f1",
+      "sentence": "Sentence of f1.",
+      "source_ids": [
+        2
+      ],
+      "section": "Findings",
+      "status": "cut"
+    },
+    {
+      "id": "f2",
+      "claim": "claim of f2",
+      "sentence": "Sentence of f2.",
+      "source_ids": [
+        3
+      ],
+      "section": "Findings",
+      "status": "kept"
+    },
+    {
+      "id": "f3",
+      "claim": "claim of f3",
+      "sentence": "Sentence of f3.",
+      "source_ids": [
+        4
+      ],
+      "section": "Findings",
+      "status": "unlocated"
+    },
+    {
+      "id": "f4",
+      "claim": "claim of f4",
+      "sentence": "Sentence of f4.",
+      "source_ids": [
+        5
+      ],
+      "section": "Findings",
+      "status": "kept"
+    },
+    {
+      "id": "f5",
+      "claim": "claim of f5",
+      "sentence": "Sentence of f5.",
+      "source_ids": [
+        6
+      ],
+      "section": "Findings",
+      "status": "kept"
+    },
+    {
+      "id": "f6",
+      "claim": "claim of f6",
+      "sentence": "Sentence of f6.",
+      "source_ids": [
+        7
+      ],
+      "section": "Findings",
+      "status": "kept"
+    }
+  ],
+  "analysis": null,
+  "calculations": [],
+  "tldr": {
+    "source": "omitted",
+    "items": []
+  },
+  "panel": {
+    "verdict": "pass",
+    "judge_verdicts": {
+      "grounding": "pass"
+    },
+    "notes": [],
+    "flagged_finding_ids": [
+      "f2"
+    ],
+    "unsupported_claims": [],
+    "fabrication_flags": [],
+    "revise_sections": [],
+    "next": "report_builder",
+    "coverage_gaps": [],
+    "wants_rewrite": false,
+    "judge_not_diverse": false,
+    "uncited_specifics": [],
+    "skipped_judges": [],
+    "judged": 7,
+    "total": 7
+  },
+  "search": {
+    "queries": [],
+    "spend": {}
+  },
+  "degradations": [
+    {
+      "round": 1,
+      "text": "degrade: search.exa: quota"
+    },
+    {
+      "round": 2,
+      "text": "skip: fetch.pdf: too large"
+    }
+  ],
+  "errors": [
+    "[r1] degrade: search.exa: quota",
+    "[r2] skip: fetch.pdf: too large"
+  ]
+}

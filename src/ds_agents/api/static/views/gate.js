@@ -11,17 +11,38 @@
 //   unanswered"), deviation (locked beside proposed), method_choice (the options, the default preselected), report, review,
 //   phase; any other kind (argus_plan) shows its body's fields as they are. A field named in `withheld` shows the PC banner.
 // - MainButton, the one primary action (setMainButton): Approve plan, Approve action, Confirm, Approve deviation, Choose
-//   method, Approve report, Approve, Continue; "Send answers" for a batch. The alternatives are page buttons: Edit (a plan
-//   with cookbooks: `changes` is {params}, from a JSON object the owner types), Reject (a dialog, feedback up to 500
-//   characters), "Use the defaults" (a batch whose every open item has one).
-// - "Send answers" sends `values` keyed by each open item's `name`: an item with options sends its option id; a free-text
-//   item's typed text goes through typed(), GateActionIn's rule (section 3.3; F2-4): JSON.parse of the trimmed text, kept
-//   unless it fails, is or holds a non-finite number, or is an integer outside +-(2^53-1), which is sent as typed.
+//   method, Approve report, Approve, Continue; "Send answers" for a batch; "Send the edit" while a plan is edited. The
+//   alternatives are page buttons: Edit, Reject (a dialog, feedback up to 500 characters), Cancel (the edit), and "Use the
+//   defaults" (a batch whose every open item has a default), which is the client's SecondaryButton where it has one
+//   (setSecondaryButton, Bot API 7.10).
+// - The form (M7 section 32.11's UX-4; ADR-0018 1.2). An item with a `field` (QuestionView.field, section 32.3) shows its
+//   label, its plain line (or the named note `no_plain_explanation`), its default by its label ("No default: waiting for
+//   you." when none), and under a closed **Technical** toggle the technical line, the stored text and the param id. Its
+//   control follows the type, all native, one per row: the values as radios with their labels (an enum, a bool's Yes/No,
+//   a failed step's three answers), the default selected; a column type with `columns_state` "listed" as a select of the
+//   columns (multiple for column_list and list[column_ref]), sending each column's `value` (an alias under redacted);
+//   int and float as a number box with min and max; date as a date box; string and column_ref as a text box sent as
+//   written, `not_profiled` and `withheld:local_only` with their named note; any other type a text box through typed().
+//   A free-typed item whose default is `not_sure` (intake._item) also offers "I don't know: stop the run here". An item
+//   with `field` null shows its text, its options or a text box through typed(), as before section 32.
+// - "Send answers" sends `values` keyed by each open item's `name`: an option's id, or the control's typed value. typed()
+//   is GateActionIn's rule (section 3.3; F2-4): JSON.parse of the trimmed text, kept unless it fails, is or holds a
+//   non-finite number, or is an integer outside +-(2^53-1), which is sent as typed. An answer (or a default) that stops the
+//   run (`not_sure`, `abort`) asks first: the client's showConfirm (Bot API 6.2), else the page's dialog. From the owner's
+//   first change until the answers are sent (or the screen is left or painted anew), the client's closing confirmation
+//   is on (Bot API 6.2).
+// - Edit (a plan with cookbooks) replaces the plan's body with the same typed fields over each cookbook's params
+//   (GET /api/cookbooks/{id}, read once; a refusal is a problem panel with "Try again"), the cookbook's default named. A
+//   param with a planned value (GateView.payload.body.params[<cookbook>][<param>], section 32.16 C.9) starts at it, with
+//   the line "Planned: <value>"; one without (or every param while `withheld` names "body.params", local_only) offers
+//   "Keep as planned" (a radio, a text box's placeholder). It sends `changes: {params: {<cookbook>: {<param>: value}}}`
+//   with only the values that differ from the planned one (engine/gates.py's edit rule), and the feedback when given.
 // - A write: one Idempotency-Key per owner action, reused for that action's retries; the answer is 202 with a command, which
 //   is polled (GET /api/commands/{id}) until it is done or rejected, then the gate is read again. A 409 shows its message and
 //   reads the gate again, which then shows its new state: decided, hidden, or open with a new tag to decide with (L7; R7-1).
 import { ApiError, api, newKey } from "../api.js";
-import { clearMainButton, fmtDuration, fmtTime, fmtUsd, h, namedState, routeHref, setMainButton, toast } from "./common.js";
+import { clearMainButton, clearSecondaryButton, control, fmtDuration, fmtTime, fmtUsd, h, namedState, problemPanel, routeHref,
+  setMainButton, setSecondaryButton, skeleton, toast, typed } from "./common.js";
 
 const PRIMARY = { plan: "Approve plan", argus_plan: "Approve plan", approve_l2: "Approve action", approve_l3: "Approve action",
   confirm_l4: "Confirm", deviation: "Approve deviation", method_choice: "Choose method", report: "Approve report",
@@ -31,29 +52,16 @@ const LABEL = { plan: "Plan gate", argus_plan: "Research plan gate", approve_l2:
   phase: "Phase" };
 const POLLS = 12;
 const POLL_MS = 700;
-
-// GateActionIn's typed value (see the header). Nested integers are only checked for being finite: JSON.parse cannot tell
-// 1e20 from 100000000000000000000. (ponytail: a bare top-level integer is the case the chat's parser decides.)
-const finite = (v) => (typeof v === "number" ? Number.isFinite(v)
-  : Array.isArray(v) ? v.every(finite) : v && typeof v === "object" ? Object.values(v).every(finite) : true);
-
-const INTEGERS = /(?<![\d.eE+-])-?\d{16,}(?![\d.eE])/g;       // integer literals that may be past 2^53, anywhere in the text
-
-export function typed(text) {
-  const t = text.trim();
-  try {
-    if ((t.match(INTEGERS) ?? []).some((n) => !Number.isSafeInteger(Number(n)))) return t;
-    const v = JSON.parse(t);
-    return finite(v) ? v : t;
-  } catch {
-    return t;
-  }
-}
+const NOT_SURE = "not_sure";                                 // M4b-D4's sentinel (agents/intake.py NOT_SURE)
+const NOT_SURE_LABEL = "I don't know: stop the run here";    // its label (section 32.2), as gateway/gate_cards.py stores it
+const STOPS = new Set([NOT_SURE, "abort"]);                  // the answers that stop the run (section 32.2's option table)
+const KEEP = "Keep as planned";
 
 // GateActionIn's body: the action first, then its fields.
 const act = (action, rest) => ({ action, ...rest });
 
 const show = (v) => (v === null || v === undefined ? "n/a" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function callout(kind, kicker, title, ...nodes) {
   const box = h("div", "callout");
@@ -108,6 +116,7 @@ function planBody(body, withheld) {
   } else if (!withheld.includes("body.preregistration")) {
     out.push(h("p", "meta", "This plan has no pre-registration."));
   }
+  if (body.notes?.length) out.push(list(body.notes, "gate-notes"));             // PlanBody.notes (W33 F1b R1-R3)
   out.push(h("h2", "pane-head", "Steps"));
   const steps = h("ol", "gate-steps");
   for (const s of body.steps) {
@@ -205,6 +214,48 @@ function field(label, control, hint) {
   return box;
 }
 
+// ---- the form's parts (see the header) ---------------------------------------------------------------------------------
+const titled = (node, source) => { if (source) node.title = source; return node; };   // the value's served field
+
+// The Technical toggle, closed: [text, served field] lines, an empty text left out.
+function technical(lines) {
+  const box = h("details", "acc gate-tech");
+  const summary = h("summary");
+  summary.append(h("span", "acc-t", "Technical"));
+  const body = h("div", "acc-b");
+  for (const [text, source] of lines) if (text) body.append(titled(h("p", "meta", text), source));
+  box.append(summary, body);
+  return box;
+}
+
+// Before an answer that stops the run: the client's showConfirm (Bot API 6.2; its text at most 256 characters), else the
+// page's dialog. True to send.
+function confirmStop(stops) {
+  const text = `Your answer to ${stops.join(" and ")} ends the run: nothing more is spent.`;
+  const sdk = window.Telegram?.WebApp;
+  if (sdk?.showConfirm && sdk.isVersionAtLeast?.("6.2")) {
+    const full = `Stop the run? ${text}`;
+    const cut = full.length > 256 ? `${full.slice(0, 255)}…` : full;
+    return new Promise((resolve) => sdk.showConfirm(cut, (ok) => resolve(Boolean(ok))));
+  }
+  return new Promise((resolve) => {
+    const dlg = ask({ title: "Stop the run?", lead: text, fields: [], confirm: "Send and stop", danger: true,
+      onConfirm: () => resolve(true) });
+    dlg.addEventListener("close", () => resolve(false));
+  });
+}
+
+function closing(on) {                                       // the client's closing confirmation (Bot API 6.2)
+  const sdk = window.Telegram?.WebApp;
+  if (sdk?.isVersionAtLeast?.("6.2")) (on ? sdk.enableClosingConfirmation : sdk.disableClosingConfirmation)?.call(sdk);
+}
+
+function answerText(item, choices) {                         // a settled item's answer, by its label where it has one
+  const a = item.answer;
+  if (!a || typeof a !== "object" || !("option" in a)) return show(a);
+  return a.option === null ? show(a.value) : choices.find((c) => c.value === a.option)?.label ?? a.option;
+}
+
 // ---- the screen --------------------------------------------------------------------------------------------------------
 export async function mount(el, { params, signal }) {
   const gid = params.gid;
@@ -214,6 +265,15 @@ export async function mount(el, { params, signal }) {
   let busy = false;
   let primary = () => {};                        // (re)sets the MainButton from the current form
   let attempt = null;                            // {sig, key}: one Idempotency-Key per owner action
+  let editing = false;                           // the plan gate's Edit is shown in place of its body
+  let cookbooks = null;                          // the plan's CookbookDetail list, read on the first Edit
+  let dirty = false;                             // the owner changed the form and has not sent it: closing confirmation on
+  const changed = () => {
+    if (!dirty) { dirty = true; closing(true); }
+    primary();
+  };
+  const unsent = (on) => { if (dirty !== on) { dirty = on; closing(on); } };
+  signal.addEventListener("abort", () => unsent(false), { once: true });
   const page = h("div", "gate-page");
   el.replaceChildren(page);
 
@@ -224,6 +284,7 @@ export async function mount(el, { params, signal }) {
   };
 
   async function reload() {
+    editing = false;
     try {
       view = await api("GET", path, { signal });
     } catch (e) {
@@ -260,7 +321,8 @@ export async function mount(el, { params, signal }) {
   }
 
   function lock(on) {                                            // the form stays as typed while a write is under way
-    for (const control of page.querySelectorAll("button, input")) control.disabled = on;
+    for (const control of page.querySelectorAll("button, input, select, textarea")) control.disabled = on;
+    if (!on) for (const box of page.querySelectorAll(".gate-unsure input:checked")) box.dispatchEvent(new Event("change"));
     primary();
   }
 
@@ -287,6 +349,7 @@ export async function mount(el, { params, signal }) {
       }
     }
     if (accepted) {
+      unsent(false);                                            // sent: nothing is lost by closing now
       try {
         const outcome = await settle(accepted.command_id);
         note = outcome;
@@ -325,6 +388,8 @@ export async function mount(el, { params, signal }) {
       box.append(namedState("hidden", "No longer needed: the plan changed"));
       return;
     }
+    const tag = view.payload_sha256;
+    if (open && editing) { paintEdit(box, tag); return; }
     box.append(h("p", "gate-prompt", view.payload.prompt), ...bodyOf(view));
     if (!open) { decided(box, view.status, view.decided_by, view.decided_at); return; }
     let chosen = null;
@@ -348,11 +413,10 @@ export async function mount(el, { params, signal }) {
     const line = defaultLine(view);
     if (line) box.append(h("p", "meta gate-default", line));
     const row = h("div", "btn-row");
-    const tag = view.payload_sha256;
     if (view.kind === "plan" && view.payload.body.cookbooks.length) {
       const edit = h("button", "btn btn-s", "Edit");
       edit.type = "button";
-      edit.addEventListener("click", () => editDialog(tag));
+      edit.addEventListener("click", () => { editing = true; paint(); });
       row.append(edit);
     }
     const reject = h("button", "btn btn-s btn-danger", "Reject");
@@ -367,31 +431,100 @@ export async function mount(el, { params, signal }) {
     primary();
   }
 
-  function editDialog(tag) {
-    const params = h("textarea", "input mono");
-    params.rows = 5;
-    params.placeholder = '{"alpha": 0.01}';
+  // The plan gate's Edit (see the header): each cookbook's params as typed fields, kept as planned until changed.
+  function paintEdit(box, tag) {
+    box.append(h("h2", "pane-head", "Edit the plan"), h("p", "meta",
+      "Change what should differ: a field left as planned keeps its value. The plan is compiled again and comes back to you "
+      + "as a new revision."));
+    const slot = h("div", "gate-edit");
+    const why = h("fieldset", "gate-q");
+    why.dataset.name = "edit-feedback";
     const feedback = h("textarea", "input");
     feedback.rows = 2;
     feedback.maxLength = 500;
-    const first = field("Parameters to change (a JSON object)", params, "Only the cookbooks' parameters of this plan can change.");
-    const second = field("Why (optional)", feedback);
-    ask({ title: "Edit the plan", lead: "The plan is revised with these parameters and comes back to you as a new revision.",
-      fields: [first, second], confirm: "Send the edit",
-      onConfirm() {
-        const err = first.querySelector(".err");
-        let parsed;
-        try { parsed = JSON.parse(params.value); } catch { parsed = null; }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.keys(parsed).length) {
-          err.textContent = "Type a JSON object with at least one parameter, such as {\"alpha\": 0.01}.";
-          err.hidden = false;
-          return false;
+    feedback.setAttribute("aria-label", "Why (optional)");
+    why.append(h("legend", "gate-q-text", "Why (optional)"), feedback);
+    const row = h("div", "btn-row");
+    const cancel = h("button", "btn btn-s", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => { editing = false; paint(); });
+    row.append(cancel);
+    box.append(slot, why, row);
+    const planned = view.withheld.includes("body.params") ? {} : view.payload.body.params ?? {};   // section 32.16 C.9
+    const reads = [];                         // [cookbook, param, control, what the untouched control reads, or undefined]
+    const changes = () => {
+      const params = {};
+      for (const [cookbook, name, c, base] of reads) {
+        if (c.bad()) return null;
+        const v = c.read();
+        if (v !== undefined && (base === undefined || !same(v, base))) (params[cookbook] ??= {})[name] = v;
+      }
+      return Object.keys(params).length ? params : null;
+    };
+    primary = () => setMainButton({ text: "Send the edit", enabled: !busy && changes() !== null, signal, onClick: () => {
+      const params = changes();
+      if (params === null) return undefined;
+      const body = act("edit", { payload_sha256: tag, changes: { params } });
+      if (feedback.value.trim()) body.feedback = feedback.value.trim();
+      return send(body);
+    } });
+    primary();
+    const model = "CookbookDetail.params[]";
+    const fill = () => {
+      slot.replaceChildren();
+      for (const d of cookbooks) {
+        if (cookbooks.length > 1) slot.append(titled(h("h3", "pane-head", d.card.title), "CookbookCard.title"));
+        for (const p of d.params) {
+          const id = `${d.card.cookbook_id}.${p.name}`;
+          const label = p.label ?? p.name;
+          const set = h("fieldset", "gate-q");
+          set.dataset.name = id;
+          set.append(titled(h("legend", "gate-q-text", label), `${model}.label`));
+          if (p.explain?.plain) set.append(titled(h("p", "gate-plain", p.explain.plain), `${model}.explain.plain`));
+          const values = p.type === "bool" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
+            : p.type === "enum"
+              ? (p.values ?? []).map((v) => ({ value: v, label: p.value_labels?.[v] ?? v, source: `${model}.value_labels` }))
+              : [];
+          const was = planned[d.card.cookbook_id]?.[p.name] ?? undefined;
+          const c = control({ name: id, label, type: p.type, min: p.min ?? null, max: p.max ?? null, model, value: was,
+            choices: values.length && was === undefined ? [{ value: undefined, label: KEEP }, ...values] : values }, changed);
+          if (c.input && was === undefined) c.input.placeholder = KEEP;
+          set.append(c.node);
+          if (was !== undefined) {
+            const named = values.find((v) => v.value === was)?.label ?? show(was);
+            set.append(titled(h("p", "meta gate-planned", `Planned: ${named}`), "GateView.payload.body.params"));
+          }
+          if ("default" in p) {
+            set.append(titled(h("p", "meta gate-default", `Cookbook default: ${p.default === null ? "none" : show(p.default)}`),
+              `${model}.default`));
+          }
+          set.append(technical([[p.explain?.technical, `${model}.explain.technical`], [p.description, `${model}.description`],
+            [`Parameter: ${id}`, "CookbookCard.cookbook_id, CookbookDetail.params[].name"]]));
+          // the planned value as its control reads it (a text box types what it shows: "42" reads 42), so an untouched
+          // control sends nothing
+          reads.push([d.card.cookbook_id, p.name, c, was === undefined ? undefined : c.read()]);
+          slot.append(set);
         }
-        const body = act("edit", { payload_sha256: tag, changes: { params: parsed } });
-        if (feedback.value.trim()) body.feedback = feedback.value.trim();
-        send(body);
-        return true;
-      } });
+      }
+      window.UI?.init(slot);
+      primary();
+    };
+    const load = async () => {
+      if (!cookbooks) {
+        skeleton(slot, "text");
+        try {
+          cookbooks = await Promise.all(view.payload.body.cookbooks.map((id) =>
+            api("GET", `/api/cookbooks/${encodeURIComponent(id)}`, { signal })));
+        } catch (e) {
+          if (signal.aborted || e?.status === 401) return;
+          problemPanel(slot, e, { retry: load });
+          return;
+        }
+        if (!slot.isConnected) return;                         // left while loading (Cancel, a new paint): the list is kept
+      }
+      fill();
+    };
+    load();
   }
 
   function rejectDialog(tag) {
@@ -408,6 +541,52 @@ export async function mount(el, { params, signal }) {
       } });
   }
 
+  // An item with a field (see the header); its read entry, or null when it is not open.
+  function fieldItem(set, item, f) {
+    set.append(titled(h("legend", "gate-q-text", f.label), "FieldView.label"));
+    if (f.plain) set.append(titled(h("p", "gate-plain", f.plain), "FieldView.plain"));
+    else if (f.note) set.append(namedState(f.note, "No plain explanation yet: this parameter comes from a draft cookbook."));
+    const choices = f.values.map((v) => ({ value: v.value, label: v.label, source: "FieldView.values[].label" }));
+    const tech = technical([[f.technical, "FieldView.technical"], [`Asked as: ${item.text}`, "QuestionView.text"],
+      [f.param && `Parameter: ${f.param}`, "FieldView.param"]]);
+    if (item.status !== "open") {
+      set.append(titled(h("p", "meta", `${item.status}: ${answerText(item, choices)}`), "QuestionView.answer"), tech);
+      return null;
+    }
+    const unsure = !choices.length && f.default === NOT_SURE;     // a free-typed item with no default of its own
+    const value = choices.length ? f.default ?? undefined : f.default === null || unsure ? undefined : typed(f.default);
+    const c = control({ name: item.name, label: f.label, type: f.type, min: f.min, max: f.max, choices, value, model: "FieldView",
+      columns: f.columns_state === "listed" ? f.columns : null }, changed);
+    set.append(c.node);
+    if (f.columns_state === "not_profiled") {
+      set.append(namedState("not_profiled", "Columns not profiled yet: type the column name."));
+    }
+    if (f.columns_state === "withheld:local_only") {
+      set.append(namedState("withheld", "Column names withheld: open it on the PC, or type the name."));
+    }
+    let read = c.read;
+    if (unsure) {
+      const row = h("label", "gate-opt gate-unsure");
+      const box = h("input");
+      box.type = "checkbox";
+      box.addEventListener("change", () => {
+        for (const x of c.node.querySelectorAll("input, select")) x.disabled = box.checked;
+        changed();
+      });
+      row.append(box, h("span", "", NOT_SURE_LABEL));
+      set.append(row);
+      read = () => (box.checked ? NOT_SURE : c.read());
+    }
+    const shown = unsure ? NOT_SURE_LABEL : value !== undefined && !choices.length ? show(value) : f.default_label;   // decoded
+    set.append(titled(h("p", "meta gate-default", shown === null ? "No default: waiting for you." : `Default: ${shown}`),
+      "FieldView.default_label"));
+    if (STOPS.has(f.default) && item.consequence) {
+      set.append(titled(h("p", "meta", `If unanswered: ${item.consequence}`), "QuestionView.consequence"));
+    }
+    set.append(tech);
+    return { read, name: f.label, choices };
+  }
+
   function paintBatch(box) {
     header(box, `Questions · ${view.items.length} in this batch`, "Questions for you");
     const shown = view.items.filter((i) => !i.hidden);
@@ -416,11 +595,18 @@ export async function mount(el, { params, signal }) {
       return;
     }
     if (view.deadline_at && view.open) box.append(h("p", "meta gate-default", `Unanswered by ${fmtTime(view.deadline_at)}, the defaults are used.`));
-    const reads = [];                                            // [item, () => value | undefined]
+    const reads = [];                                            // {item, read: () => value | undefined, name, choices}
     for (const item of shown) {
       const set = h("fieldset", "gate-q");
       set.dataset.name = item.name;
+      box.append(set);
+      if (item.field) {
+        const entry = fieldItem(set, item, item.field);
+        if (entry) reads.push({ item, ...entry });
+        continue;
+      }
       set.append(h("legend", "gate-q-text", item.text));
+      const choices = item.options.map((o) => ({ value: o.id, label: o.label }));
       if (item.status !== "open") {
         set.append(h("p", "meta", `${item.status}: ${show(item.answer)}`));
       } else if (item.options.length) {
@@ -433,23 +619,22 @@ export async function mount(el, { params, signal }) {
           radio.name = group;
           radio.value = o.id;
           radio.checked = o.id === value;
-          radio.addEventListener("change", () => { value = o.id; primary(); });
+          radio.addEventListener("change", () => { value = o.id; changed(); });
           label.append(radio, h("span", "", o.label));
           set.append(label);
         }
-        reads.push([item, () => value ?? undefined]);
+        reads.push({ item, read: () => value ?? undefined, name: item.text, choices });
       } else {
         const input = h("input", "input");
         input.type = "text";
         input.name = item.name;
         input.setAttribute("aria-label", item.text);
         input.autocomplete = "off";
-        input.addEventListener("input", () => primary());
+        input.addEventListener("input", changed);
         set.append(input, h("span", "hint meta", "A number, true or false, or text"));
-        reads.push([item, () => (input.value.trim() ? typed(input.value) : undefined)]);
+        reads.push({ item, read: () => (input.value.trim() ? typed(input.value) : undefined), name: item.text, choices });
       }
       if (item.consequence) set.append(h("p", "meta", `If unanswered: ${item.consequence}`));
-      box.append(set);
     }
     if (!reads.length) {                                         // nothing open: the answers read-only
       box.append(namedState("decided", view.open ? "Nothing here is open." : "Answered or closed."));
@@ -457,33 +642,58 @@ export async function mount(el, { params, signal }) {
     }
     const values = () => {
       const out = {};
-      for (const [item, read] of reads) {
+      for (const { item, read } of reads) {
         const v = read();
         if (v === undefined) return null;
         out[item.name] = v;
       }
       return out;
     };
-    if (reads.every(([item]) => item.default_option !== null)) {
+    // "<label>" (<the answer's label>), for each answer that stops the run: "not_sure" even typed (as intake reads it), "abort"
+    // only as an offered option (a failed step's); typed into a free param it is just text
+    const stops = (pick) => reads.map((r) => [r, pick(r)])
+      .filter(([r, v]) => v === NOT_SURE || (STOPS.has(v) && r.choices.some((c) => c.value === v)))
+      .map(([r, v]) => `"${r.name}" (${r.choices.find((c) => c.value === v)?.label ?? (v === NOT_SURE ? NOT_SURE_LABEL : v)})`);
+    const answer = async () => {
+      const v = values();
+      if (v === null) return undefined;
+      const stopping = stops((r) => v[r.item.name]);
+      if (stopping.length && !(await confirmStop(stopping))) return undefined;
+      return send(act("answer", { values: v }));
+    };
+    let defaults = null;
+    if (reads.every(({ item }) => item.default_option !== null)) {
+      defaults = async () => {
+        const stopping = stops((r) => r.item.default_option);
+        if (stopping.length && !(await confirmStop(stopping))) return undefined;
+        return send(act("answer", { use_defaults: true }));
+      };
+    }
+    const native = defaults !== null && setSecondaryButton({ text: "Use the defaults", onClick: defaults, signal });
+    if (defaults && !native) {
       const row = h("div", "btn-row");
-      const defaults = h("button", "btn btn-s", "Use the defaults");
-      defaults.type = "button";
-      defaults.addEventListener("click", () => send(act("answer", { use_defaults: true })));
-      row.append(defaults);
+      const button = h("button", "btn btn-s", "Use the defaults");
+      button.type = "button";
+      button.addEventListener("click", defaults);
+      row.append(button);
       box.append(row);
     }
-    primary = () => setMainButton({ text: "Send answers", enabled: !busy && values() !== null, signal,
-      onClick: () => { const v = values(); return v === null ? undefined : send(act("answer", { values: v })); } });
+    primary = () => {
+      setMainButton({ text: "Send answers", enabled: !busy && values() !== null, signal, onClick: answer });
+      if (native) setSecondaryButton({ text: "Use the defaults", enabled: !busy, onClick: defaults, signal });
+    };
     primary();
   }
 
   function paint() {
     if (signal.aborted) return;
     primary = () => {};
+    unsent(false);                                               // a new paint holds nothing the owner typed
     const box = h("div", "gate-body");
     box.dataset.kind = view.object === "gate" ? view.kind : "questions";
     box.dataset.status = view.object === "gate" ? view.status : (view.open ? "open" : "closed");
     clearMainButton();
+    clearSecondaryButton();
     if (view.object === "gate") paintGate(box); else paintBatch(box);
     page.replaceChildren(box);
     fillNote();

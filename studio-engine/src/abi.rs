@@ -57,11 +57,11 @@ pub const TIER_NAMES: [&str; 4] = ["high", "medium", "low", "2d"];
 pub const STOP_NAMES: [&str; 3] = ["building", "floor", "agent"];
 // docs/CONSOLE_DESIGN.md section 4.6: the capsule families, and each ArtifactKind's (plan/ir.py:122-126)
 pub const CAPSULE_FAMILY_NAMES: [&str; 7] = ["tray", "vial", "plate", "core", "booklet", "folio", "crate"];
-pub const ARTIFACT_FAMILY: [(&str, u8); 17] = [
+pub const ARTIFACT_FAMILY: [(&str, u8); 18] = [
     ("dataset.tabular", 0), ("table.parquet", 0), ("result.json", 1), ("spec.json", 1), ("profile.json", 1),
     ("method_choice.json", 1), ("evidence.json", 1), ("engines_snapshot.json", 1), ("ddl.sql", 1), ("figure.png", 2),
     ("model.sklearn", 3), ("model.sklearn_pipeline", 3), ("notebook.ipynb", 4), ("report.md", 5), ("report.html", 5),
-    ("report.pdf", 5), ("file.blob", 6)];
+    ("report.pdf", 5), ("file.blob", 6), ("table_preview.json", 1)];
 
 pub const S_WAITING_OWNER: u8 = 0;
 pub const S_BLOCKED: u8 = 1;

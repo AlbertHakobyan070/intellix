@@ -370,6 +370,10 @@ Every cookbook ships at least one *known-truth* golden and one *trap* golden (a 
 check must catch; the catalogue's `traps` column names them, the trap definitions are in
 `EVALUATION.md` §4). `cookbook-factory` proves the goldens before a cookbook is marked `stable`.
 
+A golden may also set `tier` (default: the cookbook's `tier_min`; a lower tier is `golden_invalid`) and `data_policy` (default
+`local_only`); both are fields of `Golden` in `cli_cookbook.py`. `dsa cookbook test --live` stays T1: under `--live` a golden whose
+effective tier is above T1 is `golden_invalid`.
+
 ### 8.2 What CI runs
 
 Table goldens and shared-evaluator tests (`pytest skills`), check unit tests, cookbook compile

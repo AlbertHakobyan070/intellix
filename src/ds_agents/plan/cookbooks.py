@@ -9,8 +9,16 @@ Contract:
 - `load_cookbook(path, *, root)` reads one file and returns a `LoadedCookbook`, or raises `ContentError` with every issue it
   found. Staging: L001, L002, L003, a non-mapping root and a missing or unclosed `---` fence each stop the load at once, because
   nothing after them can be read; a failed model stops it before the cross-checks (L004, with the L005 found so far); the
-  cross-checks L005 to L009 and L012 are all collected. An issue carries the line and column of the offending node: a mapping
-  entry is at its key, a list item at its start, and a missing key at the nearest node above it.
+  cross-checks L005 to L009, L012, L015 and L016 (rules ii and iii) are all collected. An issue carries the line and column of
+  the offending node: a mapping entry is at its key, a list item at its start, and a missing key at the nearest node above it.
+- The display keys (M5a Revision 21, amending M3a 2.4): `CookbookSpec.explain` and each param's `label`, `explain` and (enum
+  only, L004) `value_labels`. They are display only: no prompt builder, compiler stage or decision table reads them; they are
+  digested with the rest of the file. L015: a `stable` cookbook has `explain` and each of its params `label` and `explain`.
+  L016 (ii): a param's label and explain texts hold no literal of its own default, min or max; (iii): `value_labels` has
+  exactly the keys of `values`. L016 rule (i), the method tokens of the cookbook's tables, is plan/catalogue.py's.
+- A param's `forbidden_if` (the lead, 2026-11-26) is a condition over params, like `required_if`, and outside the "exactly one
+  of" rule. L004: a param whose `required_if` and `forbidden_if` can both hold, checked by enumerating the params both read
+  when each is an enum or a bool (at most MAX_OVERLAP_CASES assignments); a condition over any other param is not checked.
 - The digest is `digest({"front_matter": <parsed YAML>, "body": <text after the closing fence line>})`. The text is normalised
   first (content.normalise_text), so line ends and the order, spacing and comments of the YAML do not change it.
 - `LoadedCookbook.sections` maps each step id to the text of its `### ` heading section in `## Procedure`.
@@ -19,6 +27,8 @@ Reads one file; no other I/O."""
 from __future__ import annotations
 
 import fnmatch
+import itertools
+import math
 import re
 from collections.abc import Collection, Iterator
 from pathlib import Path
@@ -28,7 +38,7 @@ from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, Vali
 from pydantic_core import InitErrorDetails
 
 from .canonical import CanonicalizationError, digest
-from .conditions import ConditionSyntaxError, parse, paths
+from .conditions import ConditionSyntaxError, evaluate, parse, paths
 from .content import (
     ContentError,
     ContentIssue,
@@ -62,9 +72,10 @@ from .ir import (
 )
 
 __all__ = [
-    "AcceptanceSpec", "AskSpec", "BudgetSpec", "ChangelogEntry", "CookbookSpec", "EtaSpec", "HypothesisSpec", "InputSpec",
-    "KnowledgeSpec", "LoadedCookbook", "Match", "OutputSpec", "ParamSpec", "PreregSpec", "ProducesSpec", "RequiresSpec",
-    "RetrySpec", "SkillRef", "StepSpec", "front_matter_end", "load_cookbook", "refuse_links", "relative_path",
+    "AcceptanceSpec", "AskSpec", "BudgetSpec", "ChangelogEntry", "CookbookSpec", "EtaSpec", "ExplainSpec", "HypothesisSpec",
+    "InputSpec", "KnowledgeSpec", "LoadedCookbook", "Match", "OutputSpec", "ParamSpec", "PreregSpec", "ProducesSpec",
+    "RequiresSpec", "RetrySpec", "SkillRef", "StepSpec", "explain_texts", "front_matter_end", "load_cookbook", "refuse_links",
+    "relative_path",
 ]
 
 Flag = StrictBool
@@ -102,15 +113,27 @@ class Match(Frozen):
     question_kinds: tuple[str, ...] = ()
 
 
+Label = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+class ExplainSpec(Frozen):                              # display only (M5a Revision 21): no prompt, compiler or table reads it
+    plain: Annotated[str, Field(min_length=1, max_length=400)]       # for the owner, no jargon
+    technical: Annotated[str, Field(min_length=1, max_length=600)]   # for a reader who knows the method family
+
+
 class ParamSpec(Frozen):
     type: Annotated[str, Field(pattern=PARAM_TYPE)]
     description: str | None = None
     required: Flag = False
     required_if: str | None = None                      # condition over params only
+    forbidden_if: str | None = None                     # condition over params only; not part of the "exactly one of" rule
     default: Json = None                                # presence matters: model_fields_set tells "default: null" from no default
     values: tuple[str, ...] | None = None               # enum only, and required for enum
     min: Real | None = None                             # int and float, and the elements of list[int] / list[float]
     max: Real | None = None
+    label: Label | None = None                          # display only (M5a Revision 21): the form's field name
+    explain: ExplainSpec | None = None
+    value_labels: dict[str, Label] | None = None        # enum only: a plain label per value
 
     @model_validator(mode="after")
     def _rules(self) -> ParamSpec:
@@ -122,6 +145,8 @@ class ParamSpec(Frozen):
                 problems.append("an enum param needs a non-empty `values`")
         elif self.values is not None:
             problems.append("`values` is for enum params only")
+        if self.value_labels is not None and self.type != "enum":
+            problems.append("`value_labels` is for enum params only")
         if (self.min is not None or self.max is not None) and self.type not in ("int", "float", "list[int]", "list[float]"):
             problems.append("`min` and `max` are for int and float params (and list[int], list[float])")
         if self.min is not None and self.max is not None and self.min > self.max:
@@ -219,7 +244,9 @@ class AcceptanceSpec(Frozen):
 
 
 class BudgetSpec(Frozen):
-    usd: Annotated[Real | str | None, _expected("a number, a $params reference or arithmetic")] = None     # str: reference or sum
+    # str: reference or sum; a {tier: number} map gives each tier its own cap (M3a Revision 2: T1's 0.25 ceiling holds T1 only)
+    usd: Annotated[Real | str | dict[Literal["T1", "T2", "T3"], Real] | None,
+                   _expected("a number, a $params reference, arithmetic or a {T1|T2|T3: number} map")] = None
     tokens: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None
     wall_s: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None
     tool_calls: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None
@@ -400,6 +427,7 @@ class CookbookSpec(Frozen):
     knowledge: KnowledgeSpec
     goldens: tuple[str, ...]                                    # not checked by the loader (cookbook-factory proves them)
     changelog: tuple[ChangelogEntry, ...]
+    explain: ExplainSpec | None = None                          # display only (M5a Revision 21)
 
 
 class LoadedCookbook(Frozen):
@@ -470,7 +498,8 @@ Loc = tuple[str | int, ...]
 
 # where a front-matter string sits, by its path with list indexes (and the user-named keys of params, budgets, eta_priors) as "*"
 _CONDITIONS = {
-    ("params", "*", "required_if"): "params", ("requires", "*", "when"): "compile", ("produces", "*", "when"): "compile",
+    ("params", "*", "required_if"): "params", ("params", "*", "forbidden_if"): "forbidden",
+    ("requires", "*", "when"): "compile", ("produces", "*", "when"): "compile",
     ("preregistration", "confirmatory_when"): "compile", ("steps", "*", "when"): "step",
     ("steps", "*", "skills", "*", "when"): "compile", ("steps", "*", "acceptance", "*", "when"): "compile",
 }
@@ -481,9 +510,9 @@ _PREFIX_PLACES = {
     ("preregistration",): "prereg", ("steps", "*", "args"): "args", ("steps", "*", "acceptance", "*", "args"): "args",
     ("steps", "*", "budget"): "budget", ("budgets",): "literal",
 }
-_KINDS = {"params": "a `required_if`", "compile": "a compile-time", "step": "a step"}
+_KINDS = {"params": "a `required_if`", "forbidden": "a `forbidden_if`", "compile": "a compile-time", "step": "a step"}
 _ROOTS_OF = {
-    "params": ("params",), "compile": ("params", "run", "prefs"),
+    "params": ("params",), "forbidden": ("params",), "compile": ("params", "run", "prefs"),
     "step": ("params", "run", "prefs", "steps", "inputs", "profile"),
 }
 _LATE = ("steps", "inputs", "profile")
@@ -509,7 +538,8 @@ def _strings(value: Json, loc: Loc = ()) -> Iterator[tuple[Loc, str]]:
 
 
 def _condition_problems(text: str, kind: str, declared: Collection[str]) -> tuple[list[str], tuple[str, ...]]:
-    """L006 problems of a condition, and the paths it reads. `kind`: params (required_if), compile or step (late allowed)."""
+    """L006 problems of a condition, and the paths it reads. `kind`: params (required_if), forbidden (forbidden_if), compile or
+    step (late allowed)."""
     try:
         found = paths(parse(text))
     except ConditionSyntaxError as error:
@@ -639,7 +669,46 @@ def _cross_checks(spec: CookbookSpec, data: dict, rel: str, marks: Marks) -> lis
         _eta_check(step.eta_prior, ("steps", index, "eta_prior"), add)
     for key, eta in spec.eta_priors.items():
         _eta_check(eta, ("eta_priors", key), add)
+    _explain_checks(spec, data, add)
+    _forbidden_checks(spec, add)
     return found
+
+
+_ABSENT = object()
+MAX_OVERLAP_CASES = 4096       # the most assignments the overlap check enumerates; a larger product is not checked
+
+
+def _domain(param: ParamSpec | None) -> tuple | None:
+    """The values a param can take at compile time, absent and null included, or None when they cannot be listed."""
+    if param is None or param.type not in ("enum", "bool"):
+        return None
+    return (_ABSENT, None, *(param.values or ())) if param.type == "enum" else (_ABSENT, None, True, False)
+
+
+def _forbidden_checks(spec: CookbookSpec, add) -> None:
+    """L004: a param whose `required_if` and `forbidden_if` can both hold for the same params. Checked by enumeration, so only
+    when both conditions parse and read only `params.<name>` paths of enum or bool params, at most MAX_OVERLAP_CASES
+    assignments; otherwise not checked at load (the compiler then refuses such params with C003, as either rule says)."""
+    for name, param in spec.params.items():
+        if param.required_if is None or param.forbidden_if is None:
+            continue
+        try:
+            required, forbidden = parse(param.required_if), parse(param.forbidden_if)
+        except ConditionSyntaxError:
+            continue                                                     # L006 already
+        found = (*paths(required), *paths(forbidden))
+        if any(p.count(".") != 1 or not p.startswith("params.") for p in found):
+            continue                                                     # a nested path or another root (L006): not listed
+        read = sorted({p.split(".", 1)[1] for p in found})
+        domains = [_domain(spec.params.get(other)) for other in read]
+        if any(d is None for d in domains) or math.prod(len(d) for d in domains) > MAX_OVERLAP_CASES:
+            continue
+        for values in itertools.product(*domains):
+            params = {key: value for key, value in zip(read, values, strict=True) if value is not _ABSENT}
+            if evaluate(required, {"params": params}) and evaluate(forbidden, {"params": params}):
+                add("L004", ("params", name, "forbidden_if"), f"param {name!r}: its `required_if` and `forbidden_if` can both "
+                    f"hold (for example with params {params})")
+                break
 
 
 def _profile_checks(spec: CookbookSpec, reads: list[Loc], add) -> None:
@@ -690,6 +759,72 @@ def _graph_checks(spec: CookbookSpec, names: _Names, add) -> None:
 def _eta_check(eta: EtaSpec | None, loc: Loc, add) -> None:
     if eta is not None and (eta.p90_s < eta.p50_s or (eta.p50_s == 0 and eta.p90_s > 0)):
         add("L009", loc, f"p90_s ({eta.p90_s}) is below p50_s ({eta.p50_s}), or p50_s is 0 and p90_s is not")
+
+
+# --- the explanations (L015, L016 rules ii and iii; M5a Revision 21) ---------------------------------------------------------
+
+
+def _own_texts(param: ParamSpec) -> list[tuple[str, str]]:
+    """A param's `label` and `explain` texts by their dotted key: what rule ii reads (not its `value_labels`)."""
+    found = [("label", param.label)] if param.label is not None else []
+    if param.explain is not None:
+        found += [("explain.plain", param.explain.plain), ("explain.technical", param.explain.technical)]
+    return found
+
+
+def explain_texts(spec: CookbookSpec) -> list[tuple[str, str]]:
+    """Every display text by its dotted front-matter key: the cookbook's `explain`, then each param's `label`, `explain` and
+    `value_labels` values. L016 rule i (plan/catalogue.py) reads these."""
+    found: list[tuple[str, str]] = []
+    if spec.explain is not None:
+        found += [("explain.plain", spec.explain.plain), ("explain.technical", spec.explain.technical)]
+    for name, param in spec.params.items():
+        found += [(f"params.{name}.{key}", text) for key, text in _own_texts(param)]
+        found += [(f"params.{name}.value_labels.{value}", text) for value, text in (param.value_labels or {}).items()]
+    return found
+
+
+def _literal_pattern(value: Json) -> tuple[str, re.Pattern[str]] | None:
+    """What rule ii looks for: a number as its YAML text's canonical form, bounded by characters that are not digits or `.` (a
+    `.` that no digit follows ends a sentence and bounds it); a string of two or more characters as a phrase, in any case,
+    bounded by characters that are not letters or digits. Bool, null, list and mapping values: None (not checked)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int | float):
+        shown = repr(value)
+        return shown, re.compile(rf"(?<![0-9.]){re.escape(shown)}(?![0-9]|\.[0-9])")
+    if isinstance(value, str) and len(value) >= 2:
+        return repr(value), re.compile(rf"(?<![^\W_]){re.escape(value)}(?![^\W_])", re.IGNORECASE)
+    return None
+
+
+def _explain_checks(spec: CookbookSpec, data: dict, add) -> None:
+    """L015: a stable cookbook has `explain` and each of its params `label` and `explain` (draft and deprecated are exempt).
+    L016 (ii): a param's label and explain texts hold no literal of its own default, min or max; (iii): an enum's
+    `value_labels`, when given, has exactly the keys of `values`."""
+    if spec.status == "stable":
+        if spec.explain is None:
+            add("L015", (), "a stable cookbook needs `explain` (plain and technical)")
+        for name, param in spec.params.items():
+            for key in ("label", "explain"):
+                if getattr(param, key) is None:
+                    add("L015", ("params", name), f"param {name!r} of a stable cookbook needs `{key}`")
+    for name, param in spec.params.items():
+        raw = data["params"][name]
+        literals = [(key, found) for key in ("default", "min", "max") if key in raw and (found := _literal_pattern(raw[key]))]
+        for where, text in _own_texts(param):
+            for key, (shown, pattern) in literals:
+                if pattern.search(text):
+                    add("L016", ("params", name, *where.split(".")),
+                        f"param {name!r}: {where} states its own {key} {shown}; the form shows it from the spec")
+        if param.value_labels is not None and param.values is not None and set(param.value_labels) != set(param.values):
+            parts = []
+            if missing := [value for value in param.values if value not in param.value_labels]:
+                parts.append("missing " + ", ".join(missing))
+            if extra := [key for key in param.value_labels if key not in param.values]:
+                parts.append("not a value: " + ", ".join(extra))
+            add("L016", ("params", name, "value_labels"),
+                f"param {name!r}: the `value_labels` keys are not the `values`: " + "; ".join(parts))
 
 
 # --- the body (L012) -------------------------------------------------------------------------------------------------------

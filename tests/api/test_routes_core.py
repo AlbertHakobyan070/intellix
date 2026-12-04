@@ -627,6 +627,43 @@ async def test_pg_home_health_names_services_and_the_orchestrators_probes(pg, pg
     assert health[0].age_s is None and 0 <= health[1].age_s < 60 and health[4].age_s >= 600 and health[3].age_s > 0
 
 
+
+def test_the_waiting_reads_skip_every_terminal_run():
+    """L-154, L-155: a resumable cancel keeps its open gates and questions for /continue (M3a-D29), so the waiting list (Home and
+    a run's page) reads only the items of a run that is not terminal; the `pg` test below proves it on rows."""
+    for sql in (core._WAITING_GATES, core._WAITING_BATCHES):
+        assert f"r.status NOT IN {core._TERMINAL}" in sql
+
+
+def test_a_terminal_runs_card_never_needs_you():
+    """`needs_you` and `waiting` share one predicate (M7 section 3.3): a terminal run's card counts 0, so Home's Recent list never
+    labels a cancelled run 'waiting for your approval' while its Waiting list is empty (review of L-155)."""
+    assert f"CASE WHEN r.status IN {core._TERMINAL} THEN 0 ELSE" in core._CARDS
+
+
+async def test_pg_waiting_never_lists_an_item_of_a_terminal_run(pg, pg_dsn):
+    pg.project()
+    live = pg.run(1, age_s=10)
+    ended = [pg.run(n, status=s, age_s=10 + n) for n, s in ((2, "cancelled"), (3, "failed"), (4, "completed"))]
+    shown, _ = pg.gate(1, live, age_s=30)
+    pg.question(1, 1, live, "Step viz.chart.plot failed (error). Retry, skip or abort?", options=("retry", "skip", "abort"),
+                age_s=40)
+    for n, run in enumerate(ended, start=2):                     # the rows a cancel `now` left open (4 such rows live)
+        pg.gate(n, run, plan_gate(run), age_s=50)
+        pg.question(n, n, run, "Step viz.chart.plot failed (error). Retry, skip or abort?", options=("retry", "skip", "abort"),
+                    age_s=50)
+    async with pg_deps(pg_dsn) as deps, client_for(deps) as client:
+        home = HomeView.model_validate((await get(client, "/api/home"))[1])
+        assert [(w.object, w.id, w.run_id) for w in home.waiting] == [("questions", batch_id(1), live), ("gate", shown, live)]
+        for run in ended:
+            detail = RunDetail.model_validate((await get(client, f"/api/runs/{run}"))[1])
+            assert detail.waiting == () and detail.run.needs_you == 0 and detail.run.status_label != "waiting for your approval"
+        assert {c.run_id: c.needs_you for c in home.recent} == dict.fromkeys(ended, 0)
+        pg.x("UPDATE core.runs SET status = 'created', finished_at = NULL WHERE id = %s", (ended[0],))   # /continue
+        home = HomeView.model_validate((await get(client, "/api/home"))[1])
+        assert {w.run_id for w in home.waiting} == {live, ended[0]} and len(home.waiting) == 4
+
+
 # --- pg: GET /api/runs (keyset) ------------------------------------------------------------------------------------------------
 
 
@@ -759,12 +796,13 @@ async def test_pg_plan_view_under_each_policy(pg, pg_dsn):
                 assert (view.digest, view.ir) == (None, None) and view.steps[1].outputs[0].sha256 is None
                 assert view.withheld == ("digest", "ir", "steps[*].outputs[*].sha256")
                 assert view.gate.payload["body"]["preregistration"] is None                               # section 16.32
-                assert view.gate.withheld == ("body.preregistration",)
+                assert view.gate.withheld == ("body.preregistration", "body.params")    # §32.16 C.9: the params withheld too
                 assert SENTINEL not in str(body) and "2" * 64 not in str(body) and out not in str(body)
             else:
                 assert view.digest == "2" * 64 and body["ir"] == second.model_dump(mode="json") and view.withheld == ()
                 assert view.steps[1].outputs[0].sha256 == out and view.gate.withheld == ()
-                assert body["gate"]["payload"] == plan_gate(run, 2).model_dump(mode="json")
+                stored = plan_gate(run, 2).model_dump(mode="json")              # §32.16 C.9: plus its revision's params
+                assert body["gate"]["payload"] == {**stored, "body": {**stored["body"], "params": body["ir"]["params"]}}
         pg.x("UPDATE core.projects SET data_policy = 'cloud_ok' WHERE id = 'demo'")
         older = PlanView.model_validate((await get(client, f"/api/runs/{run}/plan?revision=1"))[1])
         assert (older.revision, older.parent_revision, older.status, older.digest, older.gate) == (1, None, "superseded",
@@ -911,6 +949,7 @@ async def test_pg_gate_view_carries_the_keyed_tag_under_every_policy_and_never_t
             assert view.deadline_at is not None and view.created_at is not None
             shown, withheld = policy.gate_payload_view(plan_gate(run).model_dump(mode="json"), project_policy,
                                                        run_policy="cloud_ok")
+            withheld += ("body.params",) if project_policy == "local_only" else ()   # §32.16 C.9 (no revision row: no params)
             assert (body["payload"], view.withheld) == (shown, withheld)
             tags.add(view.payload_sha256)
         assert len(tags) == 1                                            # one code path: the policy does not change the tag
@@ -1531,7 +1570,7 @@ async def test_pg_a_local_only_fixture_leaves_the_sentinel_out_of_every_answer_a
         assert plan.withheld == ("digest", "ir", "steps[*].outputs[*].sha256")
         assert [s.step_id for s in plan.steps] == [STEP_A, STEP_B]       # the steps stay
         body = plan.gate.payload["body"]                                 # section 16.32: the IR's, through the gate too
-        assert body["preregistration"] is None and plan.gate.withheld == ("body.preregistration",)
+        assert body["preregistration"] is None and plan.gate.withheld == ("body.preregistration", "body.params")   # C.9
         assert body["diff"] == () and body["steps"] and plan.gate.payload["title"] == "Approve the plan"      # R6-4
         assert got[f"/api/gates/{gates['plan'][0]}"] == got[f"/api/runs/{run}/plan"]["gate"]
         deviation = GateView.model_validate(got[f"/api/gates/{gates['deviation'][0]}"])
@@ -1561,7 +1600,8 @@ async def test_pg_a_loosened_project_never_loosens_an_older_run(pg, pg_dsn, cas)
         assert got[f"/api/runs/{run}"]["run"]["data_policy"] == "local_only"
         assert [(c["run_id"], c["data_policy"]) for c in got["/api/runs"]["runs"]] == [(run, "local_only")]
         assert got[f"/api/runs/{run}/plan"]["withheld"] == ["digest", "ir", "steps[*].outputs[*].sha256"]
-        assert GateView.model_validate(got[f"/api/gates/{local['gates']['plan'][0]}"]).withheld == ("body.preregistration",)
+        assert GateView.model_validate(got[f"/api/gates/{local['gates']['plan'][0]}"]).withheld == (
+            "body.preregistration", "body.params")                                 # §32.16 C.9: the params withheld too
         for command in local["commands"]:
             view = CommandView.model_validate(got[f"/api/commands/{command}"])
             assert (view.result.code, view.result.message, view.withheld) == BLANK
@@ -1706,7 +1746,7 @@ async def test_pg_a_redacted_fixtures_failure_text_is_in_no_event_no_run_detail_
         HomeView.model_validate(got["/api/home"])
         detail = RunDetail.model_validate(got[f"/api/runs/{run}"])
         assert (detail.run.status, detail.run.data_policy, detail.withheld) == ("failed", "redacted", ())
-        assert [w.id for w in detail.waiting] == [*(gate for gate, _ in fixture["gates"].values()), fixture["batch"]]
+        assert detail.waiting == () and detail.run.needs_you == 0        # a failed run's open rows wait for no one (L-155)
         step = StepDetail.model_validate(got[f"/api/runs/{run}/steps/{STEP_B}"])
         events = {e.kind: e for e in step.events}
         assert len(events) == 7

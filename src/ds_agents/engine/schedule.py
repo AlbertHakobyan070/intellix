@@ -23,7 +23,8 @@ Contract:
   candidate spends, summed in Decimal (M3a-D44). A skipped step stays skipped when a dependency is later rejected (M3a-D45).
   A budget left-out's `ask_owner` prompt names the latest failed attempt's failure ("failed (<f>), and a retry needs more
   <kinds>"), else "cannot start: it needs more <kinds>", the short kinds in words in BUDGET_KINDS order; its `AskOwner.failure`
-  and slot stay "budget" (M5b Revision 15 ruling 3).
+  and slot stay "budget" (M5b Revision 15 ruling 3). Every `AskOwner` names the step's `title` and, for a budget left-out, the
+  kinds it is `short_of` (M7 Revision 14 §32.2).
   A start is a retry when the newest attempt of the current or base revision that was not drained failed (M3a-D29).
 - `state.gates` holds every gate of the run; only the ids this call derives are read, the rest are ignored (M3a-D48).
 - ValueError when the state is of another run or revision, when a gate this call derives was decided otherwise than approve
@@ -582,7 +583,8 @@ class _Call:
             if q is None:
                 self.emit(_ASK, AskOwner(question_id=qid, step_id=sid, revision=self.r, attempt=attempt, failure=failure,
                                          prompt=self.budget_prompt(sid, kinds) if budget
-                                         else f"Step {sid} failed ({failure}). Retry, skip or abort?"))
+                                         else f"Step {sid} failed ({failure}). Retry, skip or abort?",
+                                         step_title=step.title, short_of=kinds))
             elif q.status == "open":
                 self.waiting = True
             elif q.option == "skip":

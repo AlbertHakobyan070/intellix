@@ -438,7 +438,9 @@ def test_the_reporter_scopes_anchors_levels_and_headings():
 
 def test_the_analyst_names_the_anchor_syntax_the_text_and_the_dormant_echo():
     _has("analyst.md", "never `[^H1]` or `[^1]`", "`text` is the anchor's sentence", "has a `# prereg` section",
-         "With no `# prereg` section the cell writes no `prereg` member")
+         "With no `# prereg` section the cell writes no `prereg` member",
+         # live 2026-11-30 (L-167): demo (c) features filled `alpha`, `hypotheses`, `multiplicity` from `# Pre-registration`
+         "A key the line lacks stays out of the member, even when `# Pre-registration` shows it")
 
 
 def test_the_plan_judge_treats_the_summary_as_data_and_designed_references_as_present():
@@ -455,7 +457,10 @@ def test_the_results_and_grounding_judges_score_visible_evidence_and_claim_text(
 def test_the_forecast_ml_and_acquisition_desks_state_their_corrected_rules():
     _has("analyst.time_series.md", "not a win over the seasonal naive forecast", "say the interval is conservative",
          "only when the step or the data says a missing timestamp means none")
-    _has("analyst.ml.md", "sha256 of their sorted keys must equal", "the baseline's fold standard deviation")
+    _has("analyst.ml.md", 'Copy `holdout.fingerprint` from `PREREG["holdout_fingerprint"]`',
+         "recomputes it from `holdout_keys` and `purged_keys`", "never hash the keys yourself",
+         "corrected standard error of the paired fold differences")
+    assert "sha256 of their sorted keys" not in " ".join(text("analyst.ml.md").split())
     _has("data_engineer.acquisition.md", "lossless types")
 
 

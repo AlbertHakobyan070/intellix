@@ -204,6 +204,10 @@ def check_leaky():
 
 def check_str(s):
     return _r("fx.str", s=s)
+
+
+def check_maybe(rows, scored=None):
+    return _r("fx.maybe", n=len(rows), scored=None if scored is None else len(scored))
 '''
 YAML_EXTRA = '''
 fx.alpha:
@@ -252,6 +256,11 @@ fx.leaky:
 fx.str:
   entry: leakage:check_str
   binds: {s: "$args.s"}
+  citation: "fixture"
+fx.maybe:
+  entry: leakage:check_maybe
+  binds: {rows: "$dataset.rows", scored: "$dataset.scored_keys"}
+  optional_binds: [scored]
   citation: "fixture"
 '''
 MIN_ENV = ("PATH", "SYSTEMROOT", "TEMP", "TMP")
@@ -520,6 +529,16 @@ async def test_a_dataset_named_like_the_payload_input_or_of_a_non_tabular_kind_i
         with pytest.raises(BindError):
             await rnd.run(spec_of(check_id), outputs=written)
     assert rnd.calls.journal == {}
+
+
+async def test_an_optional_dataset_bind_that_resolved_to_null_travels_as_a_null_kwarg_and_the_check_runs(rnd):
+    # Revision 18 F8: ml.split neither takes nor writes scored_keys, so the optional bind is null, never a staged dataset
+    results = await rnd.run(spec_of("fx.maybe"), outputs=rnd.written(rows=CSV))
+    assert messages(results) == [("pass", "ok")] and plain(results[0].details) == {"n": 2, "scored": None}
+    payload = json.loads(rnd.fx.blobs.data[rnd.client.requests[0].inputs[0][1]])
+    assert payload["checks"][0]["kwargs"] == {"scored": None}
+    assert payload["checks"][0]["datasets"] == {"rows": {"input": "rows", "kind": "dataset.tabular"}}
+    assert sorted(n for n, _ in rnd.client.requests[0].inputs) == ["dsa_checks_payload", "rows"]
 
 
 async def test_a_tabular_output_named_like_the_payload_input_is_a_bind_error_before_any_call(rnd):
@@ -852,6 +871,22 @@ async def test_a_masked_round_takes_the_check_ids_from_the_file_when_the_masker_
 async def test_an_unmasked_round_still_refuses_a_line_whose_check_id_differs(rnd):
     rnd.ctx.run.data_policy = "local_only"
     rnd.client.mutate_line = _mask_ids
+    await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"))
+
+
+async def test_a_masked_round_whose_whole_line_the_masker_rewrote_takes_the_results_from_the_file(rnd):
+    # live 2026-11-30 (L-167): a redacted project's split checks line read 'DSA_CHECKS {"<ORGANIZATION>"}'
+    rnd.client.mutate_line = lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}'
+    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("pass", "ok")]
+
+
+@pytest.mark.parametrize("mutate", [lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}',
+                                    lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}\nDSA_CHECKS {"<ORGANIZATION>"}'],
+                         ids=["unmasked_round", "twice"])
+async def test_a_rewritten_line_is_refused_unmasked_or_twice(rnd, mutate):
+    if mutate("").count("DSA_CHECKS") == 1:
+        rnd.ctx.run.data_policy = "local_only"
+    rnd.client.mutate_line = mutate
     await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"))
 
 

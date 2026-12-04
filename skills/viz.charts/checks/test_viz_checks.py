@@ -5,6 +5,7 @@ proved here: the check functions run on the golden-shaped inputs an executor wou
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -471,6 +472,59 @@ def test_limitations_present():
     assert v.check_limitations_present(GOOD_REPORT.replace("Descriptive only", "Nothing more"))["status"] == "fail"
     three = "\n".join(line for line in GOOD_REPORT.splitlines() if "Bins" not in line and "Periods" not in line)
     assert v.check_limitations_present(three)["status"] == "fail"
+
+
+def test_limitations_present_matches_the_publishers_rule():
+    """M4b Revision 31 F9 item 3: the publisher wants exactly `## Assumptions and limitations` and, after a profile step, a
+    `Unit of analysis:` line in that section (artifacts/publisher.py), so the check fails what the publisher would flag."""
+    assert v.check_limitations_present(GOOD_REPORT.replace("## Assumptions", "### Assumptions"))["status"] == "fail"
+    assert v.check_limitations_present(GOOD_REPORT.replace("## Assumptions and", "## assumptions and"))["status"] == "fail"
+    no_unit = GOOD_REPORT.replace("Unit of analysis: order.\n", "")
+    assert v.check_limitations_present(no_unit)["status"] == "fail"
+    elsewhere = no_unit.replace("Alt text: x\n", "Alt text: x\n\nUnit of analysis: order.\n")      # outside the section
+    assert v.check_limitations_present(elsewhere)["status"] == "fail"
+    assert v.check_limitations_present(GOOD_REPORT.replace("Unit of analysis:", "   Unit of analysis:"))["status"] == "pass"
+    assert v.check_limitations_present(GOOD_REPORT + "\n### Notes\n\nnone\n")["status"] == "pass"
+
+
+def test_the_templates_own_rendering_passes_the_limitations_check():
+    template = (Path(__file__).resolve().parents[1] / "templates" / "figure_caption.md").read_text(encoding="utf-8")
+    rendered = re.sub(r"\{\{\w+\}\}", "none", template.split("---\n", 2)[2])
+    assert v.check_limitations_present(rendered)["status"] == "pass", v.check_limitations_present(rendered)
+
+
+def test_a_pie_request_without_category_count_asks_one_int_question_at_t1():
+    """F9 item 2: a pie for a comparison or a composition needs the count the table reads;
+    a trend pie and a composition by mean or median do not."""
+    from ds_agents import cli_cookbook as cc
+    from ds_agents.plan.catalogue import load_catalogue
+    from ds_agents.plan.compiler import NeedsAnswers, compile_plan
+
+    root = Path(__file__).resolve().parents[3]
+    cat = load_catalogue(root)
+    context = cc._context()
+    snapshot = cc._snapshot(context)
+    cookbook, goldens = cc.load_goldens(root, cat, "viz.chart")
+    by_name = {g.golden.split("/")[-1]: g for g in goldens}
+
+    def compile_with(name: str, **params):
+        golden = by_name[name]
+        merged = {**golden.params, **params}
+        golden = golden.model_copy(update={"params": {k: val for k, val in merged.items() if val is not None}})
+        return compile_plan(cc._request(cookbook, golden, cc._input_bytes(golden, root), snapshot), cat, context)
+
+    for kind in ("composition", "comparison"):
+        asked = compile_with("pie_four_slices", question_kind=kind, category_count=None)
+        assert cookbook.spec.tier_min == "T1" and isinstance(asked, NeedsAnswers), (kind, asked)
+        assert [(q.param, q.type) for q in asked.questions] == [("category_count", "int")], kind
+    assert compile_with("pie_four_slices").status == "compiled"
+    assert compile_with("trend_pie_request").status == "compiled"                       # a trend pie never reads the count
+    for agg in ("mean", "median"):                                                      # composition_needs_total wins first
+        assert compile_with("composition_by_mean", agg=agg, category_count=None).status == "compiled", agg
+    for agg in ("sum", "count", None):                                                  # None: the default sum still asks
+        asked = compile_with("composition_by_mean", agg=agg, category_count=None)
+        assert [(q.param, q.type) for q in asked.questions] == [("category_count", "int")], agg
+    assert compile_with("pie_four_slices", requested_chart="none", category_count=None).status == "compiled"
 
 
 def test_fd_bins_cap_depends_on_n():

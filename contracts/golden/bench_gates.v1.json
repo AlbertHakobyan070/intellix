@@ -1,0 +1,166 @@
+{
+  "cookbook_goldens": {
+    "layers": [
+      "hermetic"
+    ],
+    "min_share": 1.0,
+    "needs_pg": false,
+    "runs": [
+      "pr",
+      "push"
+    ],
+    "suites": []
+  },
+  "cost": {
+    "layers": [
+      "live"
+    ],
+    "max_cost_mult": 1.2,
+    "max_p50_latency_mult": 1.5,
+    "needs_pg": false,
+    "runs": [
+      "nightly",
+      "weekly"
+    ],
+    "suites": [
+      "quick-qa",
+      "single-step",
+      "workflow",
+      "project",
+      "traps"
+    ]
+  },
+  "diag_n": 10,
+  "eta_calibration": {
+    "coverage_80": [
+      0.75,
+      0.85
+    ],
+    "layers": [
+      "ops"
+    ],
+    "min_n": 200,
+    "needs_pg": false,
+    "runs": [
+      "weekly"
+    ],
+    "source": "v_eta_recent",
+    "suites": [
+      "ops"
+    ],
+    "window": 200
+  },
+  "grounding_precision": {
+    "layers": [
+      "live"
+    ],
+    "min_precision": 0.95,
+    "needs_pg": false,
+    "runs": [
+      "nightly",
+      "weekly"
+    ],
+    "suites": [
+      "quick-qa",
+      "workflow"
+    ]
+  },
+  "judge_agreement": {
+    "layers": [
+      "live"
+    ],
+    "min_items": 30,
+    "min_kappa": 0.6,
+    "needs_pg": false,
+    "prevalence_pe": 0.9,
+    "runs": [
+      "release"
+    ],
+    "suites": [
+      "quick-qa",
+      "single-step",
+      "workflow",
+      "project"
+    ]
+  },
+  "plan_determinism": {
+    "compiles": 3,
+    "hash_seeds": [
+      0,
+      1,
+      4242
+    ],
+    "layers": [
+      "hermetic"
+    ],
+    "min_share": 1.0,
+    "needs_pg": false,
+    "runs": [
+      "pr",
+      "push"
+    ],
+    "suites": []
+  },
+  "replay_goldens": {
+    "layers": [
+      "hermetic"
+    ],
+    "min_share": 1.0,
+    "needs_pg": true,
+    "runs": [
+      "pr",
+      "push"
+    ],
+    "suites": []
+  },
+  "security_injection": {
+    "files": [
+      "tests/security/test_b89.py",
+      "tests/engine/test_runtime_m5_injection.py"
+    ],
+    "layers": [
+      "hermetic"
+    ],
+    "needs_pg": false,
+    "runs": [
+      "pr",
+      "push"
+    ],
+    "suites": []
+  },
+  "suite_success": {
+    "layers": [
+      "live"
+    ],
+    "level": 0.95,
+    "lower_bound_above": -0.02,
+    "needs_pg": false,
+    "runs": [
+      "nightly",
+      "weekly"
+    ],
+    "suites": [
+      "single-step",
+      "workflow",
+      "quick-qa"
+    ]
+  },
+  "trap_recall": {
+    "layers": [
+      "hermetic",
+      "live"
+    ],
+    "min_n": 10,
+    "min_recall": 0.9,
+    "needs_pg": false,
+    "runs": [
+      "pr",
+      "push",
+      "nightly"
+    ],
+    "suites": [
+      "traps"
+    ]
+  },
+  "version": 1
+}

@@ -1,16 +1,19 @@
 """Evidence items, bundles, warning codes and banners (docs/contracts/M6.md §3.1, §3.2, §3.5, §9.2; W0k-a freezes the models).
 
 Real here, with every validator of §3.1 and §3.5: ``EvidenceItem`` (schema ``evidence_item``), ``EvidenceBundle``
-(``evidence_bundle``), ``WarningCode`` (the closed Literal of §9.2's names) and ``BANNERS`` (one frozen mapping, so chat, the
+(``evidence_bundle``), ``WarningCode`` (the closed Literal of §9.2's names, plus Erratum 3 §19.1 item 3's
+``conflict_uncitable``: a conflict member that is not citable was dropped, so its disagreement is stated, never cited) and
+``BANNERS`` (one frozen mapping, so chat, the
 report and the console say the same words). The string ``generated`` is not constructible as a provenance: an item whose Noetrix
 provenance is ``generated`` is dropped before the model is built and counted in ``dropped_generated`` (the type-level form of
 "Noetrix generated text is never evidence"). ``citable`` is ``quote_verified``: nothing else is ever cited.
 
 M6-2 adds the pure cores: ``QuoteIndex`` and ``quote_verified`` (§3.9), ``published_date``, ``conflict_between``, ``resolve`` and
 ``flag_conflicts`` (§3.4), ``confidence`` (§3.5), ``open_conflicts``, ``conflicts_hidden`` and ``banners_unstated`` (the grounding
-pass's checks) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). Still stubs: ``run_bundles``
-and ``register``
-(``evidence.write`` and ``evidence.lookup``, §3.7). This module never imports credibility.py (which imports ``published_date``).
+pass's checks), ``run_bundles`` (the run's bundles those checks read: every producer-stamped output of the given revisions,
+§3.6) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). ``register`` registers ``evidence.lookup`` (§3.7: one
+item of a producer-stamped bundle bound as an input of the step; L-168, C1); ``evidence.write`` is still a stub. This module
+never imports credibility.py (which imports ``published_date``).
 """
 from __future__ import annotations
 
@@ -26,7 +29,6 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field, model_validator
 
-from ds_agents.knowledge import NotBuilt
 from ds_agents.knowledge.router import QuestionKind, Route, RouteDecision
 from ds_agents.plan.canonical import digest
 from ds_agents.plan.ir import (
@@ -148,6 +150,7 @@ WarningCode = Literal[                                                          
     "source_url_refused", "items_truncated", "web_refused_policy", "argus_refused_policy", "query_blocked",
     "argus_off", "argus_down", "argus_busy_timeout", "argus_quota", "argus_failed", "argus_degraded", "argus_unjudged",
     "argus_relay_mode", "owner_defaulted", "memory_structured_only",
+    "conflict_uncitable",                                                           # Erratum 3 §19.1 item 3
 ]
 
 _NOT_JUDGED = "Coverage and disagreements were not checked"
@@ -180,6 +183,7 @@ BANNERS: MappingProxyType[str, str | None] = MappingProxyType({                 
     "argus_unjudged": "ARGUS's findings were not all fact-checked; their weight is capped",
     "argus_relay_mode": "ARGUS was run by hand and its evidence imported",
     "owner_defaulted": "An owner question took its default; it is not owner evidence",
+    "conflict_uncitable": "A source that could not be verified disagreed; it is not cited",
     "memory_structured_only": None,
 })
 
@@ -538,12 +542,47 @@ async def write_index(conn: psycopg.AsyncConnection, bundle: EvidenceBundle, sha
         await cur.executemany(INDEX_INSERT, index_rows(bundle, sha256, project_id=project_id))
 
 
-# --- stubs: M6-2, later -------------------------------------------------------------------------------------------------------
-
-
 def run_bundles(run: RunSnapshot, revisions: Collection[int]) -> tuple[Sha256Str, ...]:
-    raise NotBuilt("evidence.run_bundles", "M6-2")
+    """Every output of an attempt in ``revisions`` whose ``producer`` is set (§3.6): the run's bundles, cited or not. Sorted,
+    unique. Only engine/runtime.py stamps a producer, so a file a cell collected, an ``artifact.write`` and a run input are never
+    here (M6-D41)."""
+    return tuple(sorted({o.sha256 for a in run.attempts if a.revision in revisions for o in a.outputs if o.producer is not None}))
+
+
+# --- evidence.lookup (§3.7); evidence.write is still a stub ---------------------------------------------------------------
+
+
+class LookupArgs(Frozen):
+    ref: str                                         # the bundle input's alias (or identity) as `# Inputs` shows it
+    item: Annotated[str, Field(pattern=ITEM_ID)]
+
+
+async def _lookup(call):  # noqa: ANN001  (tools.registry.ToolCall; imported lazily, as tools.builtin imports the runtime's peers)
+    """One item's JSON from a bundle bound as an input of the step (``ref`` is its input name or an art:// ref) and stamped
+    with a producer by the runtime (so a file a cell collected is never read as evidence). The egress filter shows it as
+    ``scrub_text`` of the text under every policy (§10.4)."""
+    from ds_agents.engine.runtime import resolve_inputs
+    from ds_agents.plan.canonical import jcs
+    from ds_agents.tools.builtin import ToolError, artifact_bytes_sha
+    from ds_agents.tools.registry import ToolOutput
+    ctx, args = call.ctx, call.args
+    bound = resolve_inputs(ctx)
+    named = {b.name: bound[b.source] for b in ctx.step.inputs if b.source in bound}  # the name # Inputs shows
+    sha = named[args.ref].sha256 if args.ref in named else artifact_bytes_sha(ctx, args.ref)
+    if sha not in {b.sha256 for b in bound.values()}:
+        raise ToolError(f"{args.ref}: not an input of step {ctx.step.id}")
+    if sha not in run_bundles(ctx.run, {a.revision for a in ctx.run.attempts}):
+        raise ToolError(f"{args.ref}: not an evidence bundle of this run")
+    bundle = EvidenceBundle.model_validate_json(await ctx.blobs.get_bytes(sha))
+    item = next((i for i in bundle.items if i.id == args.item), None)
+    if item is None:
+        raise ToolError(f"{args.item}: no such item in {args.ref} ({', '.join(i.id for i in bundle.items) or 'no items'})")
+    out = item.model_dump(mode="json")
+    return ToolOutput(text=jcs(out).decode("utf-8"), data=out)
 
 
 def register(*, gate: NoetrixGate | None = None, pool: AsyncConnectionPool | None = None) -> None:
-    """Registers ``evidence.write`` and ``evidence.lookup`` when missing (M6-2; §3.7). A no-op until then."""
+    """Registers ``evidence.lookup`` when missing (§3.7). ``evidence.write`` is still a stub (M6-2, later)."""
+    from ds_agents.tools import registry as tools
+    if tools.implementation("evidence.lookup") is None:
+        tools.register(tools.ToolImpl("evidence.lookup", LookupArgs, _lookup))

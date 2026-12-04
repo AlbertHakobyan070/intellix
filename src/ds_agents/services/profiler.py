@@ -27,6 +27,14 @@ Contract:
   `image_digest` differs from the pin) ends the attempt `error`.
 - A collected profile that cannot be read after a 200 (BlobNotFound/BlobCorrupt) raises `SandboxProtocolError(200)`: the
   reservation is committed estimated and the execution row written (M4b Revision 13, section 5.4).
+- **The table preview** (M7 section 32.8; M4b Revision 30 item 3): `PreviewRow` and `TablePreviewDoc` are the kernel document's
+  models (`api.models` holds the contract's copy, whose validator calls the same `preview_bounds`). When the step declares an
+  output of kind `table_preview.json`, `prepare` adds its name as `preview`, the cell gains the one keyword
+  `preview_out=DSA_OUT / "table_preview.json"` (`cell_source(..., preview=True)`), the file is collected under that name, and
+  the body's `data.preview` is the collected document's text (None when it was not collected; an unreadable blob is the
+  profile's `SandboxProtocolError(200)`). Without that output the prepared body, the cell and the body are as before. `after`
+  validates `data.preview` as `TablePreviewDoc` and checks its `sha256`, `n_rows` and `columns` against the profile and that
+  `masked` holds every column the profile flags; otherwise the attempt ends `error` with `preview_invalid: <what>`.
 - `configure(sample_rows=..., pins=...)` injects the setting reader and the pin-file reader (tests); `reset()` undoes it.
 """
 from __future__ import annotations
@@ -35,7 +43,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from ds_agents.artifacts.cas import BlobCorrupt, BlobNotFound
 from ds_agents.config import paths
@@ -58,10 +66,11 @@ from ds_agents.tools import registry as tools
 from ds_agents.tools import sandbox_tools as st
 
 __all__ = ["ArmsProfile", "ColumnName", "ColumnProfile", "DataProfile", "DtypeFamily", "NumericSummary", "OutcomeProfile",
-           "PROFILE", "PROFILE_MAX_COLUMNS", "PresenceProfile", "ProfileArgs", "TargetProfile", "cell_source", "configure",
-           "register", "reset"]
+           "PREVIEW_CELL_MAX", "PREVIEW_ROWS_MAX", "PROFILE", "PROFILE_MAX_COLUMNS", "PresenceProfile", "PreviewRow",
+           "ProfileArgs", "TablePreviewDoc", "TargetProfile", "cell_source", "configure", "preview_bounds", "register", "reset"]
 
 PROFILE_MAX_COLUMNS = 2000
+PREVIEW_ROWS_MAX, PREVIEW_CELL_MAX = 25, 64            # head and tail each; a cell (M7 section 32.8)
 TOOL = "profiler.profile"
 PIN_FILE = "images.v1.json"
 ColumnName = Annotated[str, Field(min_length=1, max_length=256)]
@@ -152,6 +161,39 @@ class DataProfile(Frozen):
     text: dict[Literal["count"], NonNegInt] | None = None
 
 
+class PreviewRow(Frozen):
+    n: PosInt                                # 1-based position among the table's data rows (the header is not a row)
+    cells: tuple[str | None, ...]            # one per column; None for a missing value
+
+
+def preview_bounds(columns: tuple[str, ...], n_rows: int, head: tuple[Any, ...], tail: tuple[Any, ...]) -> None:
+    """M7 section 32.8's bounds of a TablePreviewDoc (rows with `n` and `cells`); ValueError naming the first one broken."""
+    if len(head) > PREVIEW_ROWS_MAX or len(tail) > PREVIEW_ROWS_MAX:
+        raise ValueError(f"head and tail hold at most {PREVIEW_ROWS_MAX} rows each")
+    if [r.n for r in head] != list(range(1, len(head) + 1)) or len(head) > n_rows:
+        raise ValueError("head rows are 1 to len(head), consecutive, within n_rows")
+    if tail and ([r.n for r in tail] != list(range(n_rows - len(tail) + 1, n_rows + 1)) or tail[0].n <= len(head)):
+        raise ValueError("tail rows are consecutive, end at n_rows and follow the head")
+    if any(len(r.cells) != len(columns) for r in (*head, *tail)):
+        raise ValueError("every row has one cell per column")
+    if any(c is not None and len(c) > PREVIEW_CELL_MAX for r in (*head, *tail) for c in r.cells):
+        raise ValueError(f"every cell at most {PREVIEW_CELL_MAX} characters")
+
+
+class TablePreviewDoc(Frozen):
+    sha256: Sha256Str                        # the previewed blob's
+    columns: tuple[str, ...]                 # as the profile names them, in its order
+    masked: tuple[str, ...]                  # the profile's flagged columns and the emitted-cell scan's, in column order
+    n_rows: NonNegInt                        # equal to the profile's n_rows
+    head: tuple[PreviewRow, ...]
+    tail: tuple[PreviewRow, ...]
+
+    @model_validator(mode="after")
+    def _bounds(self) -> TablePreviewDoc:
+        preview_bounds(self.columns, self.n_rows, self.head, self.tail)
+        return self
+
+
 # --- wiring -----------------------------------------------------------------------------------------------------------------
 
 
@@ -187,13 +229,14 @@ def reset() -> None:
 # --- the fixed cell ---------------------------------------------------------------------------------------------------------
 
 
-def cell_source(dataset: str, cell_args: dict[str, Json], sample_rows: int) -> str:
+def cell_source(dataset: str, cell_args: dict[str, Json], sample_rows: int, *, preview: bool = False) -> str:
     """Section 7's cell. `dataset` is an input name (NAME-shaped) and `sample_rows` an int, so only the args are free text, and
-    they enter as the `repr` of a str literal that `json.loads` parses."""
+    they enter as the `repr` of a str literal that `json.loads` parses. `preview` adds the one keyword `preview_out`."""
     if re.fullmatch(NAME, dataset) is None:
         raise ValueError("cell_source: dataset must be an input name")
+    preview_out = 'preview_out=DSA_OUT / "table_preview.json", ' if preview else ""
     return ("from dsa_kernel.profile import profile\nimport json\n"
-            f"profile(DSA_INPUTS[{dataset!r}], out=DSA_OUT / \"profile.json\", sample_rows={int(sample_rows)}, "
+            f"profile(DSA_INPUTS[{dataset!r}], out=DSA_OUT / \"profile.json\", {preview_out}sample_rows={int(sample_rows)}, "
             f"args=json.loads({jcs(cell_args).decode('utf-8')!r}))")
 
 
@@ -233,9 +276,11 @@ async def _prepare(call: tools.ToolCall, prep: tools.Prepare) -> Json:
     version = _profiler_version(dict(ctx.plan.pins.images)[st.IMAGE])
     if version is None:
         raise tools.ToolAttemptEnd("error", "profiler_unavailable")
+    previews = [o.name for o in ctx.step.outputs if o.kind == "table_preview.json"]
     ready = await st.prepare_profiler(call, prep)                 # never a skip: a tool step has no model to repair it
     assert isinstance(ready, dict)
-    return {**ready, "dataset": name, "output": outputs[0], "profiler": f"dsa_kernel.profile {version}"}
+    return {**ready, "dataset": name, "output": outputs[0], "profiler": f"dsa_kernel.profile {version}",
+            **({"preview": previews[0]} if previews else {})}    # absent without the output: the body is as before
 
 
 # --- the execute ------------------------------------------------------------------------------------------------------------
@@ -283,24 +328,36 @@ async def _run(call: tools.ToolCall) -> tools.ToolOutput:
     dumped = call.args.model_dump(mode="json")                                                    # type: ignore[attr-defined]
     ml = ("target", "time_column", "group_column")                    # M5-7p: absent when null, M4 cells stay byte-identical
     cell_args = {**{k: v for k, v in dumped.items() if k not in ml or v is not None}, "dataset": name, "image_digest": pin}
-    code = cell_source(name, cell_args, hooks.sample_rows)
-    # the one caller allowed to collect this kind (Collect refuses it by validation)
+    preview = prepared.get("preview")
+    code = cell_source(name, cell_args, hooks.sample_rows, preview=preview is not None)
+    # the one caller allowed to collect these kinds (Collect refuses them by validation)
     collect = (st.Collect.model_construct(name=output, path="profile.json", kind="profile.json", media_type="application/json"),)
+    if preview is not None:
+        collect += (st.Collect.model_construct(name=str(preview), path="table_preview.json", kind="table_preview.json",
+                                               media_type="application/json"),)
     out = await st.run_cell(call, code=code, collect=collect, profiler=True)
     if not isinstance(out.data, dict) or "response" not in out.data:
         return out                                                            # a refused body; `after` maps it
-    text = out.text
-    if out.written:
+
+    async def text_of(collected: str) -> str | None:
+        entry = next((w for w in out.written if w.name == collected), None)
+        if entry is None:
+            return None
         try:
-            raw = await ctx.blobs.get_bytes(out.written[0].sha256)
+            raw = await ctx.blobs.get_bytes(entry.sha256)
         except (BlobNotFound, BlobCorrupt):
             # the cell ran (a 200 collected the file) but its result is unreadable: settle like a 200 that failed the model
             # check, the reservation committed estimated (M4b Revision 13, section 5.4)
             hooks.ran = out.data
             raise SandboxProtocolError(200) from None
-        text = raw.decode("utf-8", errors="replace")
+        return raw.decode("utf-8", errors="replace")
+
+    text = await text_of(output) if out.written else None
     expected = {"input": name, "sha256": dict(call.inputs)[name], "image_digest": pin, "profiler": str(prepared["profiler"])}
-    return tools.ToolOutput(text=text, data={**out.data, "code": code, "expected": expected}, written=out.written)
+    data = {**out.data, "code": code, "expected": expected}
+    if preview is not None:
+        data["preview"] = await text_of(str(preview))
+    return tools.ToolOutput(text=out.text if text is None else text, data=data, written=out.written)
 
 
 _CELL_CODES = re.compile(
@@ -335,6 +392,25 @@ def _after(body: Json) -> None:
     for field in ("input", "sha256", "image_digest", "profiler"):
         if getattr(profile, field) != expected[field]:
             raise tools.ToolAttemptEnd("error", f"profile_provenance: {field}")
+    if "preview" in data:
+        _check_preview(data["preview"], profile)
+
+
+def _check_preview(text: Any, profile: DataProfile) -> None:
+    """M4b Revision 30 item 3: the collected TablePreviewDoc against the profile of the same cell."""
+    if not isinstance(text, str):
+        raise tools.ToolAttemptEnd("error", "preview_invalid: table_preview.json was not collected")
+    try:
+        doc = TablePreviewDoc.model_validate_json(text)
+    except ValidationError as error:
+        first = error.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise tools.ToolAttemptEnd("error", f"preview_invalid: {where + ': ' if where else ''}{first['type']}"[:300]) from None
+    flagged = {c.name for c in profile.columns if c.pii}
+    for field, ok in (("sha256", doc.sha256 == profile.sha256), ("n_rows", doc.n_rows == profile.n_rows),
+                      ("columns", doc.columns == tuple(c.name for c in profile.columns)), ("masked", flagged <= set(doc.masked))):
+        if not ok:
+            raise tools.ToolAttemptEnd("error", f"preview_invalid: {field}")
 
 
 PROFILE = tools.ToolImpl(TOOL, ProfileArgs, _run, hooks=_hooks, after=_after, prepare=_prepare)

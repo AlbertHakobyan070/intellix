@@ -26,7 +26,8 @@
             "engines_snapshot.json",
             "file.blob",
             "report.html",
-            "report.pdf"
+            "report.pdf",
+            "table_preview.json"
           ],
           "title": "Kind",
           "type": "string"
@@ -1141,6 +1142,15 @@
           "title": "Primary Metric",
           "type": "string"
         },
+        "rows_seen_before_lock": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "title": "Rows Seen Before Lock",
+          "type": "array"
+        },
         "stop_rule": {
           "default": "fixed_horizon",
           "enum": [
@@ -1224,7 +1234,8 @@
             "engines_snapshot.json",
             "file.blob",
             "report.html",
-            "report.pdf"
+            "report.pdf",
+            "table_preview.json"
           ],
           "title": "Kind",
           "type": "string"
@@ -1709,6 +1720,15 @@
       "default": 1,
       "title": "Schema V",
       "type": "integer"
+    },
+    "selection": {
+      "default": "classified",
+      "enum": [
+        "classified",
+        "owner_pinned"
+      ],
+      "title": "Selection",
+      "type": "string"
     },
     "steps": {
       "items": {

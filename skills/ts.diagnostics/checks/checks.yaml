@@ -1,0 +1,37 @@
+# Check registry of the ts.diagnostics pack (COOKBOOKS.md section 6.3; M5b Revision 18 section 18.3 as amended by 18.13).
+# No entry sets blocking_default: false (18.3); on_fail_default is the cookbook's own value. No args defaults: every $args bind
+# comes from the cookbook's acceptance entry (E1 adds transform and min_seasons to fc.regular_frequency).
+fc.regular_frequency:                                  # 18.13 Q4 (log), Q6/C8 (min_seasons), Q7 (duplicates gate)
+  entry: diagnostics_checks:check_regular_frequency
+  binds:
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+    time_column: "$args.time_column"
+    value_column: "$args.value_column"
+    freq: "$args.freq"
+    season_length: "$args.season_length"
+    max_gap_share: "$args.max_gap_share"
+    transform: "$args.transform"
+    min_seasons: "$args.min_seasons"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Hyndman & Athanasopoulos 2021, Forecasting: Principles and Practice (3rd ed.), ch. 2; Silvestrini & Veredas 2008, J. Economic Surveys 22(3):458 (temporal aggregation)"
+fc.minimum_history:
+  entry: diagnostics_checks:check_minimum_history
+  binds:
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+    min_seasons: "$args.min_seasons"
+    min_points: "$args.min_points"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Hyndman & Kostenko 2007, Foresight 6:12 (minimum sample size for seasonal models)"
+fc.outlier_share:                                      # 18.13 Q5/C5: renamed from dq.outlier_share; the seasonal-remainder rule
+  entry: diagnostics_checks:check_outlier_share
+  binds:
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+    max_share: "$args.max_share"
+  on_fail_default: warn
+  blocking_default: true
+  citation: "Rousseeuw & Croux 1993, JASA 88:1273; Cleveland, Cleveland, McRae & Terpenning 1990, J. Official Statistics 6(1):3 (the seasonal remainder)"

@@ -17,7 +17,7 @@ from ds_agents.artifacts import cas as cas_module
 from ds_agents.artifacts.cas import LocalCas, UnsafeSource
 from ds_agents.engine import commands, ingest, lifecycle
 from ds_agents.engine.commands import CommandPump, CommandRow, PumpContext
-from ds_agents.payloads import Ingest, RunFile
+from ds_agents.payloads import DROP_MEDIA_TYPES, Ingest, RunFile
 from tests.engine.test_commands import Env as CommandsEnv
 
 GIB = 1 << 30
@@ -188,13 +188,136 @@ async def test_a_telegram_ingest_with_a_caption_reads_from_the_inbox_too(registr
     assert created[0]["request"].files[0].file_name == "data.csv"
 
 
-async def test_an_ingest_without_a_caption_saves_the_file_and_makes_no_run(registry, home, tmp_path, created):
-    (home / "2026-11-04" / "12_data.csv").write_bytes(BODY)
+async def test_a_non_tabular_ingest_without_a_caption_saves_the_file_and_makes_no_run(registry, home, tmp_path, created):
+    (home / "2026-11-04" / "12_data.xlsx").write_bytes(BODY)
     cas = FakeCas(tmp_path, result=(SHA, len(BODY)))
-    applied = await apply(payload(home, source="telegram", name="data.csv", caption=""), cas)
+    applied = await apply(payload(home, source="telegram", name="data.xlsx", caption="", media_type=DROP_MEDIA_TYPES[".xlsx"]),
+                          cas)
     assert created == [] and applied.nudges == () and applied.result.run_id is None
     assert applied.result.ok and applied.result.code == "applied"
-    assert applied.result.message == (f"Saved data.csv ({SHA[:12]}). To use it, send it again with a caption saying what to do.")
+    assert applied.result.message == (f"Saved data.xlsx ({SHA[:12]}). To use it, send it again with a caption saying what to do.")
+
+
+# --- the data card run (M4b Revision 30 item 1; M7 §32.11 UX-6) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("media_type", ["text/csv", "text/tab-separated-values", "application/vnd.apache.parquet"])
+async def test_a_tabular_telegram_ingest_without_a_caption_creates_a_data_card_run_pinned_to_eda_data_card(
+        registry, home, tmp_path, created, media_type):
+    (home / "2026-11-04" / "12_data.csv").write_bytes(BODY)
+    cas = FakeCas(tmp_path, result=(SHA, len(BODY)))
+    applied = await apply(payload(home, source="telegram", name="data.csv", caption="  ", media_type=media_type), cas)
+    assert cas.put_files == [home / "2026-11-04" / "12_data.csv"]                 # stored as today
+    (kw,) = created
+    assert (kw["project_id"], kw["origin"], kw["title"], kw["tier"]) == ("chat", "telegram", "Data card: data.csv", "T1")
+    assert kw["run_id"] == ingest.run_id_for_command(7, 1_793_793_600_501)
+    request = kw["request"]
+    assert (request.text, request.cookbook, request.params, request.tier_forced) == ("Data card", "eda.data_card", {}, "T1")
+    assert request.files == (RunFile(ref=f"art://chat/sha256/{SHA}", file_name="data.csv", media_type=media_type,
+                                     size_bytes=len(BODY)),)
+    assert (request.reply_to.chat_id, request.reply_to.message_id, request.actor, request.command_id) == (42, 9, "telegram:42", 7)
+    assert (applied.result.ok, applied.result.code, applied.result.run_id) == (True, "applied", kw["run_id"])
+    assert applied.result.message == f"Saved data.csv ({SHA[:12]}). Profiling it now: the data card follows."
+    assert len(applied.nudges) == 1
+
+
+async def test_a_tabular_upload_without_a_caption_creates_the_data_card_run_in_its_project_and_names_no_hash(
+        registry, home, tmp_path, created):
+    upload = "up_" + "0" * 25 + "9"
+    (home / "uploads" / upload).mkdir(parents=True)
+    (home / "uploads" / upload / "sales.csv").write_bytes(BODY)
+    data = {"inbox_path": f"uploads/{upload}/sales.csv", "file_name": "Sales (Jan).csv", "size_bytes": len(BODY), "sha256": SHA,
+            "media_type": "text/csv", "source": "upload", "project_id": "demo", "caption": "", "reply_to": None}
+    applied = await apply(data, FakeCas(tmp_path, result=(SHA, len(BODY))), actor="console:4242")
+    (kw,) = created
+    assert (kw["project_id"], kw["title"], kw["tier"]) == ("demo", "Data card: Sales (Jan).csv", "T1")   # never projects.default
+    assert kw["request"].cookbook == "eda.data_card" and kw["request"].reply_to is None
+    assert kw["request"].files[0].ref == f"art://demo/sha256/{SHA}"
+    assert applied.result.message == "Saved Sales (Jan).csv. Profiling it now: the data card follows."   # C6-1: no hash
+
+
+async def test_the_data_card_runs_title_is_one_line_cut_as_title_of_cuts_it(registry, home, tmp_path, created):
+    (home / "2026-11-04" / "12_data.csv").write_bytes(BODY)                     # a Telegram file name is not validated
+    name = "y" * 100 + "  x.csv\n⚠️ fake banner\r"
+    cas = FakeCas(tmp_path, result=(SHA, len(BODY)))
+    await apply(payload(home, source="telegram", name="data.csv", caption="", file_name=name), cas)
+    (kw,) = created
+    assert kw["title"] == ingest.title_of(f"Data card: {name}")
+    assert "fake banner" not in kw["title"] and "\n" not in kw["title"] and len(kw["title"]) <= 80
+
+
+async def test_a_non_tabular_upload_without_a_caption_is_saved_as_today(registry, home, tmp_path, created):
+    upload = "up_" + "0" * 25 + "9"
+    (home / "uploads" / upload).mkdir(parents=True)
+    (home / "uploads" / upload / "notes.txt").write_bytes(BODY)
+    data = {"inbox_path": f"uploads/{upload}/notes.txt", "file_name": "notes.txt", "size_bytes": len(BODY), "sha256": SHA,
+            "media_type": "text/plain", "source": "upload", "project_id": "demo", "caption": "", "reply_to": None}
+    applied = await apply(data, FakeCas(tmp_path, result=(SHA, len(BODY))), actor="console:4242")
+    assert created == [] and applied.nudges == () and applied.result.run_id is None
+    assert applied.result.message == "Saved notes.txt. To use it, attach it to a new run in the console."
+
+
+async def test_a_captioned_tabular_ingest_is_not_pinned(registry, home, tmp_path, created):
+    put_drop(home)
+    await apply(payload(home), FakeCas(tmp_path, result=(SHA, len(BODY))))
+    assert created[0]["request"].cookbook is None and created[0]["title"] == "plot it"
+
+
+# --- a staged upload (M7 section 32, the lead's note of 2026-11-26; M4b Revision 30 item 1's note) ----------------------------
+# A file attached in the New-run form is an upload with its request to follow: stored only, no data card run, its message
+# naming the file only (C6-1). `Ingest.staged` is left out of the dump when false, so every existing payload stays byte-equal.
+
+STAGED_DIR = "up_" + "0" * 25 + "8"
+
+
+def staged_upload(home, **over) -> dict:
+    (home / "uploads" / STAGED_DIR).mkdir(parents=True, exist_ok=True)
+    (home / "uploads" / STAGED_DIR / "sales.csv").write_bytes(BODY)
+    return {"inbox_path": f"uploads/{STAGED_DIR}/sales.csv", "file_name": "Sales (Jan).csv", "size_bytes": len(BODY),
+            "sha256": SHA, "media_type": "text/csv", "source": "upload", "project_id": "demo", "caption": "", "staged": True,
+            "reply_to": None, **over}
+
+
+async def test_a_staged_tabular_upload_is_stored_with_no_data_card_run_and_its_message_names_the_file_only(
+        registry, home, tmp_path, created):
+    cas = FakeCas(tmp_path, result=(SHA, len(BODY)))
+    applied = await apply(staged_upload(home), cas, actor="console:4242")
+    assert len(cas.put_files) == 1                                              # stored in the CAS, as every ingest
+    assert created == [] and applied.nudges == () and applied.result.run_id is None
+    assert (applied.result.ok, applied.result.code) == (True, "applied")
+    assert applied.result.message == "Saved Sales (Jan).csv."
+    assert SHA[:12] not in applied.result.message
+
+
+def test_staged_is_for_an_upload_only_and_never_with_a_caption(home):
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(payload(home, source="telegram", caption="", staged=True))
+    put_drop(home)
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(payload(home, staged=True))
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(staged_upload(home, caption="plot it"))         # its request follows in the run, never here
+    assert Ingest.model_validate(staged_upload(home)).staged is True
+
+
+GOLDEN = Path(__file__).resolve().parents[2] / "contracts" / "golden"
+
+
+def test_an_unstaged_ingest_dumps_no_staged_key_so_every_stored_payload_stays_byte_equal(home):
+    import json
+    for name in ("command_ingest_telegram.v1.json", "command_ingest_drop.v1.json"):
+        golden = json.loads((GOLDEN / name).read_text(encoding="utf-8"))
+        assert Ingest.model_validate(golden).model_dump(mode="json") == golden and "staged" not in golden
+    unstaged = Ingest.model_validate(staged_upload(home, staged=False)).model_dump(mode="json")
+    assert "staged" not in unstaged and Ingest.model_validate(staged_upload(home, staged=False)).staged is False
+
+
+def test_the_staged_upload_golden_validates_and_round_trips():
+    import json
+    golden = json.loads((GOLDEN / "command_ingest_upload_staged.v1.json").read_text(encoding="utf-8"))
+    ingest = Ingest.model_validate(golden)
+    assert (ingest.source, ingest.staged, ingest.caption) == ("upload", True, "")
+    assert ingest.model_dump(mode="json") == golden
 
 
 # --- refusals -----------------------------------------------------------------------------------------------------------
@@ -393,14 +516,13 @@ async def test_a_drop_command_fills_the_same_runfile_as_a_captioned_attachment(c
     ingest.register(LocalCas(tmp_path / "cas"), disk_floor_bytes=0)
     drop = env.add("ingest", payload(home), key="drop:1")
     tele = env.add("ingest", payload(home, source="telegram"), key="tg:42:12")
-    bare = env.add("ingest", payload(home, source="telegram", caption=""), key="tg:42:13")
+    bare = env.add("ingest", payload(home, source="telegram", caption=""), key="tg:42:13")   # a CSV: the data card run
     assert await env.pump().run_once() == 3
-    files = {r[0]: r[1] for r in env.sql("SELECT request ->> 'command_id', request -> 'files' FROM core.runs")}
+    runs = {r[0]: (r[1], r[2]) for r in env.sql("SELECT request ->> 'command_id', request -> 'files', request ->> 'cookbook' "
+                                                 "FROM core.runs")}
     expected = [{"ref": f"art://chat/sha256/{SHA}", "file_name": "sales.csv", "media_type": "text/csv", "size_bytes": len(BODY)}]
-    assert files == {str(drop): expected, str(tele): expected}
+    assert runs == {str(drop): (expected, None), str(tele): (expected, None), str(bare): (expected, "eda.data_card")}
     assert (tmp_path / "cas" / "sha256" / SHA[:2] / SHA[2:4] / SHA).read_bytes() == BODY
     assert [env.settled(c)[0] for c in (drop, tele, bare)] == ["done", "done", "done"]
-    assert env.substrate.reconciled and len(env.substrate.reconciled) == 2
-    notices = env.notices()                                     # one message per settled command: only the bare ingest answers
-    assert [n[0] for n in notices] == [f"cmd:{bare}"] and len(notices) == 1
-    assert notices[0][5]["text"].startswith("Saved sales.csv (")
+    assert env.substrate.reconciled and len(env.substrate.reconciled) == 3
+    assert env.notices() == []                                  # every ingest made a run: its progress card is the answer

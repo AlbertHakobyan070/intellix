@@ -37,7 +37,7 @@
     ],
     [
       "studio-engine/src/abi.rs",
-      "cad0b25b4091b97a408588cc8e84fb76ae61f14c43a209c7c7604b1eb22a0760"
+      "4b35f4fa9c85005462f694d137a11b9fb84479fa0d9dc2f62c69ab089f06e570"
     ],
     [
       "studio-engine/src/engine.rs",
@@ -57,7 +57,7 @@
     ],
     [
       "studio-engine/tests/generated.rs",
-      "48e696729969ec172456923f8380b7cd54223903a8ebef069631bf508a1363fb"
+      "673b3e559af030cd8d04e3c83e36ff47460b2c186fa28ea40d89f542581dc099"
     ],
     [
       "studio-engine/tests/golden.rs",
@@ -68,5 +68,5 @@
       "831776e23f1109eda9454f8a40db9d76c1c31b82af1af2cdf4e59b694494aa56"
     ]
   ],
-  "source_sha256": "62ac15e2ea4ff3173ebdf87fdf21d0046698330f8a399cc15cc9e0e8a69fb598"
+  "source_sha256": "02ec0c4bf5e149fd4ee373274973791de274dada3054918c0cce3a7c77e355ed"
 }

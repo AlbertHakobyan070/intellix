@@ -772,7 +772,8 @@ HANDLERS: Mapping[str, Callable[[_Run, EventRow, Plans], None]] = {
 NO_EFFECT: frozenset[str] = frozenset({
     "run.draining", "budget.reserved", "run.forked", "run.fenced", "run.claimed", "call.reissued_uncommitted",
     "step.slot_acquired", "step.continued", "step.quota_wait", "tool.refused", "check.pass", "plan.deviation",
-    "sandbox.measurement_invalid", "sandbox.cpu_unattributed", "hook.fired", "hook.paused"})
+    "sandbox.measurement_invalid", "sandbox.cpu_unattributed", "hook.fired", "hook.paused",
+    "data.rows_viewed"})                 # M7 section 32.9: the owner viewed rows; no agent or station changes
 
 
 # --- fold --------------------------------------------------------------------------------------------------------------------

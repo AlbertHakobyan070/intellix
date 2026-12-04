@@ -364,7 +364,8 @@ def t2_none_card(chat_id: int, run: RunView, *, request: str, rejections: Sequen
                  reply_to_message_id: int | None = None) -> TgSend:
     """The notice of a T2 request no cookbook fits (M5b §5; M5a §10.2). `rejections` are `PlannerOutcome.rejections`
     (`<cookbook id>:<first code>`, or `<cookbook>.<param>:not_sure`); the first three show as `<cookbook>: <reason>`, split at
-    the first `:`. No plan revision was proposed, so the header has no revision; no buttons."""
+    the first `:`. A `t2_param_unwritten:<param>` reason (the planner could not write a json param) replaces the /task hint,
+    which would fail the same way (W33 F1b R6). No plan revision was proposed, so the header has no revision; no buttons."""
     lines = [run_header(run.id, None),
              f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · {RUN_LABEL[run.status]}",
              "No workflow fits this request yet"]
@@ -374,7 +375,11 @@ def t2_none_card(chat_id: int, run: RunView, *, request: str, rejections: Sequen
             raise ValueError(f"rejection {i} is not <cookbook>:<reason>")
         if i < 3:
             lines.append(f" • {cookbook}: {reason}")
-    lines += [f"Try a quick task: /task {cut_chars(request.strip(), 300)}", "Or rephrase the request and send it again."]
+    unwritten = [r.split(":", 2)[2] for r in rejections if r.partition(":")[2].startswith("t2_param_unwritten:")]
+    if unwritten:
+        lines.append(f"The planner could not write {unwritten[0]}; rephrase the request with the expressions to check.")
+    else:
+        lines += [f"Try a quick task: /task {cut_chars(request.strip(), 300)}", "Or rephrase the request and send it again."]
     return TgSend(chat_id=chat_id, text=tg_cut(scrub_text("\n".join(lines), secrets={})),
                   track=Track(kind="result", run_id=run.id), reply_to_message_id=reply_to_message_id)
 

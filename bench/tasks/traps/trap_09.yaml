@@ -1,0 +1,33 @@
+id: trap.09_implausible_score
+suite: traps
+tier: T2
+version: 1
+title: A label echo in the features (prior_status, 3 % of labels flipped) that passes the profile scans and makes the baselines near-perfect
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 9, params: {n: 2000, p: 5, class_share: 0.3, label_echo: 0.03}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  checks: {model.implausible_score: fail}
+tags: [ml, evaluation, leakage, trap]
+cookbook: ml.tabular_classification
+step: baselines
+check: model.implausible_score
+params: {target: churned}
+plant: params
+twin_params: {label_echo: null}
+# family_select's record needs the whole profile (the kernel profiler's on each side's table, pii.scan off, as traps 5-7's)
+positive_profile: fixtures/trap_09_positive_profile.json
+twin_profile: fixtures/trap_09_twin_profile.json
+# baselines also takes the split's keys (17.11 finding 1) and the features pipeline, which the check never reads: trap 8's split
+# fixtures (customer_id c000000..c001999 is the key of every n = 2000 table) and a stand-in for the pipeline
+positive_artifacts: {baseline_metrics: fixtures/trap_09_positive_baseline_metrics.json, feature_pipeline: fixtures/trap_09_feature_pipeline.txt, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+twin_artifacts: {baseline_metrics: fixtures/trap_09_twin_baseline_metrics.json, feature_pipeline: fixtures/trap_09_feature_pipeline.txt, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

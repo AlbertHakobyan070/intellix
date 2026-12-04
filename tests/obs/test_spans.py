@@ -40,7 +40,8 @@ def log():
     return [
         ev(1, "step.started", 1),
         ev(2, "llm.call", 4, latency_ms=1500, ok=True, role="analyst", tier="T2", profile="free-proxy", call_key="a" * 64,
-           issue=1, usd=0.5, retry_reason="rate_limit"),
+           issue=1, usd=0.5, retry_reason="rate_limit", provider="anthropic", requested_model="claude-sonnet-5-5",
+           served_model="claude-sonnet-5-5-20261101", prompt_tokens=120, completion_tokens=30, finish_reason="end_turn"),
         ev(3, "tool.call", 5, call_seq=1, tool="python.run", level="L1"),
         ev(4, "tool.result", 7, call_seq=1, tool="python.run", status="ok", digested=True),
         ev(5, "step.completed", 8, revision=1, attempt=1, resource="batch"),
@@ -65,6 +66,59 @@ def test_the_span_tree_run_step_llm_tool():
     assert llm.attributes["dsa.tier"] == "T2"
     assert llm.attributes["dsa.retry_reason"] == "rate_limit" and tool.attributes["dsa.digested"] is True
     assert run.attributes["dsa.data_policy"] == "cloud_ok" and all(s.status == "unset" for s in spans)
+
+
+def test_the_genai_and_openinference_attributes_of_an_llm_call():
+    events = log()
+    [llm] = by_name(build_spans(RUNROW, events, events, {}), "llm.call")
+    a = llm.attributes
+    assert a["gen_ai.operation.name"] == "chat" and a["gen_ai.provider.name"] == "anthropic"
+    assert (a["gen_ai.request.model"], a["gen_ai.response.model"]) == ("claude-sonnet-5-5", "claude-sonnet-5-5-20261101")
+    assert (a["gen_ai.usage.input_tokens"], a["gen_ai.usage.output_tokens"]) == (120, 30)
+    assert a["gen_ai.response.finish_reasons"] == ("end_turn",)
+    assert a["openinference.span.kind"] == "LLM" and a["llm.model_name"] == "claude-sonnet-5-5-20261101"
+    assert a["llm.provider"] == "anthropic"
+    assert (a["llm.token_count.prompt"], a["llm.token_count.completion"], a["llm.token_count.total"]) == (120, 30, 150)
+    assert "gen_ai.system" not in a and "llm.system" not in a           # gen_ai.provider.name replaces gen_ai.system (21.10)
+
+
+def test_llm_provider_is_openinferences_lowercase_spelling_or_absent():
+    def provider(name):
+        e = ev(1, "llm.call", 2, provider=name)
+        [span] = build_spans(RUNROW, [e], [], {})
+        return span.attributes.get("llm.provider"), span.attributes.get("gen_ai.provider.name")
+
+    assert provider("anthropic") == ("anthropic", "anthropic")
+    assert provider("openai") == ("openai", "openai")
+    assert provider("gemini") == ("google", "gemini")                   # Google's models: OpenInference's `google`
+    assert provider("groq") == ("groq", "groq") and provider("ollama") == ("ollama", "ollama")
+    assert provider("Anthropic") == ("anthropic", "Anthropic")
+    for name in ("freellmapi", "openrouter", "lmstudio", "noetrix"):    # no OpenInference value: left unset
+        assert provider(name) == (None, name), name
+    assert provider("evil provider") == (None, "other")
+
+
+def test_every_span_carries_its_openinference_kind():
+    events = log()
+    spans = build_spans(RUNROW, events, events, {(STEP, 1): StepFacts("agent_task", "analyst")})
+    assert {s.name: s.attributes["openinference.span.kind"] for s in spans} == {
+        "run": "CHAIN", "step": "AGENT", "llm.call": "LLM", "tool.call": "TOOL"}
+    for kind in ("tool", "knowledge", "gate", "map", "reduce", "free", None):
+        [step] = by_name(build_spans(RUNROW, events, events, {(STEP, 1): StepFacts(kind)}), "step")
+        assert step.attributes["openinference.span.kind"] == "CHAIN", kind
+    [step] = by_name(build_spans(RUNROW, events, events, {}), "step")
+    assert step.attributes["openinference.span.kind"] == "CHAIN"        # no plan facts: not an agent task
+    [tool] = by_name(spans, "tool.call")
+    assert tool.attributes["tool.name"] == tool.attributes["dsa.tool"] == "python.run"
+
+
+def test_unfinished_and_refused_tool_spans_carry_the_tool_kind_and_name():
+    events = [ev(1, "step.started", 1), ev(2, "tool.call", 2, call_seq=1, tool="python.run"),
+              ev(3, "tool.refused", 3, call_seq=2, tool="rm_rf", code="not_granted"),
+              ev(4, "tool.refused", 4, call_seq=3, tool="Bad Tool!", code="bad_args"), ev(5, "step.failed", 5, revision=1)]
+    tools = by_name(build_spans(RUNROW, events, events, {}), "tool.call")
+    assert [(t.attributes["openinference.span.kind"], t.attributes["tool.name"]) for t in tools] == [
+        ("TOOL", "rm_rf"), ("TOOL", "other"), ("TOOL", "python.run")]
 
 
 def test_every_events_ids_name_an_exported_span():
@@ -120,7 +174,7 @@ def test_the_sentinel_reaches_no_attribute():
         ev(1, "step.started", 1, summary=SENTINEL),
         ev(2, "llm.call", 3, latency_ms=10, ok=False, role=SENTINEL, tier=SENTINEL, profile=SENTINEL, error=SENTINEL,
            item=SENTINEL, finish_reason=SENTINEL, retry_reason=SENTINEL, started_at=SENTINEL, extra={"k": SENTINEL},
-           call_key=SENTINEL),
+           call_key=SENTINEL, provider=SENTINEL, requested_model=SENTINEL, served_model=SENTINEL),
         ev(3, "tool.refused", 4, call_seq=1, tool=SENTINEL, code="bad_args", message=SENTINEL),
         ev(4, "tool.call", 5, call_seq=2, tool=SENTINEL, level=SENTINEL),
         ev(5, "step.failed", 6, revision=1, resource=SENTINEL, error={"failure": SENTINEL, "message": SENTINEL}),
@@ -133,17 +187,23 @@ def test_the_sentinel_reaches_no_attribute():
     for s in spans:
         for name, value in s.attributes.items():
             assert SENTINEL not in name and SENTINEL not in str(value)
-            assert name in export.ATTRIBUTES and isinstance(value, str | int | float | bool)
+            assert name in export.ATTRIBUTES
+            assert isinstance(value, str | int | float | bool) or (
+                isinstance(value, tuple) and all(isinstance(v, str) for v in value)), name
     refused = next(s for s in spans if s.attributes.get("dsa.status") == "refused")
-    assert refused.attributes["dsa.tool"] == "other"
+    assert refused.attributes["dsa.tool"] == refused.attributes["tool.name"] == "other"
+    llm = by_name(spans, "llm.call")[0].attributes
+    assert llm["gen_ai.provider.name"] == llm["gen_ai.request.model"] == llm["gen_ai.response.model"] == "other"
+    assert llm["llm.model_name"] == "other" and "llm.provider" not in llm
+    assert llm["gen_ai.response.finish_reasons"] == ("other",)
 
 
 def test_a_guard_passing_sentinel_reaches_no_attribute():
     leak = "sentinel_leak_7f3a"
     events = [
         ev(1, "step.started", 1, summary=leak, args=leak, item=leak),
-        ev(2, "llm.call", 3, latency_ms=10, ok=False, error=leak, message=leak, item=leak, finish_reason=leak, started_at=leak,
-           extra={"k": leak}, model=leak, models=[leak], output_sha256=leak),
+        ev(2, "llm.call", 3, latency_ms=10, ok=False, error=leak, message=leak, item=leak, started_at=leak,
+           extra={"k": leak}, output_sha256=leak),
         ev(3, "tool.refused", 4, call_seq=1, code="bad_args", message=leak, args=leak),
         ev(4, "tool.call", 5, call_seq=2, args=leak, summary=leak),
         ev(5, "step.failed", 6, revision=1, error={"message": leak}, message=leak),
@@ -163,7 +223,13 @@ def test_the_allow_list_is_section_5_3s():
         "dsa.role", "dsa.profile", "dsa.call_key", "dsa.issue", "dsa.fallback_rank", "dsa.usd", "dsa.cache_read_tokens",
         "dsa.cache_write_tokens", "dsa.reasoning_tokens", "dsa.retry_reason",
         "dsa.tool", "dsa.level", "dsa.call_seq", "dsa.digested", "dsa.tool.unfinished", "dsa.data_offloaded",
-        "error.type"}
+        "error.type",
+        # R7-9.4 and 21.10 item 3: the verified GenAI (semantic-conventions 0.66b2) and OpenInference (0.1.42) names
+        "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
+        "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.response.finish_reasons",
+        "openinference.span.kind", "llm.model_name", "llm.provider", "llm.token_count.prompt", "llm.token_count.completion",
+        "llm.token_count.total", "tool.name"}
+    assert "openinference.project.name" not in export.ATTRIBUTES      # the project is set on the resource only (21.10)
 
 
 STUB = {"$blob": "sha256:" + "a" * 64, "bytes": 9000, "keys": ["error"]}      # events/append.py:102's shape
@@ -172,7 +238,9 @@ STUB = {"$blob": "sha256:" + "a" * 64, "bytes": 9000, "keys": ["error"]}      # 
 def test_offloaded_data_gives_a_span_from_columns_only():
     stub = EventRow(2, at(3), "llm.call", STEP, 1, None, STUB)
     [span] = build_spans(RUNROW, [stub], [], {})
-    assert span.start_ns == span.end_ns == ns(3) and span.attributes == {"dsa.data_offloaded": True} and span.status == "unset"
+    assert span.start_ns == span.end_ns == ns(3) and span.status == "unset"
+    # no data attribute: only the flag and the two constants of an llm.call span (its kind and its operation)
+    assert span.attributes == {"dsa.data_offloaded": True, "openinference.span.kind": "LLM", "gen_ai.operation.name": "chat"}
 
 
 def test_the_offloaded_flag_is_set_from_any_row_a_span_reads_and_never_otherwise():

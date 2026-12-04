@@ -1,15 +1,23 @@
 """The api's request and answer models (docs/contracts/M7.md section 3.3, W0g; docs/contracts/M8.md section 4.2, W0m-a).
 
 Contract:
-- The aliases and classes below are M7 section 3.3's code block, then M8 section 4.2's block (the Ops models; `OpsBanner` is
+- The aliases and classes below are M7 section 3.3's code block (whose `TablePreview` and `TablePreviewDoc` section 32.8
+  replaces with its `PreviewRow`, `TablePreviewDoc`, `PreviewRowView` and `TablePreview`, in that place, and before whose
+  `QuestionView` section 32.3 puts `ValueChoice`, `ColumnChoice` and `FieldView`, `QuestionView` gaining `field` last), then
+  M8 section 4.2's block (the Ops models; `OpsBanner` is
   the module's last alias), each with the same names, in its order, with the same fields, annotations
   and defaults (`tests/api/test_models.py` compares this module with the block). Every model is a `plan.ir.Frozen` (frozen,
   `extra="forbid"`, NFC), so an unknown field is refused naming its path (section 3.1). M8 adds two defaulted fields, each
   last in its class (`RunCard.eta_owner_wait`, `OpsView.metrics`), so every M7 body still validates.
 - Each model has `contracts/schemas/api_<snake name>.v1.json`; each answer model has a golden
   `contracts/golden/api_<snake name>.v1.json`. Both are written and compared by `tests/api/test_models.py` (ADR-0007).
-- The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `GateActionIn` (its validator
-  comment), `ProjectIn` (at least one field), `UploadIn.file_name` and `TablePreviewDoc`'s bounds. What needs the database or
+- Sections 32.6 and 32.7 (UX-7) add `StartRunIn.cookbook` and `.params`, `DryRunIn.cookbook` and `CompilePreviewIn.uploads`
+  last in their classes, `LateChoice` before `CompilePreviewOut`, and `CompilePreviewOut.choices` and `.late_choices` last.
+- The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `StartRunIn.params` (only with
+  `cookbook`, refused at the field so the route's 400 names `params`), `GateActionIn` (its validator
+  comment), `ProjectIn` (at least one field), `UploadIn.file_name` and `TablePreviewDoc`'s bounds (`services.profiler`'s
+  `preview_bounds`, which its kernel-side model shares). `TablePreview.flags` is `render.data_card.DataCard`. What needs the
+  database or
   the configuration (an upload's owner and project, `DSA_UPLOAD_MAX_BYTES`, section 11's setting values) is the routes'.
 - What section 4 withholds is decided by `api/policy.py`; a model only has the nullable field and its `withheld` paths.
 
@@ -19,23 +27,41 @@ from __future__ import annotations
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, field_validator, model_validator
+from pydantic import AwareDatetime, Field, ValidationInfo, field_validator, model_validator
 
 from ds_agents.payloads import CommandResult
-from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.plan.ir import (
+    CookbookIdStr,
+    Frozen,
+    GateIdStr,
+    Json,
+    MethodChoice,
+    NameStr,
+    NonNegInt,
+    PosInt,
+    ProjectIdStr,
+    RunIdStr,
+    Sha256Str,
+    Tier,
+)
+from ds_agents.render.data_card import DataCard
+from ds_agents.services.profiler import preview_bounds
 
 __all__ = [
     "Accepted", "ApiError", "ApiErrorBody", "Appearance", "ArtifactCard", "ArtifactView", "AttemptRow", "BatchIdStr",
-    "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnView", "CommandView", "CompilePreviewIn",
+    "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnChoice", "ColumnView", "CommandView", "CompilePreviewIn",
+    "LateChoice",
     "CompilePreviewOut", "CookbookCard", "CookbookDetail", "CookbookList", "DataPolicy", "DryRunIn", "DryRunOut",
-    "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "ForkIn", "GateActionIn", "GateKind",
-    "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "ProjectCard", "ProjectDetail",
+    "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "FieldView", "ForkIn", "GateActionIn",
+    "GateKind",
+    "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "PreviewRow", "PreviewRowView",
+    "ProjectCard", "ProjectDetail",
     "OpsBanner", "OpsCache", "OpsCheck", "OpsCost", "OpsCount", "OpsCoverage", "OpsEta", "OpsEtaGate", "OpsGate",
     "OpsKnowledge", "OpsLatency", "OpsLink", "OpsMetrics", "OpsSandbox", "ProjectIn", "ProjectList", "QuestionBatchView",
     "QuestionOption", "QuestionView", "RecipeEntry", "RecipeList",
     "RecipeView", "RunCard", "RunDetail", "RunPage", "RunStatus", "SessionOut", "SettableKey", "SettingIn", "SettingsView",
     "SideEffect", "SpendView", "StartRunIn", "StepDetail", "StepRow", "StepState", "TablePreview", "TablePreviewDoc",
-    "ThemeId", "UploadFile", "UploadIdStr", "UploadIn", "UploadOut", "WaitingItem"]
+    "ThemeId", "UploadFile", "UploadIdStr", "UploadIn", "UploadOut", "ValueChoice", "WaitingItem"]
 
 ErrorCode = Literal["expired", "missing_field", "hash_mismatch", "wrong_user", "not_found", "conflict", "busy", "budget",
                     "policy", "bad_request", "unavailable", "internal"]
@@ -243,6 +269,36 @@ class QuestionOption(Frozen):
     label: str
 
 
+class ValueChoice(Frozen):                   # §32.3
+    value: str                               # the option id the form submits
+    label: str                               # core.questions.options' label of that id
+
+
+class ColumnChoice(Frozen):                  # §32.3
+    input: NameStr                           # the run input whose profile lists the column
+    value: str                               # what the form submits: the name, or under redacted a flagged column's
+                                             # alias col_<hash8> (§32.4)
+    label: str                               # the name, or "personal-data column (name hidden)" for an alias
+    dtype: str                               # the profile's DtypeFamily
+
+
+class FieldView(Frozen):                     # §32.3: built only from the stored row (ask, options, default_option)
+    kind: Literal["param", "step_failed"]
+    label: str                               # ParamAsk.label, else ParamAsk.param; StepFailedAsk.step_title
+    plain: str | None                        # explain.plain; step_failed: FAILURE_WORDS' sentence (§32.5)
+    technical: str | None                    # explain.technical; step_failed: f"{failure}" (+ " short of " + kinds)
+    note: Literal["no_plain_explanation"] | None   # set exactly when a param ask has no explain (a draft)
+    param: str | None                        # "<cookbook>.<param>" for the Technical toggle; None for step_failed
+    type: str                                # ParamAsk.type; "choice" for step_failed
+    min: float | None
+    max: float | None
+    values: tuple[ValueChoice, ...]          # the row's options with their stored labels, in stored order
+    default: str | None                      # the row's default_option, as QuestionView.default_option
+    default_label: str | None                # the default's stored label; for a free-text default, the default itself
+    columns: tuple[ColumnChoice, ...]        # column_ref, column_list, list[column_ref] only; () otherwise
+    columns_state: Literal["listed", "not_profiled", "withheld:local_only"] | None   # None unless the type takes columns
+
+
 class QuestionView(Frozen):
     question_id: str
     name: str                                # the reply name AnswerCommand.values is keyed by: gate_cards.item_name(item),
@@ -254,6 +310,7 @@ class QuestionView(Frozen):
     status: Literal["open", "answered", "defaulted", "cancelled"]
     hidden: bool                             # core.questions.hidden_at is set (M3b §8.8; §12.1)
     answer: Json
+    field: FieldView | None = None           # §32.3: None exactly when core.questions.ask is null (the form shows `text`)
 
 
 class QuestionBatchView(Frozen):
@@ -355,6 +412,15 @@ class StartRunIn(Frozen):
                                              # its ingest done; the api builds each RunFile from that ingest command
                                              # once M5-11 merges, until then non-empty is 503 (§3.4; S3-1; R3-2). Needing
                                              # project_id is M7-6's route check, not a model validator (R3-6)
+    cookbook: CookbookIdStr | None = None    # pinned: intake skips classification
+    params: dict[NameStr, Json] = {}         # only with cookbook (validator: params without cookbook is refused)
+
+    @field_validator("params")
+    @classmethod
+    def _only_with_a_cookbook(cls, value: dict[str, Json], info: ValidationInfo) -> dict[str, Json]:
+        if value and info.data.get("cookbook") is None:          # cookbook is declared first; a bad one is its own error
+            raise ValueError("params are given only with cookbook")
+        return value
 
     @model_validator(mode="after")
     def _non_blank(self) -> StartRunIn:                # StartRun's rule (payloads.py), so a refusal is a 400 naming the field
@@ -413,6 +479,7 @@ class DryRunIn(Frozen):
     text: str
     project_id: ProjectIdStr | None = None
     attachments: int = Field(default=0, ge=0, le=20)
+    cookbook: CookbookIdStr | None = None    # pinned: DryRunOut.cookbooks is (cookbook,), confidence null, no rules run
 
 
 class Estimate(Frozen):
@@ -490,6 +557,14 @@ class CompilePreviewIn(Frozen):
     params: dict[str, Json] = {}
     tier: Tier = "T1"
     project_id: ProjectIdStr | None = None
+    uploads: tuple[UploadIdStr, ...] = Field(default=(), max_length=20)   # needs project_id, as StartRunIn's
+
+
+class LateChoice(Frozen):
+    step_id: str                             # the tables.evaluate step whose inputs hold a reference
+    table: str                               # the table's key
+    candidates: tuple[dict[str, str], ...]   # every row that can still match: {"rule_id", "out.test" or the table's
+                                             # first out column, "why_not"}, in table order
 
 
 class CompilePreviewOut(Frozen):
@@ -497,6 +572,8 @@ class CompilePreviewOut(Frozen):
     digest: Sha256Str | None
     steps: tuple[StepRow, ...]
     messages: tuple[str, ...]
+    choices: tuple[MethodChoice, ...] = ()   # the compiled plan's compile-time choices (PlanRevision.choices)
+    late_choices: tuple[LateChoice, ...] = ()
 
 
 class EvidenceView(Frozen):
@@ -577,26 +654,44 @@ class ColumnView(Frozen):                    # from the blob's profile (§7.3); 
     numeric: dict[str, float | None] | None  # q25, q50, q75, mean, std, min, max; min and max null under redacted
 
 
-class TablePreview(Frozen):
-    ref: str
-    columns: tuple[ColumnView, ...]          # () under local_only and without a profile
-    rows: tuple[tuple[str | None, ...], ...] # the TablePreviewDoc's rows; () unless §4 allows rows and a valid doc exists
-    n_rows: int | None                       # the profile's n_rows
-    withheld: str | None = None              # "redacted", "local_only", "not_profiled", "no_preview" (no valid
-                                             # TablePreviewDoc, §7.3), "unsupported:<media type>"
+class PreviewRow(Frozen):                    # section 32.8 (Revision 14)
+    n: PosInt                                # 1-based position among the table's data rows (the header is not a row)
+    cells: tuple[str | None, ...]            # one per column; None for a missing value
 
 
-class TablePreviewDoc(Frozen):               # the kernel-written preview of a table (§7.3): read by M7-6, written by M7-14
+class TablePreviewDoc(Frozen):               # the kernel-written preview of a table (section 32.8): read by M7-6, written
+                                             # by M7-14
     sha256: Sha256Str                        # the previewed blob's
     columns: tuple[str, ...]                 # as the profile names them, in its order
-    masked: tuple[str, ...]                  # columns whose every cell is "***": at least every column the profile flags
-    rows: tuple[tuple[str | None, ...], ...] # at most 50 (the table's first rows); each cell at most 64 characters
+    masked: tuple[str, ...]                  # in column order: every profile-flagged column and every column with an
+                                             # emitted-cell hit; every cell of these is "***", a missing one included
+    n_rows: NonNegInt                        # equal to the profile's n_rows
+    head: tuple[PreviewRow, ...]             # n = 1..len(head), consecutive; at most 25
+    tail: tuple[PreviewRow, ...]             # consecutive, ending at n_rows, every n above head's last; at most 25
 
     @model_validator(mode="after")
-    def _small(self) -> TablePreviewDoc:               # the bounds of its rows comment (section 7.3)
-        if len(self.rows) > 50 or any(cell is not None and len(cell) > 64 for row in self.rows for cell in row):
-            raise ValueError("at most 50 rows, each cell at most 64 characters")
+    def _bounds(self) -> TablePreviewDoc:    # the bounds above, len(cells) == len(columns), every cell at most 64 characters
+        preview_bounds(self.columns, self.n_rows, self.head, self.tail)
         return self
+
+
+class PreviewRowView(Frozen):                # the api's copy of PreviewRow
+    n: int
+    cells: tuple[str | None, ...]
+
+
+class TablePreview(Frozen):                  # section 32.8 (Revision 14) replaces section 3.3's model
+    ref: str
+    columns: tuple[ColumnView, ...]          # () under local_only and without a profile
+    head: tuple[PreviewRowView, ...] = ()    # () unless rows are served (§4, §32.9)
+    tail: tuple[PreviewRowView, ...] = ()
+    n_rows: int | None                       # the profile's n_rows
+    flags: DataCard | None = None            # render.data_card.data_card over the profile served (the filtered one under
+                                             # redacted); None when no profile is served
+    withheld: str | None = None              # "redacted", "local_only", "not_profiled", "no_preview", "before_lock",
+                                             # "unsupported:<media type>"
+    outcome_columns: tuple[str, ...] = ()    # wide layout: the columns holding the values compared (the profile computes no
+                                             # statistic for them, by design); () otherwise
 
 
 class UploadIn(Frozen):
@@ -606,6 +701,9 @@ class UploadIn(Frozen):
     project_id: ProjectIdStr | None = None   # None: core.settings projects.default
     request: Annotated[str, Field(max_length=1024)] | None = None   # the ingest caption: it starts a run (New never
                                              # sends one: its files go into its own run, §6.5; R3-2)
+    staged: bool = Field(default=False, exclude_if=lambda v: not v)   # §32 (2026-11-26): New's attachment, its request to
+                                             # follow: Ingest.staged, no data card run; never with request. Left out of the
+                                             # stored request when false, so an unstaged upload's <id>.json is unchanged
 
     @field_validator("file_name")
     @classmethod
@@ -613,6 +711,12 @@ class UploadIn(Frozen):
         if value.startswith(".") or any(c in "/\\" or unicodedata.category(c) == "Cc" for c in value):
             raise ValueError('file_name holds no "/", "\\", control character or leading "."')
         return value
+
+    @model_validator(mode="after")
+    def _staged_alone(self) -> UploadIn:
+        if self.staged and self.request is not None:
+            raise ValueError("a staged upload takes no request: its run follows from New")
+        return self
 
 
 class UploadFile(Frozen):                    # RunFile's four fields (payloads.py:315-319), with a ref §4 may withhold:
@@ -636,6 +740,9 @@ class UploadOut(Frozen):
                                              # console shows the ref's hex (L8 compares it); a new run names the upload by
                                              # upload_id (StartRunIn.uploads), never by this ref (S3-1)
     withheld: tuple[str, ...] = ()           # "file.ref" (§4; C6-1)
+    columns: tuple[ColumnChoice, ...] = ()   # §32.11 (2026-11-26): the upload's profiled columns as §32.3 lists them (an
+                                             # alias under redacted); read from its profile, never its rows; no event
+    columns_state: Literal["listed", "not_profiled", "withheld:local_only"] | None = None   # None while open
 
 
 class RecipeEntry(Frozen):

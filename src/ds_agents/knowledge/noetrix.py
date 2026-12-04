@@ -205,9 +205,16 @@ class NoetrixGate:
         def shape(res: Any, has_profiles: bool, at: str) -> dict:
             if not isinstance(res, dict) or not isinstance(res.get("text"), str):
                 raise NoetrixCallError("noetrix_error", "noetrix /chunks: the response holds no text")
+            # Noetrix 0.34 nests these under "metadata" (and sends no provenance); older replies had them at top level.
+            meta = res.get("metadata") if isinstance(res.get("metadata"), dict) else {}
+            pages = res.get("pages")
+            if pages is None and isinstance(meta.get("page_start"), int):
+                pages = sorted({meta["page_start"], meta.get("page_end", meta["page_start"])})
             return {"tool": "noetrix.chunk", "vault": vault, "id": chunk_id, "text": res["text"],
-                    "source_file": res.get("source_file"), "pages": res.get("pages"), "heading": res.get("heading"),
-                    "provenance": res.get("provenance"), "lookup_available": bool(res.get("lookup_available", True)),
+                    "source_file": res.get("source_file", meta.get("source_file")), "pages": pages,
+                    "heading": res.get("heading", meta.get("heading")),
+                    "provenance": res.get("provenance", meta.get("provenance")),
+                    "lookup_available": bool(res.get("lookup_available", True)),
                     "content_sha256": hashlib.sha256(res["text"].encode("utf-8")).hexdigest(), "retrieved_at": at,
                     "warnings": _warn(has_profiles)}
         return await self._call("chunk", run_id, provider, vault, data_policy, digest(["chunks", chunk_id]), do, shape)
@@ -392,10 +399,18 @@ async def noetrix_settings(pool: AsyncConnectionPool | None) -> tuple[str, str]:
     return row[0]["provider"], row[0]["vault"]
 
 
+def hit_quote(text: str) -> str | None:
+    """A search hit's text as an item quote. Noetrix cuts it at ``include_text`` chars and ends it with an ellipsis, often
+    inside a word; the word part before that ellipsis goes, since the quote check matches whole tokens (L-168)."""
+    return re.sub(r"\w+…$", "…", text)[:evidence.QUOTE_MAX] or None
+
+
 def chunk_verified(hit: Mapping[str, Any], quote: str | None, chunk: Mapping[str, Any] | None) -> bool:
     """5.5: a quote is verified only when the item can be looked up, the chunk was read, it is authored or source, and the
     quote is found in the chunk's own text. Short-circuits in that order."""
-    return (hit["lookup_available"] is True and chunk is not None and chunk["provenance"] in ("authored", "source")
+    # The chunk read carries no provenance on Noetrix 0.34; the hit (same id, same server, this attempt) does.
+    provenance = chunk["provenance"] if chunk is not None and chunk["provenance"] is not None else hit.get("provenance")
+    return (hit["lookup_available"] is True and chunk is not None and provenance in ("authored", "source")
             and evidence.quote_verified(quote, evidence.QuoteIndex(chunk["text"])) is True)
 
 

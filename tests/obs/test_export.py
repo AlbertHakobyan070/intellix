@@ -3,6 +3,7 @@
 `pg` tests (a throwaway PostgreSQL from the template, tests/conftest.py) with a fake sink; no network."""
 import asyncio
 
+import httpx
 import pytest
 
 from ds_agents.db.pool import connect, make_pool
@@ -129,6 +130,34 @@ async def test_a_local_only_run_is_skipped_for_a_non_local_endpoint_and_exported
     local = Sink(PHOENIX)
     report = await db.once(local)
     assert report.exported == 1 and local.calls[0][0].attributes["dsa.data_policy"] == "local_only"
+
+
+async def test_the_otlp_sink_end_to_end_the_local_rule_meets_the_url_posted_to_and_a_302_keeps_the_cursor(db, counters):
+    # R7-2 and 21.10 item 2: OtlpSink.endpoint is the URL httpx posts to, and only a 2xx moves the cursor
+    from ds_agents.obs.sink import OtlpSink
+
+    posted = []
+
+    def transport(status):
+        def answer(request):
+            posted.append(str(request.url))
+            return httpx.Response(status, headers={"Location": PHOENIX} if status == 302 else {})
+        return httpx.MockTransport(answer)
+
+    await db.project("secret", "local_only")
+    secret = await db.run(1, "secret")
+    await db.add(secret, "run.completed")
+    redirecting = OtlpSink(REMOTE, transport=transport(302))
+    report = await db.once(redirecting)
+    assert posted == [] and report.skipped_policy == 1 and await db.cursor(secret) == 1      # nothing left the PC
+    plain = await db.run(2)
+    await db.add(plain, "run.completed")
+    report = await db.once(redirecting)
+    assert posted == [REMOTE] and report.failed == 1 and await db.cursor(plain) is None       # a 302 is not accepted
+    assert counters["otel_failures_since_ok"] == 1
+    report = await db.once(OtlpSink(REMOTE, transport=transport(200)))
+    assert posted == [REMOTE, REMOTE] and report.exported == 1 and await db.cursor(plain) == 1
+    assert counters["otel_failures_since_ok"] == 0
 
 
 async def test_commit_order(db):

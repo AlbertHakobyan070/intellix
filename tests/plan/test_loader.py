@@ -817,7 +817,7 @@ def test_the_digest_ignores_key_order_whitespace_comments_style_and_line_ends(tm
 
 CHANGED_DIGEST = {
     "a_version": lambda: edit("id: demo.pick_method\nversion: 1.0.0\n", "id: demo.pick_method\nversion: 1.0.1\n"),
-    "a_number": lambda: edit("default: 10}", "default: 11}"),
+    "a_number": lambda: edit("default: 10,", "default: 11,"),
     "a_float": lambda: edit("min: 0.001", "min: 0.002"),
     "a_string": lambda: edit("title: Demo - pick", "title: Demo - Pick"),
     "a_list_item": lambda: edit("keywords: [pick a method, which method]", "keywords: [pick a method, which methods]"),
@@ -899,7 +899,7 @@ YAML_ERRORS = [
         id="L003-an-anchor-and-an-alias",
     ),
     pytest.param("min: 0.001", "min: 1e999", [("L003", "1e999", 1, "finite")], id="L003-a-non-finite-number"),
-    pytest.param("default: 10}", "default: 9007199254740993}", [("L003", "9007199254740993", 1, "2**53")], id="L003-a-huge-int"),
+    pytest.param("default: 10,", "default: 9007199254740993,", [("L003", "9007199254740993", 1, "2**53")], id="L003-a-huge-int"),
     pytest.param(
         "status: stable\n", "status: stable\n3: z\n", [("L003", "3: z", 1, "key must be a string")], id="L003-a-non-string-key"
     ),
@@ -940,50 +940,50 @@ SHAPE_ERRORS = [
         id="a-version-that-is-not-semver",
     ),
     pytest.param(
-        "size: {type: int, min: 1, default: 10}",
-        "size: {type: int, min: 1, default: 10, required: true}",
+        "size: {type: int, min: 1, default: 10,",
+        "size: {type: int, min: 1, default: 10, required: true,",
         [("L004", "size: {type: int, min: 1, default: 10, required", 1, "exactly one of")],
         id="a-param-with-required-and-default",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        "label: {type: string}",
-        [("L004", "label: {type: string}", 1, "exactly one of")],
+        "label: {type: string, default: null,",
+        "label: {type: string,",
+        [("L004", "label: {type: string,", 1, "exactly one of")],
         id="a-param-with-no-way-to-get-a-value",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        "label: {type: string, required: false}",
-        [("L004", "label: {type: string, required: false}", 1, "exactly one of")],
+        "label: {type: string, default: null,",
+        "label: {type: string, required: false,",
+        [("L004", "label: {type: string, required: false,", 1, "exactly one of")],
         id="required-false-is-not-a-default",
     ),
     pytest.param(
-        "flavour: {type: enum, values: [plain, spicy], default: $project.flavour}",
-        "flavour: {type: enum, default: plain}",
+        "flavour: {type: enum, values: [plain, spicy], default: $project.flavour,",
+        "flavour: {type: enum, default: plain,",
         [("L004", "flavour:", 1, "non-empty `values`")],
         id="an-enum-without-values",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        "label: {type: string, default: null, values: [a]}",
-        [("L004", "label:", 1, "enum params only")],
+        "label: {type: string, default: null,",
+        "label: {type: string, default: null, values: [a],",
+        [("L004", "label: {type", 1, "enum params only")],
         id="values-on-a-string-param",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        "label: {type: string, default: null, min: 1}",
-        [("L004", "label:", 1, "int and float")],
+        "label: {type: string, default: null,",
+        "label: {type: string, default: null, min: 1,",
+        [("L004", "label: {type", 1, "int and float")],
         id="min-on-a-string-param",
     ),
     pytest.param(
-        "alpha: {type: float, default: 0.05, min: 0.001, max: 0.2}",
-        "alpha: {type: float, default: 0.05, min: 0.3, max: 0.2}",
+        "alpha: {type: float, default: 0.05, min: 0.001, max: 0.2,",
+        "alpha: {type: float, default: 0.05, min: 0.3, max: 0.2,",
         [("L004", "alpha:", 1, "above `max`")],
         id="min-above-max",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        'label: {type: "list[number]", default: null}',
+        "label: {type: string, default: null,",
+        'label: {type: "list[number]", default: null,',
         [("L004", 'type: "list', 1, "pattern")],
         id="a-param-type-outside-the-grammar",
     ),
@@ -999,7 +999,7 @@ SHAPE_ERRORS = [
     pytest.param(
         "required: true, description", "required: 1, description", [("L004", "required: 1", 1, "boolean")], id="1-is-not-a-bool"
     ),
-    pytest.param("max: 0.2}", "max: yes}", [("L004", "max: yes", 1, "number")], id="a-string-where-a-number-is-needed"),
+    pytest.param("max: 0.2,", "max: yes,", [("L004", "max: yes", 1, "number")], id="a-string-where-a-number-is-needed"),
     pytest.param(
         "{name: events, kind: dataset.tabular, contract: tabular.v1}",
         "{name: events, kind: dataset, contract: tabular.v1}",
@@ -1836,32 +1836,32 @@ L007_CASES = [
         id="a-preregistration-list-item-with-an-unknown-root",
     ),
     pytest.param(
-        "size: {type: int, min: 1, default: 10}",
-        "size: {type: int, min: 1, default: $steps.pick.choice}",
+        "size: {type: int, min: 1, default: 10,",
+        "size: {type: int, min: 1, default: $steps.pick.choice,",
         [("L007", "default: $steps", 1, "`$steps` reference is not allowed")],
         id="a-param-default-cannot-be-a-step-reference",
     ),
     pytest.param(
-        "size: {type: int, min: 1, default: 10}",
-        "size: {type: int, min: 1, default: $params.alpha}",
+        "size: {type: int, min: 1, default: 10,",
+        "size: {type: int, min: 1, default: $params.alpha,",
         [("L007", "default: $params", 1, "`$params` reference is not allowed")],
         id="a-param-default-cannot-be-a-param-reference",
     ),
     pytest.param(
-        "default: $project.flavour}",
-        "default: $project.flavour.deep}",
+        "default: $project.flavour,",
+        "default: $project.flavour.deep,",
         [("L007", "default: $project", 1, "one field")],
         id="a-project-default-names-one-field",
     ),
     pytest.param(
-        "default: $project.flavour}",
-        'default: "x $project.flavour"}',
+        "default: $project.flavour,",
+        'default: "x $project.flavour",',
         [("L007", 'default: "x', 1, "must be the whole string")],
         id="a-project-default-is-the-whole-string",
     ),
     pytest.param(
-        "label: {type: string, default: null}",
-        "label: {type: json, default: [a, $project.x]}",
+        "label: {type: string, default: null,",
+        "label: {type: json, default: [a, $project.x],",
         [("L007", "$project.x", 1, "`$project` reference is not allowed")],
         id="a-project-reference-inside-a-list-default-is-refused",
     ),
@@ -3025,7 +3025,8 @@ def pack_digest_of_directory(directory: Path) -> str:
 
 def test_the_shipped_packs_that_load_have_the_checks_tables_and_schemas_of_their_files():
     ml = load_pack(ROOT / "skills" / "ml.validation_design", root=ROOT)
-    assert [c.id for c in ml.checks] == ["leak.feature_after_label", "leak.split_disjoint", "leak.temporal_split"]
+    assert [c.id for c in ml.checks] == ["leak.feature_after_label", "leak.split_disjoint", "leak.temporal_split",
+                                          "model.holdout_fingerprint_match"]
     assert (ml.tables, ml.schema_ids) == (("cv_scheme.csv",), ("split_spec.v1",))
     db = load_pack(ROOT / "skills" / "db.selection", root=ROOT)
     assert (db.checks, db.tables, db.schema_ids) == ((), ("db_selection.csv",), ())
@@ -3572,7 +3573,7 @@ def test_a_huge_int_is_l003_not_a_crash():
 
 def test_zero_padded_ints_load_in_a_cookbook_and_in_checks_yaml(tmp_path):
     padded = "0" * 4400
-    cookbook = edit("size: {type: int, min: 1, default: 10}", f"size: {{type: int, min: 1, default: {padded}10}}")
+    cookbook = edit("size: {type: int, min: 1, default: 10,", f"size: {{type: int, min: 1, default: {padded}10,")
     checks = edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  args: {{weight: {padded}1}}\n", CHECKS)
     catalogue = load_catalogue(make_content(tmp_path, {GOOD_PATH: cookbook, CHECKS_PATH: checks}))
     assert catalogue.issues == () and catalogue.cookbooks["demo.pick_method"].spec.params["size"].default == 10

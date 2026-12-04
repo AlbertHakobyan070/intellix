@@ -1,5 +1,80 @@
 {
   "$defs": {
+    "ArgusPlanBody": {
+      "additionalProperties": false,
+      "properties": {
+        "argus_run_id": {
+          "maxLength": 64,
+          "title": "Argus Run Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "argus_plan",
+          "default": "argus_plan",
+          "title": "Kind",
+          "type": "string"
+        },
+        "knobs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "title": "Knobs",
+          "type": "object"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/ArgusSource"
+          },
+          "maxItems": 20,
+          "title": "Sources",
+          "type": "array"
+        },
+        "sub_questions": {
+          "items": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Sub Questions",
+          "type": "array"
+        },
+        "topic": {
+          "maxLength": 300,
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "argus_run_id",
+        "topic",
+        "sub_questions",
+        "sources",
+        "knobs"
+      ],
+      "title": "ArgusPlanBody",
+      "type": "object"
+    },
+    "ArgusSource": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "pattern": "^https?://\\S{1,2040}$",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "url"
+      ],
+      "title": "ArgusSource",
+      "type": "object"
+    },
     "ChoiceBody": {
       "additionalProperties": false,
       "properties": {
@@ -225,6 +300,23 @@
           "title": "Name",
           "type": "string"
         },
+        "producer": {
+          "anyOf": [
+            {
+              "enum": [
+                "evidence.write",
+                "argus.research",
+                "knowledge.program"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Producer"
+        },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Sha256",
@@ -354,6 +446,14 @@
           "default": "plan",
           "title": "Kind",
           "type": "string"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
         },
         "preregistration": {
           "$ref": "#/$defs/Json",
@@ -546,6 +646,7 @@
         "mapping": {
           "approve_l2": "#/$defs/L2Body",
           "approve_l3": "#/$defs/L3Body",
+          "argus_plan": "#/$defs/ArgusPlanBody",
           "confirm_l4": "#/$defs/L4Body",
           "deviation": "#/$defs/DeviationBody",
           "method_choice": "#/$defs/ChoiceBody",
@@ -583,6 +684,9 @@
         },
         {
           "$ref": "#/$defs/PhaseBody"
+        },
+        {
+          "$ref": "#/$defs/ArgusPlanBody"
         }
       ],
       "title": "Body"

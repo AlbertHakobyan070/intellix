@@ -37,7 +37,7 @@ from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun
 from ds_agents.engine.plan_program import PlanProgram, PlanSnapshot
 from ds_agents.engine.program import AttemptRow, QuestionAnswer
-from ds_agents.engine.questions import batch_id
+from ds_agents.engine.questions import batch_id, param_ask
 from ds_agents.engine.state import question_id
 from ds_agents.events.models import AttemptError, OutputEntry
 from ds_agents.payloads import DROP_MEDIA_TYPES
@@ -67,7 +67,8 @@ def build_tree(root: Path) -> Path:
     ab = cooks / "stats" / "ab_test.md"
     ab.write_text(ab.read_text(encoding="utf-8").replace("tier_min: T2", "tier_min: T1"), encoding="utf-8")
     base = (cooks / "db" / "select_engine.md").read_text(encoding="utf-8")
-    paired = "  paired: {type: bool, required: true}\n  latency:"
+    paired = ('  paired: {type: bool, required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}\n'
+              "  latency:")
 
     def variant(cookbook_id: str, area: str, name: str, *, status: str = "stable", requires: bool = False) -> None:
         text = (base.replace("id: db.select_engine", f"id: {cookbook_id}").replace("area: db", f"area: {area}")
@@ -434,7 +435,8 @@ async def test_the_params_item_has_its_options_and_the_not_sure_sentinel(catalog
     (batch,) = ctx.batches
     paired = next(i for i in batch.items if name_of(i) == "paired")
     assert paired.options == ("true", "false", "not_sure") and paired.default_option == "not_sure"
-    assert paired.consequence == "not sure: the run stops"
+    assert paired.consequence == "The run stops here; nothing more is spent. Start again when you know."      # M7 §32.2
+    assert paired.ask == param_ask(catalogue.cookbooks[HYP], "paired") and paired.ask.values == ("true", "false")
     rows = next(i for i in batch.items if name_of(i) == "rows")                # free text: no options to append to
     assert rows.options == () and rows.default_option == "not_sure"
     assert result.status == "failed" and result.error.message.startswith("t1_params_unanswered")
@@ -819,7 +821,7 @@ async def test_two_csvs_are_never_guessed_and_the_t1_none_card_names_both(real):
 
 
 async def test_with_two_csvs_the_next_candidates_rationale_records_viz_c005(real):
-    design = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.1}
+    design = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.1, "daily_units": 1000}
     program, ctx = await stub(Fake(classify=[classify_reply(VIZ, AB, params={VIZ: VIZ_ANSWERS, AB: design})]), real,
                               answer=pick("cancel"), request={"text": "plot it", "files": [SALES, AVB]})
     result = await program.run_step(ctx)

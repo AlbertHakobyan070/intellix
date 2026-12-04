@@ -3,7 +3,7 @@
   "$id": "art-contract:split_spec.v1",
   "title": "split_spec.v1 — the validation design of a modelling step",
   "type": "object",
-  "required": ["schema_version", "method_choice", "scheme", "n_splits", "repeats", "tuning", "holdout", "holdout_fingerprint", "fold_assignment_digest", "checks", "seed"],
+  "required": ["schema_version", "method_choice", "scheme", "n_splits", "repeats", "tuning", "holdout", "holdout_fingerprint", "holdout_fingerprint_basis", "fold_assignment_digest", "checks", "seed"],
   "properties": {
     "schema_version": {"const": 1},
     "method_choice": {"type": "object", "description": "the MethodChoice record from cv_scheme.csv (rule_id, selected, alternatives, rule_or_rationale, why_not, source)"},
@@ -13,8 +13,25 @@
     "embargo": {"type": ["string", "number", "null"], "description": "purge gap between training and test periods; a Timedelta string for datetimes"},
     "tuning": {"type": "string", "enum": ["nested", "nested_forward_chaining", "inner_validation_split"]},
     "holdout": {"type": "string"},
-    "holdout_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "sha256 over the sorted holdout keys; copied into the pre-registration"},
-    "fold_assignment_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "holdout_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "lowercase hex sha256 of the RFC 8785 bytes of the holdout fingerprint basis (checks/fingerprint.py; M5b Revision 17 section 17.4.1); copied into the pre-registration at the lock"},
+    "holdout_fingerprint_basis": {
+      "type": "object",
+      "description": "the fingerprint basis as names and counts only, never a key value (checks/fingerprint.py summary)",
+      "additionalProperties": false,
+      "required": ["v", "form", "key", "key_type", "n_holdout", "n_purged", "n_folds", "repeat", "repeats"],
+      "properties": {
+        "v": {"const": 1},
+        "form": {"enum": ["holdout", "outer_folds"]},
+        "key": {"type": "string", "minLength": 1},
+        "key_type": {"enum": ["int", "str"]},
+        "n_holdout": {"type": "integer", "minimum": 1},
+        "n_purged": {"type": "integer", "minimum": 0},
+        "n_folds": {"type": ["integer", "null"], "minimum": 1},
+        "repeat": {"enum": [0, null]},
+        "repeats": {"type": ["integer", "null"], "minimum": 1}
+      }
+    },
+    "fold_assignment_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "the same function over the inner CV assignment, form cv_folds; format-checked only at M5"},
     "time_column": {"type": ["string", "null"]},
     "group_column": {"type": ["string", "null"]},
     "stratify_column": {"type": ["string", "null"]},

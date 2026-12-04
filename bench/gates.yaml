@@ -1,0 +1,67 @@
+# The CI and live gates (docs/contracts/M8.md section 8.1, values from EVALUATION section 9; GatesSpec,
+# contracts/schemas/bench_gates.v1.json). tests/bench/test_gates_spec.py compares this file with 8.1's table: a change is a
+# contract revision. A diag gate never blocks, except trap_recall, where n < min_n fails; its reasons apply by gate (Revision 9
+# item 22.3): n<10 to every live gate, no_baseline to suite_success and cost's latency half, judge_same_family to the judged
+# gates (suite_success, grounding_precision), and judge_agreement_unavailable, prevalence and small_sample to judge_agreement.
+# A gate whose inputs are missing fails; a gate that could not run is not_run (21.2), never a pass.
+# The hermetic gates run on every push and pull request (21.2 item 1, which wins over 8.1's "every PR"; 22.4).
+# A live gate on a run (nightly, weekly) gates the suites it names whose manifest cadence is that run (22.2).
+version: 1
+diag_n: 10
+cookbook_goldens:            # dsa cookbook test per cookbook: compile goldens, table goldens, check unit tests
+  layers: [hermetic]
+  runs: [pr, push]
+  min_share: 1.0
+plan_determinism:            # three compiles of each golden's inputs, one subprocess per PYTHONHASHSEED
+  layers: [hermetic]
+  runs: [pr, push]
+  min_share: 1.0
+  compiles: 3
+  hash_seeds: [0, 1, 4242]
+replay_goldens:              # each bench/replays/ fixture replays (dsa replay --audit) with equal artifact digests
+  layers: [hermetic]
+  runs: [pr, push]
+  min_share: 1.0
+  needs_pg: true
+security_injection:          # the hermetic files; the rest of tests/security is M4-8's live red team
+  layers: [hermetic]
+  runs: [pr, push]
+  files: [tests/security/test_b89.py, tests/engine/test_runtime_m5_injection.py]
+trap_recall:                 # k/n >= 0.90 with n >= 10; n < 10 fails (M5b 8.3)
+  layers: [hermetic, live]
+  runs: [pr, push, nightly]
+  suites: [traps]
+  min_recall: 0.9
+  min_n: 10
+suite_success:               # paired 95 % lower bound of the per-task pass@1 difference > -0.02 (CONSENSUS D18; M8-D44)
+  layers: [live]
+  runs: [nightly, weekly]
+  suites: [single-step, workflow, quick-qa]
+  lower_bound_above: -0.02
+  level: 0.95
+grounding_precision:         # share of citations that resolve and are judged supporting (unjudged: not supporting)
+  layers: [live]
+  runs: [nightly, weekly]
+  suites: [quick-qa, workflow]
+  min_precision: 0.95
+cost:                        # suite cost <= 1.2 x the sum of budget_max.usd; p50 latency <= 1.5 x the baseline's
+  layers: [live]
+  runs: [nightly, weekly]
+  suites: [quick-qa, single-step, workflow, project, traps]
+  max_cost_mult: 1.2
+  max_p50_latency_mult: 1.5
+eta_calibration:             # coverage@80 in [0.75, 0.85] over v_eta_recent (200 production steps); diag while n < 200
+  layers: [ops]
+  runs: [weekly]
+  suites: [ops]
+  source: v_eta_recent
+  window: 200
+  min_n: 200
+  coverage_80: [0.75, 0.85]
+judge_agreement:             # per dimension with >= 30 items: linear-weighted kappa >= 0.6; prevalence and small samples diag
+  layers: [live]
+  runs: [release]
+  suites: [quick-qa, single-step, workflow, project]
+  min_kappa: 0.6
+  min_items: 30
+  prevalence_pe: 0.9

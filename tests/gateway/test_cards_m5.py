@@ -63,7 +63,7 @@ def _gate(name: str, kind: str, body, *, default_action="reject", deadline=None,
     payload = GatePayload(kind=kind, title=f"T {name}", prompt=prompt or f"Prompt of {name}", run_id=GRUN, revision=3,
                           step_id=step_id, body=body)
     card = gate_card(42, gate_id(GRUN, f"m5:{name}"), payload, payload_sha256(payload), chat_key=K_CHAT,
-                     default_action=default_action, deadline_at=deadline)
+                     default_action=default_action, deadline_at=deadline, console=False)
     return payload, card
 
 
@@ -172,6 +172,13 @@ def test_t2_none_card_layout():
                          "Or rephrase the request and send it again."]
     assert card.buttons == () and card.reply_to_message_id == 5
     assert card.track.kind == "result" and card.track.run_id == RUN
+
+
+def test_an_unwritten_json_param_replaces_the_task_hint():                         # W33 F1b: /task would fail the same way
+    card = t2_none_card(42, _view(), request="verify d/dx x^2", rejections=("math.derive_verify:t2_param_unwritten:claims",))
+    hint = "The planner could not write claims; rephrase the request with the expressions to check."
+    assert card.text.split("\n")[-2:] == [" • math.derive_verify: t2_param_unwritten:claims", hint]
+    assert "/task" not in card.text
 
 
 def test_a_rejection_without_a_colon_raises():

@@ -1,0 +1,11 @@
+golden: research.lit_review/compile_t2
+cookbook: research.lit_review
+version_min: 0.1.0
+mode: hermetic
+data_policy: cloud_ok
+params: {literature_question: "What is the current evidence on variance-reduction methods for online experiments?",
+         concept_question: "What is a minimum detectable effect?"}
+expect:
+  compile: {steps: [research, report], gates: [plan]}
+  deliverables: [brief]
+budget_max: {usd: 1.00, wall_s: 3600}

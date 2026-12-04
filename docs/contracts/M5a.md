@@ -30,7 +30,7 @@ Each row gives the alternative (Alt) and how to reverse it (Rev).
 | M5-D2 | **Agent profiles.** `config/agents/<agent>.yaml` is the authored source; `plan/policy.v1.json`'s `agent_tools` and `l4_agents` are its packaged copy, kept equal by a test, as the tool registry and `tool_levels` already are (M3b-D6). Nothing reads `config/` at run time, so no compose mount is needed. Profiles follow TRD Security with four changes, each stricter: `sandbox.exec` is listed by name, because `fnmatchcase("sandbox.exec", "sandbox.exec.*")` is false (checked) and M4b's tool has no variant (M4b-D6); `sandbox.exec.*` is dropped; the reporter loses `sandbox.exec.py` (rendering is the platform tool `report.render`, §8) and the critic `sandbox.exec.ro` (no read-only variant exists); `method.choose` is dropped from planner and analyst (a method comes from a table, the `method.select` role or the owner, §6, never from an agent's own tool call). The analyst gains `prereg.deviate` (§10.3). Alt: read the YAML at run time. Rev: a compose mount and a loader call in each caller | §5 |
 | M5-D3 | **Prompts are pinned.** `Pins.prompts` holds the sha256 of every charter, desk text and `PROTOCOL_TEXT` a plan's steps use; the runtime refuses to assemble a prompt whose file no longer matches (`StepKindUnavailable("prompt_changed:<name>")`, failure `error`). So a deploy mid-run is a named failure, never a silent prompt change (M3a §12's "pins for the system message"). Alt: rely on the no-run-in-flight deploy rule. Rev: drop the check | §4, §7.6 |
 | M5-D4 | **Where a check runs.** Platform checks (`report.*`, `schema.*`, `stat.method_matches_choice`, `stat.prereg_followed`, `repro.seeded`) are pure Python in the orchestrator over JSON artifacts, report text, claims and the attempt's own journal, and are registered by code, not by a pack. Pack checks (`dq.*`, `stat.*` other than the platform one, `leak.*`, `model.*`, `fc.*`, `causal.*`) are pure functions in `skills/<pack>/checks/*.py` and run in the step's kernel (COOKBOOKS §6.3), in M5b (M5b-D2). The core image has no numpy, scipy or pandas (checked), and pack code never runs beside provider keys. Alt: numpy in the core image. Rev: a `runs_in: orchestrator` value | §6.1, §6.4 |
-| M5-D5 | **The `checks.yaml` entry format is frozen** (`CheckEntry`, §6.2): `entry`, `binds`, `args`, `on_fail_default`, `blocking_default`, `kind`, `skip_when`, `citation`. `skip_when` is a condition of COOKBOOKS §3.2 over the roots `artifact` and `args`, written without `$`; the two shipped `skip_when` lines with `$` are a content fix (M5b's M5-7) | §6.2 |
+| M5-D5 | **The `checks.yaml` entry format is frozen** (`CheckEntry`, §6.2): `entry`, `binds`, `args`, `on_fail_default`, `blocking_default`, `kind`, `skip_when`, `citation`, and (M5b Revision 18 F8, 2026-11-26) `optional_binds`. `skip_when` is a condition of COOKBOOKS §3.2 over the roots `artifact` and `args`, written without `$`; the two shipped `skip_when` lines with `$` are a content fix (M5b's M5-7) | §6.2 |
 | M5-D6 | **`on_fail` at run time** (COOKBOOKS §6.4, M3b-D33 replaced): `retry` is a fix round (agent steps) or `acceptance_failed` (tool steps); `gate` opens one in-step `review` gate per check round with every gating finding, approve continues with `check_overridden:<ids>`, reject ends the attempt `rejected`; `abort` ends the attempt `error` with `check_abort:<id>`, no fix round; `warn` records and continues. Precedence abort > gate > retry. Status `error` counts as `fail` for a blocking check and `warn` otherwise. The critic runs only when no check failed. **Tool steps run their acceptance checks too** (today they run none, `runtime.py` `tool_step`) | §7.3 |
 | M5-D7 | **The SRM and leakage floor (CONSENSUS D8: "SRM or leakage flags gate at any tier").** An acceptance entry for `stat.srm` or any `leak.*` id must resolve to `on_fail: gate`, blocking; anything else is the new compile code **C012**. EVALUATION §4's traps 6 and 8 expect a replan and a retry; they follow D8 instead (§14.3). The floor cannot be switched off by the step's own outputs: a floor check's `skip_when` may read only `args` and the platform-built `artifact.profile` (§6.2). Alt: allow `retry`/`abort`. Rev: an ADR on D8 | §6.2, §9.2 |
 | M5-D8 | **Check text that reaches a prompt is filtered.** A fix-round report holds, per check, only its id, status and `message`, filtered with source `checks.run` (FILTER_V2, M5-D9); `details` stay in the `checks` artifact and the journal. `CheckOutcome.message` is that filtered text, so every prompt (fix round, gate, critic) sees the same one. Today the report text bypasses the filter (`runtime.py` `submit`). Alt: trust pack messages. Rev: none without weakening D17 | §7.3 |
@@ -244,7 +244,7 @@ The profiles, frozen (W0c writes them into `policy.v1.json`; M5-1 authors the sa
 | planner | `ask_owner`, `catalog.search`, `memory.search`, `noetrix.search` | no | — |
 | researcher | `argus.research`, `ask_owner`, `evidence.write`, `noetrix.chunk`, `noetrix.evidence_pack`, `noetrix.search`, `web.fetch`, `web.search` | no | — |
 | data_engineer | `artifact.delete`, `artifact.read`, `artifact.write`, `ask_owner`, `data.api_pull`, `data.fetch_url`, `data.sql_ddl_drop`, `data.sql_read`, `data.sql_write`, `git.push`, `image.build`, `knowledge.ask`, `lake.drop`, `lake.write_table`, `sandbox.exec` | yes | `acquisition`, `db_design` |
-| analyst | `artifact.read`, `artifact.write`, `ask_owner`, `knowledge.ask`, `lake.write_table`, `math.verify`, `prereg.deviate`, `sandbox.exec` | no | `eda`, `maths`, `ml`, `statistics`, `time_series`, `visualisation` |
+| analyst | `artifact.read`, `artifact.write`, `ask_owner`, `evidence.lookup` (M6 §24), `knowledge.ask`, `lake.write_table`, `math.verify`, `prereg.deviate`, `sandbox.exec` | no | `eda`, `maths`, `ml`, `statistics`, `time_series`, `visualisation` |
 | reporter | `artifact.read`, `evidence.lookup`, `report.render` | no | — |
 | critic | `artifact.read`, `checks.run`, `evidence.lookup`, `math.verify` | no | `grounding`, `plan`, `results` |
 
@@ -310,6 +310,8 @@ class CheckEntry(Frozen):                # check_entry.v1.json; one entry of ski
     on_fail_default: Literal["retry", "gate", "abort", "warn"] = "retry"
     blocking_default: bool = True
     kind: Literal["check", "estimator"] = "check"
+    optional_binds: tuple[NameStr, ...] = ()   # M5b Revision 18 F8 (the lead, 2026-11-26): only $artifact/$dataset binds of
+                                               # the entry, else L014; null when the step neither takes nor declares the name
     skip_when: str | None = None         # COOKBOOKS §3.2 condition, roots {"artifact", "args"}, no "$"
     citation: Annotated[str, Field(min_length=1)]
 ```
@@ -8672,3 +8674,183 @@ Only this file, M7.md and M4b.md were written; no network, Docker, `uv` or git w
 `plan/content.py:60-82`, `cookbooks/stats/hypothesis_test.md:14-66`, `cookbooks/eda/profile.md`; every
 `skills/*/tables/*.csv` header, and the `out.*` values of the five columns listed with the shared venv's python; a grep of
 lint codes over `src`, `tests`, `docs`, `skills`, `cookbooks`.
+
+### Revision 21, addendum A (2026-11-24, the architect, after wave 21's UX-1 build and review)
+
+M7 §32.14 holds the rulings and the integration brief; this addendum amends only the rules above. Line numbers are of the
+worktree `wt_ux1` (UX-1's uncommitted diff on d7c6558).
+
+**L015 stays enforced at load, unchanged.** "An issue of either leaves the cookbook out of the catalogue" stands: a
+lint-only L015 would let a `stable` cookbook reach the catalogue, the owner's form and the recipes with no plain text, which
+is the defect ADR-0018 exists to remove, and the test fixtures that are `stable` (or flipped to it) exist to exercise
+exactly that path. The fixtures gain the keys instead (M7 §32.14, UX-1).
+
+**L016 (i), amended.**
+- **Token columns:** `out.test`, `out.fallback`, `out.effect_size`, `out.ci_method`, `out.options` **and each table's pick
+  column `out.chart`, `out.engine`, `out.scheme`, `out.function`** (`chart_choice.csv`, `db_selection.csv`,
+  `cv_scheme.csv`, `mde_method.csv`; the frozen list missed them, so a `viz.chart` text could name `pie`, `hexbin` or
+  `strip` unflagged). Other `out.*` columns are not tokens.
+- **Own-key exemption:** a `value_labels` entry is not checked against a token equal to its own key (`requested_chart`'s
+  `pie: "Pie"` names the owner's request, not the table's pick). Every other text, and that entry against other tokens, is
+  checked as before.
+- **Normalisation** of text and token, in this order: NFKC; every character of Unicode category `Pd` made `-`; lowercase;
+  every run of `_`, `-` and whitespace made one space. **Apostrophes** (U+0027, U+2019): a token occurs when it occurs in
+  either of two forms of the normalised text: (a) every apostrophe deleted ("Cliff's delta" -> "cliffs delta", the token
+  `cliffs_delta`), or (b) every
+  apostrophe followed by `s` at a word end deleted with the `s` ("Welch's t-test" -> "welch t test"). Boundaries as frozen.
+  Still one issue per (text, token).
+- **No line and column:** an L016 (i) issue carries the cookbook's path and names the text by its front-matter key
+  (`params.layout.explain.plain`); `LoadedCookbook` keeps no YAML marks, and adding them is not worth a model field.
+
+**L016 (ii), readings confirmed** (as `_literal_pattern`, cookbooks.py:739-750): a `.` bounds a number on the right when no
+digit follows it ("at 0.05." is caught); a string default is matched case-insensitively, bounded by characters that are not
+letters or digits. Rule (ii) is not extended to number words ("fifty"): `math.derive_verify`'s "fifty digits" would become a
+false positive against `n_points`' max 50.
+
+**Fixtures added** (`tests/fixtures/plan/explain/` or inline in `tests/plan/test_explain_lint.py`): "Welch's t-test",
+"Welch’s t test", "Brunner–Munzel test" (en dash) and "Cliff’s delta" each give L016 (i); `viz.chart` with a text "draws a pie chart" gives
+L016 (i) on `pie`; `value_labels: {pie: "Pie chart"}` gives none, `{bar: "Pie chart"}` gives one on `pie`.
+
+## Revision 22 (accepted 2026-11-26 by the lead; drafted by the architect): the redacted-feedback rule (FILTER_V3's `checks.run` rule)
+
+For the lead to paste into `docs/contracts/M5a.md` as Revision 22 once accepted. It amends section 7.7's `checks.run` row
+and its "Named error codes pass (Revision 7)" paragraph. Base: 9aa0d26. The owner approved the rule on 2026-11-26 (L-163):
+"fixed codes and aggregate-only messages". The cockpit card read: "In a private (redacted) project the analyst never sees
+why a check failed."
+
+**Why.** Under FILTER_V2, a `fail` or `warn` message under `redacted` is always the fixed text `message withheld:
+data_policy redacted`, and a pack check's message under `cloud_ok` is always `message withheld: data_policy cloud_ok`
+(policy/data_policy.py:829-843). Only an `error` whose message is in `CHECK_ERROR_CODES` passes (:831-832). So the fix round,
+the critic and the card never say what failed, and a retry under `redacted` is blind. This rule lets a fixed code through,
+with optional counts that pass the same small-cell bound as every other aggregate. It never lets free text, names, shares,
+timestamps or values through.
+
+### R22.1 Constants (`checks/models.py`, pure; FILTER_V3 imports them, as it imports `CHECK_ERROR_CODES` today)
+
+```python
+CHECK_FINDING_CODES: frozenset[str]    # the named fail/warn findings that may pass under cloud_ok and redacted
+AGGREGATE_KEYS: frozenset[str] = frozenset({"n", "failed", "missing", "expected", "found"})
+FINDING = re.compile(
+    r"(?P<code>[a-z][a-z0-9_]{0,63})"
+    r"(?: \((?P<aggs>[a-z]{1,16}=[0-9]{1,9}(?:, [a-z]{1,16}=[0-9]{1,9}){0,4})\))?"
+    r"(?P<tail>: .*)?",
+    re.ASCII | re.DOTALL)                # used with fullmatch; ASCII digits only (no Unicode digits)
+```
+
+**The initial `CHECK_FINDING_CODES`** (frozen here; a pack adds a code by a revision, with a W0c-style test that its checks
+emit only listed codes):
+
+| Check | Codes |
+|---|---|
+| `report.limitations_present` (checks/report.py) | `limitations_missing`, `limitations_empty` |
+| `viz.limitations_present` (skills/viz.charts) | `limitations_missing`, `unit_of_analysis_missing`, `limitations_bullets_few`, `limitations_bullet_empty`, `descriptive_only_missing`, `deviation_unnamed`, `smallest_group_unstated`, `hexbin_counts_unstated` |
+
+A code says what is missing or wrong in a fixed vocabulary. It never names a column, a label, a value, a file or a row. A
+code may appear in both this set and `CHECK_ERROR_CODES`, because `status` tells them apart.
+
+### R22.2 The message grammar (written by the check; every policy)
+
+A check that wants its finding to reach a prompt under `cloud_ok` and `redacted` writes `CheckResult.message` as
+`<code>[ (<key>=<int>[, <key>=<int>]...)][: <free text>]`, which must fullmatch `FINDING`:
+- `code` must be in `CHECK_FINDING_CODES`;
+- there are at most five aggregates, each key in `AGGREGATE_KEYS`, each value a non-negative integer of at most nine ASCII
+  digits, with no key repeated;
+- the free-text tail is optional, for the owner and for `local_only`;
+- the whole message keeps the 300-character bound (checks/models.py:218).
+
+A message that does not match keeps FILTER_V2's behaviour: fixed text, so it fails closed. Pack checks that keep prose
+messages lose nothing they have today.
+
+### R22.3 What FILTER_V3's `checks.run` rule shows (`policy/data_policy.py`, `_checks_view`)
+
+The steps are the same as V2 up to the message: parse, `_scrub_tree`, `CheckResult.model_validate`, else
+`[withheld: not_a_check_result]`. Then the message is chosen in this order:
+
+1. **`status == "error"` and the message is in `CHECK_ERROR_CODES`:** the message is kept (V2's rule, unchanged).
+2. **`local_only`:** the scrubbed text, as V2 (never leaves the PC).
+3. **The message fullmatches `FINDING`, its `code` is in `CHECK_FINDING_CODES`, and every key is in `AGGREGATE_KEYS` with
+   none repeated** (statuses `fail`, `warn` and `pass`; an `error` with a finding code follows this rule too). The shown
+   message is the code, plus the aggregates when they pass. **The tail is always dropped.**
+   - **Under `redacted`**, the aggregates pass only when the attempt's `show` limits are present and not blind
+     (`small_cell_n > 0` and `max_n` an int `>= small_cell_n`, the test of `aggregate_ok`, data_policy.py:175-177), and when
+     every value `v` is `0` or `small_cell_n <= v <= max_n`. Otherwise the shown message is `<code> (counts withheld)`.
+     `show` is the `ShowLimits` the runtime already passes for this source (engine/runtime.py:2460, `show=self.show`). The
+     check ran over this step's own outputs, so this step's bound applies (never `producer`, which is the result rule's
+     input). FILTER_V3 threads `show` into the checks view, and no runtime change is needed.
+   - **Under `cloud_ok`**, the aggregates pass as written (`show_limits` gives `small_cell_n` 0 under `cloud_ok`,
+     data_policy.py:139-144). This applies to platform and pack checks alike. That is required because `cloud_ok` must never
+     show less than `redacted`. Under V2, a pack message under `cloud_ok` was fixed text, so this is a widening for
+     `cloud_ok` that the rule implies. It is named in the owner note below.
+4. **Otherwise, V2's rule.** Under `redacted`, the fixed `message withheld: data_policy redacted`. Under `cloud_ok`, a
+   platform id gets `scrub_text(scrub_values(message))[:300]` and a pack id gets the fixed `message withheld: data_policy
+   cloud_ok`.
+
+`details` and `citation` are still dropped under both policies, and nothing in `details` is read.
+
+### R22.4 Where it applies (every reader of the `checks.run` text, no new path)
+
+- **The fix round.** `_Line(f"{check_id} ({status}): {message}", ...)` (engine/runtime.py:2421) carries the shown message,
+  so under `redacted` the analyst's retry sees, for example, `viz.limitations_present (fail): unit_of_analysis_missing`.
+- **`CheckOutcome.message`** (checks/models.py:229), and from it:
+  - the run card's check lines;
+  - the published limitations block;
+  - the `check.*` events (`self.check_event(kind, spec.id, self.shown(outcome))`, runtime.py:2454);
+  - the M5-4 critic's `<data source="check:<id>" provenance="checks.run">` parts (M5a section 11.3, row `check:<id>`,
+    M5a.md:610).
+- **Unchanged.** The critic's own findings still reach a fix round as data (they are model text written over filtered
+  inputs). `critic.py` still logs only ids, counts and fixed codes (M5a Revision 18, S3). Raw `CheckResult` JSON stays in
+  the CAS (`result_sha256`) and never enters a prompt.
+- **Not covered.** `sandbox.exec` output, `result.json` and every other source keep their FILTER_V2 rules.
+
+### R22.5 Version, deploy and replay
+
+- **One version.** The rule ships as part of **FILTER_V3**, the same version as M6 section 10.4's `evidence.lookup` rule (M6
+  Erratum 3, 19.6). `FILTER_V3 = replace(FILTER_V2, version=3)`, and `_checks_view` applies R22.3 only when
+  `rules.version >= 3`. `DataPolicyFilter()`'s default becomes `FILTER_V3`. `DataPolicyFilter(FILTER_V2)` and
+  `DataPolicyFilter(FILTER_V1)` give their old outputs byte for byte.
+- **Deploy.** Fix-round and critic request bytes change under `cloud_ok` and `redacted`, so the deploy is drained (M4a-D20):
+  no attempt open. A journal row written under V2 and re-driven under V3 raises `JournalDivergence`, as M6-D49 states for the
+  digest wrapper. That is the designed behaviour, never a silent replay.
+
+### R22.6 Tests (`tests/policy/test_filter_v3.py`, new; each fails before the change)
+
+- **Planted values never pass.** A pack `fail` message `"customer alice@example.com has 3 negative amounts"` gives V2's fixed
+  text under `redacted` and under `cloud_ok`. So do `ZQX-SENTINEL-41` and `7319.8642` planted in `details`, `citation` and
+  the tail of a valid finding, under both policies.
+- **Codes and counts.**
+  - `unit_of_analysis_missing` gives exactly that under `redacted`, under `cloud_ok`, and with `show` None.
+  - `limitations_bullets_few (found=3, expected=4)` under `redacted` with `small_cell_n` 10 and `max_n` 500 gives
+    `limitations_bullets_few (counts withheld)`.
+  - `rows_negative (failed=12, n=120)`, with `rows_negative` patched into the set, at `max_n` 500 passes whole; at `max_n`
+    100 it gives `(counts withheld)`; with a blind `show` (`max_n` None) it gives `(counts withheld)`; `failed=0` passes.
+  - Under `cloud_ok`, `failed=3` passes.
+- **Fails closed to V2's fixed text:**
+  - a code not in the set;
+  - a key not in `AGGREGATE_KEYS`;
+  - a repeated key;
+  - six aggregates;
+  - a value of ten digits;
+  - a value in Unicode digits (`failed=３`);
+  - a leading or trailing space;
+  - `CODE` in upper case;
+  - a tail with no space after the colon.
+- **The tail.** `limitations_missing: the section heading reads '## Limitations'` shows `limitations_missing` under
+  `redacted` and `cloud_ok`, and shows the scrubbed whole under `local_only`.
+- **Unchanged.** `error` with a `CHECK_ERROR_CODES` message is unchanged under every policy. Every existing
+  `tests/policy` case passes unedited, and `DataPolicyFilter(FILTER_V2)` gives the old output for each finding above.
+- **The fix round.** In a runtime test (W0k-b2b's file, wave 34; a recording fake), a redacted attempt whose check fails with
+  `unit_of_analysis_missing` has that code, and no sentinel, in the next model request.
+
+### R22.7 Adoption (separate packages; the rule alone changes no shipped message)
+
+The first adopters are the checks of R22.1's table (package RF-1, wave 34): `report.limitations_present` in
+checks/report.py and `viz.limitations_present` in skills/viz.charts. Each writes its fail messages in the grammar, keeping
+today's prose as the tail, and their tests pin the codes. Every other check keeps prose until a revision adds its codes.
+
+**Owner note (for the cockpit).**
+- The approved rule applies to `redacted` as asked.
+- It also lets the same codes and counts through under `cloud_ok`, where pack check messages are fixed text today. Otherwise
+  a private project would see more than a cloud project.
+- Counts never pass under `redacted` below the small-cell bound (10), above the step's unit bound, or in a blind step.
+
+See also `docs/contracts/M6.md` section 21 item 2: `GroundingReport` gains `conflicts_hidden` and `banners_unstated`, and `report_prompt` appends their counts only when either is above zero (amends sections 10.4 and 11.3; M6-D47).
