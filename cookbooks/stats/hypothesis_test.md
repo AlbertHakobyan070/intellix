@@ -1,6 +1,6 @@
 ---
 id: stats.hypothesis_test
-version: 1.11.4
+version: 1.11.5
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
@@ -153,7 +153,7 @@ steps:
       - {check: stat.assumptions_logged, args: {unit_column: $params.unit_column, choice: $steps.select.method}, on_fail: retry}
       - {check: stat.power_reported, args: {alpha: $params.alpha, power: $params.target_power}, on_fail: warn}
       - {check: report.citations_resolve, when: "run.tier != 'T1'", on_fail: retry}
-    budget: {usd: 0.20, tokens: 80000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 200}
+    budget: {usd: {T1: 0.20, T2: 0.45}, tokens: 80000, wall_s: 150, tool_calls: 16, sandbox_cpu_s: 200}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 80, p90_s: 140}
@@ -207,6 +207,7 @@ goldens:
   - goldens/revenue_int30_shifted.yaml
   - goldens/grounded_t2_trap15.yaml
 changelog:
+  - {version: 1.11.5, date: 2026-12-04, note: "L-168: analyze usd cap {T1: 0.20, T2: 0.45} and tool_calls 16: each evidence.lookup is a model turn, and live demo (d) run 7 was refused at 0.158 of 0.20 after five lookups; the T2 step sum with the grounding critic is 0.85 of 1.00"}
   - {version: 1.11.4, date: 2026-12-04, note: "L-168: analyze reads an evidence item with evidence.lookup (M6 §3.7, now built) before citing it; under cloud_ok the bundle input shows ids only and artifact.read of it is withheld, so live demo (d) run 6 on 1.11.3 cited nothing"}
   - {version: 1.11.3, date: 2026-12-04, note: "L-168: analyze step 12 reads a bundle whole with artifact.read before citing it; the 600-char input preview ends inside the first item (live demo (d) run 4 cited that item blind and it did not support the sentence, run 5 cited nothing)"}
   - {version: 1.11.2, date: 2026-12-04, note: "L-168: analyze step 11 says how report.md writes numbers so report.numbers_traced passes (live demo (d) cut 7: arm sizes and the power unanchored, a 95% not before CI, a 0 for zero)"}

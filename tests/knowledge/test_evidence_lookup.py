@@ -30,7 +30,7 @@ def ctx(*, producer=True, bound=("ev",)):
     blobs = NS(get_bytes=lambda s: _value(body if s == sha else b""))
     out = NS(name="ev", alias=alias("ev"), sha256=sha, producer=object() if producer else None)
     attempt = NS(step_id="k.one", status="succeeded", revision=1, attempt=1, outputs=(out,))
-    step = NS(id="k.two", inputs=tuple(NS(source=f"k.one.{n}", optional=False) for n in bound))
+    step = NS(id="k.two", inputs=tuple(NS(name=f"in_{n}", source=f"k.one.{n}", optional=False) for n in bound))
     return NS(run=NS(project_id=PROJECT, run_id=RUN, attempts=(attempt,)), plan=NS(inputs=()), step=step, blobs=blobs)
 
 
@@ -41,6 +41,10 @@ def lookup(c, ref, item_id):
 def test_lookup_returns_the_items_json_with_its_quote():
     out = lookup(ctx(), alias("ev"), "nx002")
     assert json.loads(out.text)["id"] == "nx002" and out.data["quote"] == "q" and out.data["quote_verified"] is True
+
+
+def test_the_input_name_of_the_step_is_a_ref():  # live demo (d) run 7 passed the name # Inputs shows
+    assert lookup(ctx(), "in_ev", "nx001").data["id"] == "nx001"
 
 
 def test_a_bundle_that_is_not_an_input_of_the_step_is_refused():

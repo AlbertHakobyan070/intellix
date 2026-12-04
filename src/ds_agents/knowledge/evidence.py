@@ -558,15 +558,18 @@ class LookupArgs(Frozen):
 
 
 async def _lookup(call):  # noqa: ANN001  (tools.registry.ToolCall; imported lazily, as tools.builtin imports the runtime's peers)
-    """One item's JSON from a bundle bound as an input of the step and stamped with a producer by the runtime (so a file a cell
-    collected is never read as evidence). The egress filter shows it as ``scrub_text`` of the text under every policy (§10.4)."""
+    """One item's JSON from a bundle bound as an input of the step (``ref`` is its input name or an art:// ref) and stamped
+    with a producer by the runtime (so a file a cell collected is never read as evidence). The egress filter shows it as
+    ``scrub_text`` of the text under every policy (§10.4)."""
     from ds_agents.engine.runtime import resolve_inputs
     from ds_agents.plan.canonical import jcs
     from ds_agents.tools.builtin import ToolError, artifact_bytes_sha
     from ds_agents.tools.registry import ToolOutput
     ctx, args = call.ctx, call.args
-    sha = artifact_bytes_sha(ctx, args.ref)
-    if sha not in {b.sha256 for b in resolve_inputs(ctx).values()}:
+    bound = resolve_inputs(ctx)
+    named = {b.name: bound[b.source] for b in ctx.step.inputs if b.source in bound}  # the name # Inputs shows
+    sha = named[args.ref].sha256 if args.ref in named else artifact_bytes_sha(ctx, args.ref)
+    if sha not in {b.sha256 for b in bound.values()}:
         raise ToolError(f"{args.ref}: not an input of step {ctx.step.id}")
     if sha not in run_bundles(ctx.run, {a.revision for a in ctx.run.attempts}):
         raise ToolError(f"{args.ref}: not an evidence bundle of this run")
