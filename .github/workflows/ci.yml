@@ -11,6 +11,9 @@ jobs:
   # The owner's Mac (self-hosted runner `dsa-mac`, L-155): every push and pull request. GitHub-hosted minutes ran out in
   # 2026-11 (Free plan, 2,000 a month). No Docker there, so no `pg` tests: the PC gate covers them (docs/notes/DECISIONS.md).
   mac:
+    # The private repository only. The public copy has no self-hosted runner registered, and a public repository must
+    # never target one: a pull request from anyone could run code on the owner's machine (PUBLIC_RELEASE.md 3b).
+    if: github.event.repository.private
     runs-on: [self-hosted, dsa-mac]
     steps:
       - uses: actions/checkout@v4
@@ -36,9 +39,10 @@ jobs:
       # pass (docs/contracts/M8.md 21.2 item 1); every other gate failing fails the job.
       - run: caffeinate -is uv run dsa bench hermetic --without-pg
 
-  # GitHub-hosted Linux with PostgreSQL: on demand only (Actions tab, Run workflow), when the month's free minutes allow.
+  # GitHub-hosted Linux with PostgreSQL: on every push and pull request in the public repository (hosted minutes are free
+  # there); on demand only in the private one (Actions tab, Run workflow), when the month's free minutes allow.
   linux-pg:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-latest
     services:
       # A job-local throwaway server for the `pg` tests (docs/contracts/M1.md §3.3): trust authentication, so no password exists

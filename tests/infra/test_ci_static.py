@@ -47,7 +47,8 @@ def test_the_mac_job_runs_self_hosted_without_pg_tests_or_a_server_url():
     (test,) = [s["run"] for s in MAC["steps"] if "pytest" in s.get("run", "")]
     assert "and not pg" in test and "not live" in test
     assert not any("env" in s for s in MAC["steps"]) and "env" not in MAC
-    assert JOB["if"] == "github.event_name == 'workflow_dispatch'"
+    assert JOB["if"] == "github.event_name == 'workflow_dispatch' || !github.event.repository.private"
+    assert MAC["if"] == "github.event.repository.private"     # never a self-hosted runner in the public copy
 
 
 def test_the_mac_jobs_long_steps_hold_off_sleep():  # three runs lost the runner when the Mac slept mid-step (L-169)

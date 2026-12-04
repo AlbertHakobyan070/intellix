@@ -1680,6 +1680,8 @@ class _Attempt:
             replayable = not _is_not_replayable(reply)
             assert self.history is not None
             if replayable:
+                if reply.get("nudge"):              # the reply was produced after the facade's nudge: its thinking is bound
+                    self.history.append_user(reply["nudge"])   # to that prefix, so the history carries it (L-170)
                 self.history.append_assistant(reply)
             else:
                 self.pending_reason = "turn_not_replayable"
@@ -1793,7 +1795,7 @@ class _Attempt:
                 usage = {k: getattr(rec, k) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens",
                                                       "cache_read_tokens", "cache_write_tokens")}
                 return {"text": result.text, "parsed": parsed.model_dump(mode="json"), "content": result.content,
-                        "usage": usage, "stream_unmerged": bool(result.stream_unmerged)}
+                        "usage": usage, "stream_unmerged": bool(result.stream_unmerged), "nudge": result.nudge}
 
             inner = LedgerEventHooks(self.ctx.ledger, collector, self.ctx.blobs,
                                      estimate={"llm_usd": estimate, "llm_calls": 1}, step_caps={"llm_usd": step.budget.usd})

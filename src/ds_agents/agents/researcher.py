@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -159,6 +160,23 @@ def _named(reply: dict, *, policy: str, known: frozenset[str], other: str) -> st
     if reply["status"] == "refused":
         return policy if code == "local_only" else (code if code in known else None)
     return code if code in known else other
+
+
+EXCERPT_MAX = 160
+
+
+def conflict_text(question: str, ids: Sequence[str], items: Sequence[EvidenceItem]) -> str:
+    """A method conflict's question as the owner reads it: each option's id with a scrubbed excerpt of what that item says,
+    so the card can be judged without opening the bundle (L-169's conflict-question gap). An item with no quote shows its
+    id alone."""
+    quotes = {i.id: i.quote for i in items}
+    lines = [f"The sources disagree on: {question}"]
+    for item_id in ids:
+        quote = " ".join(scrub_text(quotes.get(item_id) or "").split())
+        cut = quote if len(quote) <= EXCERPT_MAX else quote[:EXCERPT_MAX - 1].rstrip() + "…"
+        lines.append(f"- {item_id}: «{cut}»" if cut else f"- {item_id}")
+    lines.append("Which source holds?")
+    return "\n".join(lines)
 
 
 @dataclass
@@ -536,7 +554,7 @@ class _Program:
             for c in q.conflicts:
                 if c.rule == "method" and c.status == "open":
                     qid = question_id(run, f"{step}:{attempt}:knowledge:{q.sq.id}:{c.id}")
-                    items.append(QuestionItem(qid, f"The sources disagree on: {q.sq.text} Which source holds?", c.items,
+                    items.append(QuestionItem(qid, conflict_text(q.sq.text, c.items, q.items), c.items,
                                               c.default, "" if c.default is None else f"Default: {c.default}"))
                     owners[qid] = (q, c)
         if not items:

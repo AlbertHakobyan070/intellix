@@ -1,0 +1,219 @@
+/* Intellix docs theme: mkdocs-material variables mapped to the house "Ledger" tokens
+   (warm parchment ground, ink text, one amber accent; IBM Plex for text and code, Fraunces for the wordmark only).
+   Values are copied from the arsenal token file (tokens/tokens.css, Ledger light and dark); keep them in step with it. */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap");
+
+:root {
+  --intellix-disp: "IBM Plex Sans Condensed", "Helvetica Neue", "Arial Narrow", Arial, sans-serif;
+  --intellix-serif: Fraunces, Georgia, "Times New Roman", serif;
+  --intellix-r: 5px;
+  --intellix-r-sm: 3px;
+  --md-text-font: "IBM Plex Sans";
+  --md-code-font: "IBM Plex Mono";
+}
+
+/* Ledger, light */
+[data-md-color-scheme="default"] {
+  --intellix-ground: #F2ECDF;
+  --intellix-panel: #FAF6ED;
+  --intellix-panel-2: #EDE5D4;
+  --intellix-line: #D6CAB4;
+  --intellix-line-soft: #E4DAC7;
+  --intellix-ink: #2E2619;
+  --intellix-ink-dim: #6C6051;
+  --intellix-ink-faint: #8E8170;
+  --intellix-accent: #B26E10;
+  --intellix-accent-soft: rgba(178,110,16,.10);
+  --intellix-accent-line: rgba(178,110,16,.40);
+  --intellix-mech: #2F6597;
+  --intellix-trap: #AE3A31;
+  --intellix-cost: #54732F;
+  --intellix-code-bg: #FCF9F2;
+  --intellix-code-line: #EFE7D6;
+  --intellix-sel: rgba(178,110,16,.13);
+  --intellix-mark: rgba(178,110,16,.26);
+}
+
+/* Ledger, dark */
+[data-md-color-scheme="slate"] {
+  --intellix-ground: #161310;
+  --intellix-panel: #221E19;
+  --intellix-panel-2: #2A251E;
+  --intellix-line: #3A332A;
+  --intellix-line-soft: #2E2820;
+  --intellix-ink: #EDE6DA;
+  --intellix-ink-dim: #A99F8F;
+  --intellix-ink-faint: #7D7465;
+  --intellix-accent: #E8A33D;
+  --intellix-accent-soft: rgba(232,163,61,.09);
+  --intellix-accent-line: rgba(232,163,61,.34);
+  --intellix-mech: #7FA6C9;
+  --intellix-trap: #C4574E;
+  --intellix-cost: #8FAE6B;
+  --intellix-code-bg: #100E0B;
+  --intellix-code-line: #231F19;
+  --intellix-sel: rgba(232,163,61,.12);
+  --intellix-mark: rgba(232,163,61,.28);
+}
+
+/* The mapping, one block for both schemes */
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-hue: 36;
+  --md-default-bg-color: var(--intellix-ground);
+  --md-default-bg-color--light: var(--intellix-panel);
+  --md-default-bg-color--lighter: var(--intellix-panel-2);
+  --md-default-bg-color--lightest: var(--intellix-line-soft);
+  --md-default-fg-color: var(--intellix-ink);
+  --md-default-fg-color--light: var(--intellix-ink-dim);
+  --md-default-fg-color--lighter: var(--intellix-ink-faint);
+  --md-default-fg-color--lightest: var(--intellix-line-soft);   /* hairlines, and the fill of mermaid subgraphs */
+
+  /* the header is paper, not a coloured bar */
+  --md-primary-fg-color: var(--intellix-panel);
+  --md-primary-fg-color--light: var(--intellix-panel-2);
+  --md-primary-fg-color--dark: var(--intellix-panel);
+  --md-primary-bg-color: var(--intellix-ink);
+  --md-primary-bg-color--light: var(--intellix-ink-dim);
+
+  --md-accent-fg-color: var(--intellix-accent);
+  --md-accent-fg-color--transparent: var(--intellix-accent-soft);
+  --md-accent-bg-color: var(--intellix-panel);
+  --md-accent-bg-color--light: var(--intellix-panel-2);
+
+  --md-typeset-color: var(--intellix-ink);
+  --md-typeset-a-color: var(--intellix-accent);
+  --md-typeset-mark-color: var(--intellix-mark);
+  --md-typeset-table-color: var(--intellix-line);
+  --md-typeset-table-color--light: var(--intellix-panel);
+
+  --md-code-bg-color: var(--intellix-code-bg);
+  --md-code-fg-color: var(--intellix-ink);
+  --md-code-hl-color: var(--intellix-accent);
+  --md-code-hl-color--light: var(--intellix-sel);
+
+  --md-footer-bg-color: var(--intellix-panel);
+  --md-footer-bg-color--dark: var(--intellix-panel-2);
+  --md-footer-fg-color: var(--intellix-ink);
+  --md-footer-fg-color--light: var(--intellix-ink-dim);
+  --md-footer-fg-color--lighter: var(--intellix-ink-faint);
+
+  --md-shadow-z1: none;
+  --md-shadow-z2: 0 1px 2px rgba(46,38,25,.06);
+  --md-shadow-z3: 0 1px 2px rgba(46,38,25,.06);
+
+  --md-mermaid-font-family: "IBM Plex Sans", system-ui, sans-serif;
+  --md-mermaid-edge-color: var(--intellix-ink-dim);
+  --md-mermaid-node-bg-color: var(--intellix-panel);
+  --md-mermaid-node-fg-color: var(--intellix-ink);
+  --md-mermaid-label-bg-color: var(--intellix-ground);
+  --md-mermaid-label-fg-color: var(--intellix-ink);
+}
+
+::selection { background: var(--intellix-sel); }
+
+/* Header and tabs: paper with a hairline, wordmark in Fraunces */
+.md-header,
+.md-tabs {
+  background-color: var(--intellix-panel);
+  color: var(--intellix-ink);
+  box-shadow: none;
+  border-bottom: 1px solid var(--intellix-line);
+}
+.md-header__topic:first-child .md-ellipsis {
+  font-family: var(--intellix-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.md-search__form { background-color: var(--intellix-panel-2); border-radius: var(--intellix-r); }
+.md-search__input::placeholder { color: var(--intellix-ink-faint); }
+
+/* Type: condensed display face for headings, ink not grey */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: var(--intellix-disp);
+  color: var(--intellix-ink);
+}
+.md-typeset h1 { font-weight: 600; letter-spacing: -0.018em; }
+.md-typeset h2 {
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  padding-top: .4em;
+  border-top: 1px solid var(--intellix-line-soft);
+}
+.md-typeset h3 { font-weight: 600; }
+.md-typeset a:hover { color: var(--intellix-ink); text-decoration: underline; text-decoration-color: var(--intellix-accent-line); }
+.md-nav__link--active,
+.md-nav__item--active > .md-nav__link { color: var(--intellix-accent); }
+.md-nav__title { font-family: var(--intellix-disp); letter-spacing: .02em; }
+
+/* Kicker: a small uppercase label above a heading, via attr_list: {: .kicker } */
+.md-typeset .kicker {
+  font-family: var(--intellix-disp);
+  font-size: .62rem;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--intellix-ink-dim);
+  margin-bottom: -.4em;
+}
+
+/* Code */
+.md-typeset code,
+.md-typeset pre > code { border-radius: var(--intellix-r-sm); }
+.md-typeset pre > code { border: 1px solid var(--intellix-code-line); }
+
+/* Tables: hairlines, no card */
+.md-typeset table:not([class]) {
+  border: 1px solid var(--intellix-line);
+  border-radius: var(--intellix-r-sm);
+  box-shadow: none;
+  font-size: .72rem;
+}
+.md-typeset table:not([class]) th {
+  background-color: var(--intellix-panel-2);
+  font-family: var(--intellix-disp);
+  font-weight: 600;
+  color: var(--intellix-ink);
+}
+.md-typeset table:not([class]) td { border-top: 1px solid var(--intellix-line-soft); }
+
+/* Admonitions: hairline box, coloured left rule only. note = mechanism, warning = trap, tip = measured result */
+.md-typeset .admonition,
+.md-typeset details {
+  border: 1px solid var(--intellix-line);
+  border-left: 3px solid var(--intellix-accent);
+  border-radius: var(--intellix-r-sm);
+  box-shadow: none;
+  background-color: var(--intellix-panel);
+  font-size: .74rem;
+}
+.md-typeset .admonition-title,
+.md-typeset summary {
+  background-color: transparent !important;
+  font-family: var(--intellix-disp);
+  font-weight: 600;
+}
+.md-typeset .admonition-title::before,
+.md-typeset summary::before { background-color: var(--intellix-accent) !important; }
+.md-typeset .admonition.note,
+.md-typeset .admonition.info { border-left-color: var(--intellix-mech); }
+.md-typeset .admonition.note > .admonition-title::before,
+.md-typeset .admonition.info > .admonition-title::before { background-color: var(--intellix-mech) !important; }
+.md-typeset .admonition.warning,
+.md-typeset .admonition.danger { border-left-color: var(--intellix-trap); }
+.md-typeset .admonition.warning > .admonition-title::before,
+.md-typeset .admonition.danger > .admonition-title::before { background-color: var(--intellix-trap) !important; }
+.md-typeset .admonition.tip,
+.md-typeset .admonition.success { border-left-color: var(--intellix-cost); }
+.md-typeset .admonition.tip > .admonition-title::before,
+.md-typeset .admonition.success > .admonition-title::before { background-color: var(--intellix-cost) !important; }
+
+/* Footer */
+.md-footer { border-top: 1px solid var(--intellix-line); }
+.md-footer-meta { background-color: var(--intellix-panel-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}

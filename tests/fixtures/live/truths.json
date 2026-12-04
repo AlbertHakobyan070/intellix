@@ -1,0 +1,30 @@
+{
+ "01-sales.csv": {
+  "golden": "viz.chart/sales_by_month_known",
+  "sha256": "e346c8a00b9b40a512fd7117670c56c54abd1120a08ea4acaa537ad3b28254cf",
+  "rule_id": "trend",
+  "chart": "line",
+  "n_points": 12,
+  "y_first": 1100,
+  "y_last": 2200,
+  "y_min": 1100,
+  "y_max": 2200,
+  "tolerance": 0
+ },
+ "02-a-vs-b.csv": {
+  "golden": "stats.hypothesis_test/paired_wide",
+  "sha256": "b94f22c3a06114f4b0357e4845bef990c068937159ae9973ecc6693213b33f54",
+  "answers": {
+   "paired": "true",
+   "layout": "wide",
+   "outcome_type": "continuous",
+   "value_columns": "A,B"
+  },
+  "rule_id": "cont2_paired",
+  "test": "paired_t",
+  "effect_size": "mean_difference",
+  "mean_difference_B_minus_A": 1.644167,
+  "tolerance": 0.01,
+  "must_not": "welch_t"
+ }
+}

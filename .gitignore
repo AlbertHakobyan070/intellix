@@ -30,3 +30,9 @@ tools/bin/
 
 # local-only records (see docs/blueprints/PUBLIC_RELEASE.md)
 CONTRIBUTIONS.local.md
+
+# Git Bash crash dumps (Windows)
+*.stackdump
+
+# the mkdocs build output
+site/

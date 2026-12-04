@@ -152,6 +152,7 @@ class Turn:
     unmerged: bool = False
     cache_read: int = 0
     cache_write: int = 0
+    nudge: str | None = None
 
     def text(self) -> str:
         return self.action if isinstance(self.action, str) else json.dumps(self.action)
@@ -183,7 +184,7 @@ class Fake:
             observer(rec)
         parsed = validate(text) if validate is not None else llm.NOT_VALIDATED
         return llm.LLMResult(text=text, parsed=parsed, record=rec, records=[rec], content=turn.content,
-                             stream_unmerged=turn.unmerged)
+                             stream_unmerged=turn.unmerged, nudge=turn.nudge)
 
 
 @dataclass
@@ -657,6 +658,20 @@ async def test_a_turn_that_cannot_be_replayed_still_counts_and_the_next_turn_ope
     assert [d for d in rig.kinds("service.degraded") if d["reason"] == "turn_not_replayable"]
     levels = [lv for k, _, _, lv in rig.events if k == "step.continued"]
     assert levels == ["warn"]
+
+
+async def test_a_nudged_turn_enters_the_history_after_its_nudge(make):
+    # 12-04, demo (c): the reply of a nudged retry was replayed without the nudge before it, and Claude refused the next
+    # turn ("Invalid `signature` in `thinking` block. The block is bound to a different conversation", L-170)
+    rig = make()
+    thinking = {"type": "thinking", "thinking": "write it", "signature": "s"}
+    first = Turn(write(), content=[thinking, {"type": "text", "text": json.dumps(write())}], nudge=llm._NUDGE)
+    fake = Fake(first, Turn(submit()))
+    assert (await rig.go(fake)).status == "succeeded"
+    second = fake.turn_calls[1].messages
+    assert [m["role"] for m in second] == ["system", "user", "user", "assistant", "user"]
+    assert second[2] == {"role": "user", "content": llm._NUDGE} and second[3]["content"][0] == thinking
+    assert not rig.kinds("step.continued")
 
 
 # --- budgets -----------------------------------------------------------------------------------------------------------------

@@ -23,6 +23,11 @@ set +e
 nice -n 10 /usr/bin/time -l .venv/bin/python -m pytest -q -p no:cacheprovider -m "not live and not kernel and not posix and not pg" \
   --junitxml="$OUT/hermetic.xml" > "$R/logs/$SHA-hermetic.log" 2> "$OUT/hermetic.time"
 echo "hermetic exit $?" > "$OUT/status"
-nice -n 10 .venv/bin/python -m pytest -q -p no:cacheprovider skills --junitxml="$OUT/skills.xml" > "$R/logs/$SHA-skills.log" 2>&1
-echo "skills exit $?" >> "$OUT/status"
+# math.verify's domain tower exp(exp(exp(x))), x in [28, 29], asks mpmath for ~2**41 bits: Windows and Linux raise
+# MemoryError (the pack's numeric_resource path), macOS grants it and SIGKILLs pytest (exit 137, 2026-11-17). Production
+# kernels run Linux, so the Mac lane skips the two cases that build it (test_48 and the trap_exp_tower_domain golden).
+MACSKIP="not test_48_a_memory_error_in_a_tier and not trap_exp_tower_domain"
+nice -n 10 .venv/bin/python -m pytest -q -p no:cacheprovider skills -k "$MACSKIP" --junitxml="$OUT/skills.xml" \
+  > "$R/logs/$SHA-skills.log" 2>&1
+echo "skills exit $? (-k $MACSKIP: macOS)" >> "$OUT/status"
 du -sk "$R" | awk '{print "work_root_kb " $1}' >> "$OUT/status"

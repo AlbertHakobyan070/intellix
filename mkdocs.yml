@@ -1,0 +1,147 @@
+site_name: Intellix
+site_description: A personal data-science team of role-based agents with deterministic plans, sandboxed kernels and traceable numbers.
+site_url: https://alberthakobyan070.github.io/intellix/
+repo_url: https://github.com/AlbertHakobyan070/intellix
+repo_name: intellix
+edit_uri: edit/main/docs/
+docs_dir: docs
+
+theme:
+  name: material
+  font: false              # Plex is loaded by assets/intellix.css from Google Fonts
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+validation:
+  anchors: warn            # a link to a missing heading fails --strict
+
+extra_css:
+  - assets/intellix.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+# Internal working material stays in the repository but is not published on the site:
+# the old docs map (replaced by index.md), the build-session blueprints, research inputs, the lead's decision log and
+# milestone notes, proposals, reviews, mockups, evidence folders, and the two ADRs and two pages that describe the
+# owner's own machines. contracts/M6.md stays in the repository but is left off the site: an inline regex in it
+# (`(?<![...`, from about line 1844) makes Python-Markdown's HTML parser raise.
+exclude_docs: |
+  /README.md
+  /MAC_DEV_HOST.md
+  /AGENT_STUDIO.md
+  /blueprints/
+  /research/
+  /notes/
+  /proposals/
+  /reviews/
+  /mockups/
+  /adr/evidence/
+  /contracts/evidence/
+  /adr/0006-wsl2-memory-budget.md
+  /adr/0012-mac-dev-test-host.md
+  /contracts/M6.md
+
+not_in_nav: |
+  /adr/0000-template.md
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Concepts:
+      - From request to plan: concepts/plans.md
+      - Gates and pre-registration: concepts/gates.md
+      - The sandbox: concepts/sandbox.md
+      - Knowledge and evidence: concepts/knowledge.md
+      - The critic and the report gate: concepts/critic.md
+      - Replay and determinism: concepts/replay.md
+      - Data policy: concepts/data-policy.md
+  - Guides:
+      - Run the demo chains: guides/demo-chains.md
+      - Add a cookbook: guides/add-a-cookbook.md
+  - Architecture: architecture.md
+  - Reference:
+      - System specification (SPEC): SPEC.md
+      - Technical design (TRD): TRD.md
+      - Requirements (PRD): PRD.md
+      - Cookbook format: COOKBOOKS.md
+      - Evaluation: EVALUATION.md
+      - Recipe book: RECIPE_BOOK.md
+      - Noetrix integration: NOETRIX_INTEGRATION.md
+      - ARGUS integration: ARGUS_INTEGRATION.md
+      - Telegram and the PC: TELEGRAM_PC_LINK.md
+      - "Runbook: add a cookbook": runbooks/add-a-cookbook.md
+      - "Runbook: backup and restore": runbooks/restore.md
+  - Design:
+      - Consensus (D1–D22): debate/CONSENSUS.md
+      - Console UX brief: CONSOLE_UX_BRIEF.md
+      - Console design: CONSOLE_DESIGN.md
+      - Mini App flow: MINIAPP_APP_FLOW.md
+      - Decision records:
+          - "0001 Run substrate": adr/0001-run-substrate.md
+          - "0002 Boot mode": adr/0002-boot-mode.md
+          - "0003 Artifact primary copies": adr/0003-artifact-primary-copies.md
+          - "0004 Host services from containers": adr/0004-host-services-from-containers.md
+          - "0005 SSE through the tunnel": adr/0005-sse-through-tunnel.md
+          - "0007 Language policy": adr/0007-language-policy-rust.md
+          - "0008 Resource estimation": adr/0008-resource-estimation.md
+          - "0009 Docker disk image location": adr/0009-docker-disk-image-location.md
+          - "0010 Overlapping milestone tracks": adr/0010-overlapping-milestone-tracks.md
+          - "0011 Call keys include the run id": adr/0011-call-key-includes-run-id.md
+          - "0013 Skew flag before the lock": adr/0013-skew-flag-before-the-lock.md
+          - "0014 Native tool use for Anthropic": adr/0014-native-tool-use-for-anthropic-step-turns.md
+          - "0015 Filter v2 for cell-written files": adr/0015-filter-v2-cell-written-files.md
+          - "0017 Studio-first console": adr/0017-studio-first-console-and-rust-studio-engine.md
+          - "0018 Owner experience": adr/0018-owner-experience.md
+          - "0019 Checkpoint C1": adr/0019-checkpoint-c1-portfolio-pause.md
+          - "0020 Vault-first literature route": adr/0020-vault-first-literature-route.md
+  - How it was built:
+      - Overview: how-it-was-built.md
+      - Implementation plan: IMPLEMENTATION_PLAN.md
+      - "Debate, round 1 (platform)": debate/round1-opus.md
+      - "Debate, round 1 (methodology)": debate/round1-fable.md
+      - "Debate, round 2 (platform)": debate/round2-opus.md
+      - "Debate, round 2 (methodology)": debate/round2-fable.md
+      - Frozen contracts:
+          - About the contracts: contracts/README.md
+          - "M0 Foundations and bake-off": contracts/M0.md
+          - "M1 Roles and schema": contracts/M1.md
+          - "M2a Gateway and outbox": contracts/M2a.md
+          - "M2b Run substrate": contracts/M2b.md
+          - "M3a Compiler and scheduler": contracts/M3a.md
+          - "M3b Step runtime and replay": contracts/M3b.md
+          - "M4a Sandbox": contracts/M4a.md
+          - "M4b Sandbox tools and T1": contracts/M4b.md
+          - "M5a Agents, checks, critic": contracts/M5a.md
+          - "M5b T2 end to end": contracts/M5b.md
+          - "M7 Console": contracts/M7.md
+          - "M8 ETA, observability, evaluation": contracts/M8.md
