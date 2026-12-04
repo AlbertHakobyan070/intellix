@@ -134,7 +134,7 @@ Filled in by whoever runs the drill, with the `time` figures and the output line
 
 | Date | Backup stamp | Dump size | Blobs | backup-dump | backup | drill-restore | drill-verify | Total | Result |
 |---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | not run yet |
+| 2026-11-30 | 20261130T021811Z | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | passed (DECISIONS L-167) |
 
 ## 3. Real restore (destructive: the owner's go first)
 

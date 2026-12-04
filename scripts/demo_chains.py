@@ -4,7 +4,8 @@ Usage, from the checkout with the stack up (`docker compose -p dsagents up -d`),
 
     python scripts/demo_chains.py [-k <pytest -k expression>] [--skip-smoke]
 
-1. `dsa doctor`: the stack, the database, Noetrix, ARGUS and a provider must be ok, else nothing runs.
+1. `dsa doctor` must pass, and its `noetrix` and `argus` rows must read `ok` (doctor itself only warns for them,
+   since the platform runs without them; the chains need both), else nothing runs.
 2. Chain (a), `tests/live/test_smoke_t1.py` (T1 profile, chart and test), unless `--skip-smoke`.
 3. Chains (b) to (e), `tests/live/test_chains.py`, each writing `var/chains/<chain>.json`.
 4. `dsa replay <run> --audit` in the orchestrator container for every chain that recorded a run: the run is re-executed from
@@ -37,8 +38,13 @@ def main() -> int:
     ap.add_argument("--skip-smoke", action="store_true", help="do not run chain (a)")
     args = ap.parse_args()
     py = sys.executable
-    if _run([py, "-m", "ds_agents.cli", "doctor"]) != 0:
-        print("dsa doctor failed: fix the setup first")
+    print("$ dsa doctor", flush=True)
+    doctor = subprocess.run([py, "-m", "ds_agents.cli", "doctor"], cwd=ROOT, capture_output=True, text=True)
+    print(doctor.stdout, end="")
+    rows = {p[0]: p[1] for p in (line.split() for line in doctor.stdout.splitlines()) if len(p) > 1}
+    need = [name for name in ("noetrix", "argus") if rows.get(name) != "ok"]
+    if doctor.returncode != 0 or need:
+        print(f"dsa doctor: fix the setup first ({', '.join(need) or 'exit ' + str(doctor.returncode)})")
         return 1
     failed = []
     if not args.skip_smoke and _run([py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "live",

@@ -1,0 +1,44 @@
+# Changelog
+
+## 0.1.0 — 2026-12-04
+
+The state of the project at checkpoint C1 ([ADR-0019](docs/adr/0019-checkpoint-c1-portfolio-pause.md)), published under
+the name Cohort. The Python package remains `ds_agents` and the CLI `dsa`.
+
+### What is in it
+
+- **Run engine.** A typed Plan IR with deterministic compilation from cookbooks and CSV decision tables; a pure
+  scheduler on the in-house run substrate over Postgres ([ADR-0001](docs/adr/0001-run-substrate.md)); a call journal,
+  gates and questions, an at-most-once outbox; `dsa replay <run> --audit`.
+- **Sandbox.** `sandboxd` as the only Docker client; per-project kernels from the pinned `ds-py` image on internal
+  networks with no egress; every cell recorded to a notebook.
+- **Agents and review.** Intake, planner, researcher, analyst, data engineer, reporter and a three-pass critic (plan,
+  results, grounding); platform and skill-pack checks; the report gate.
+- **Knowledge.** Routing per sub-question; evidence bundles; the Noetrix vault client; light web search; the ARGUS
+  client; the combined loop that asks the vault first and ARGUS for the gap
+  ([ADR-0020](docs/adr/0020-vault-first-literature-route.md)); project memory and conflict resolution.
+- **Content.** A small set of stable cookbooks across EDA, visualization, statistics, ML, mathematics and literature review, with their
+  skill packs, goldens and traps (see `cookbooks/` for the live list and each file's `status`).
+- **Console and chat.** The Telegram gateway, the web console (Mini App) with live updates and the 3D studio view, and
+  local sign-in with `dsa console open`.
+- **Operations.** ETA estimates, the cost ledger, traces and the MLflow mirror (optional), backup and a restore drill
+  ([runbook](docs/runbooks/restore.md)), and the hermetic regression gate (`dsa bench hermetic --without-pg`) in CI.
+- **Demo chains.** `scripts/demo_chains.py` and `tests/live/test_chains.py` re-run the five C1 demo jobs and audit each
+  with a replay ([guide](docs/guides/demo-chains.md)).
+
+### Evidence
+
+- [`docs/notes/DECISIONS.md`](docs/notes/DECISIONS.md) **L-167**: the C1 build work, the restore drill (2026-11-30),
+  the regression gate, ADR-0020 and named gaps C1-G2 to C1-G4.
+- **L-168**: demos (b) to (e) completed on the live stack, each with its report gate approved and
+  `dsa replay --audit` equal on every request and artifact; C1-G4 closed; the critic gap and the conflict-question gap
+  named.
+- **L-169**: checkpoint C1 closed.
+- **c26/c27** (after L-169): the demo chains became re-runnable from the repository (`tests/live/test_chains.py`,
+  `scripts/demo_chains.py`); a method-conflict question now shows a scrubbed excerpt of what each source says.
+
+### Known limits
+
+The critic gap, C1-G3 (blind modeling steps under `redacted`, pending a security review), kernel egress not enabled,
+and a single-PC deployment. Deferred by ADR-0019: catalog breadth, the
+`ds-py-ml`, `ds-r` and GPU images, T3 projects, the weekly bench, and the VPS and cloud stages.

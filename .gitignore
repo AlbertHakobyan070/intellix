@@ -33,3 +33,6 @@ CONTRIBUTIONS.local.md
 
 # Git Bash crash dumps (Windows)
 *.stackdump
+
+# the mkdocs build output
+site/

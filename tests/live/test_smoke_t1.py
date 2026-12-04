@@ -30,10 +30,12 @@ from ds_agents.api import auth
 
 pytestmark = pytest.mark.live
 
-SESSION_DIR = Path("A:/DS_Agents/session-1123")
+ROOT = Path(__file__).resolve().parents[2]
+# chain (a)'s files and their truths; DSA_SMOKE_DIR points elsewhere (the reference PC used A:/DS_Agents/session-1123)
+SESSION_DIR = Path(os.environ.get("DSA_SMOKE_DIR", ROOT / "tests" / "fixtures" / "live"))
 # The live checkout's env file, read alone: the root conftest sets a random DSA_TAG_KEY for the session (M7 section 16 item 31),
 # which `_settings(None)` would let win over the file.
-LIVE_ENV = "A:/DS_Agents/app/.env"
+LIVE_ENV = os.environ.get("DSA_LIVE_ENV", str(ROOT / ".env"))
 POLL_S = 2.0
 COMMAND_WAIT_S = 120.0
 RUN_WAIT_S = 900.0
