@@ -464,6 +464,15 @@ def test_the_forecast_ml_and_acquisition_desks_state_their_corrected_rules():
     _has("data_engineer.acquisition.md", "lossless types")
 
 
+def test_the_planner_adds_no_data_free_cookbook_to_ground_an_analysis():   # demo (d), 12-04: lit_review beside a test (L-170)
+    _has("planner.md", "Choose the fewest cookbooks that cover the request", "`match.data_kinds` is `[none]`",
+         "never add it to an analysis of data to ground that")
+
+
+def test_result_keys_never_carry_a_data_label():   # demo (b), 12-04: rate_A and n.A were never judged (L-170)
+    _has("analyst.md", "key is a lowercase snake_case name", "never a data label")
+
+
 def test_the_planner_leaves_a_missing_param_unset_and_never_asks():
     _has("planner.md", "leave it unset, and the platform asks the owner")
     assert "ask for it" not in text("planner.md")

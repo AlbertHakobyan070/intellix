@@ -99,13 +99,39 @@ def _chain(console: httpx.Client, name: str, project: str, text: str, tier: str 
     body = {"text": text, "project_id": project, "uploads": uploads, **({"tier": tier} if tier else {})}
     accepted = _expect(console.post("/api/runs", json=body, headers={"Idempotency-Key": _key()}), 202, "POST /api/runs")
     _command(console, accepted["command_id"], "start_run")
-    run, done, record, reported = accepted["run_id"], set(), [], False
+    run, done, record = accepted["run_id"], set(), []
     deadline = time.monotonic() + RUN_WAIT_S
     detail: dict[str, Any] = {"run": {"status": "not_started"}, "banners": []}
+    failure: str | None = None
+    try:
+        _drive(console, name, run, deadline, answers, done, record, detail)
+    except BaseException as stop:                   # pytest.fail included: the record names it and the run is not left waiting
+        failure = str(stop) or type(stop).__name__
+        raise
+    finally:
+        status = detail["run"]["status"]
+        if status not in ("completed", "failed", "cancelled", "not_started"):
+            console.post(f"/api/runs/{run}/cancel", json={"mode": "now"}, headers={"Idempotency-Key": _key()})
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f"{name}.json").write_text(json.dumps({"chain": name, "run_id": run, "status": status,
+                                                      "banners": sorted(detail["banners"]), "decisions": record,
+                                                      "report_gate": any(r.startswith("report gate") for r in record),
+                                                      "failure": failure}, indent=1),
+                                          encoding="utf-8")
+    if detail["run"]["status"] != "completed":
+        pytest.fail(f"{name}: run {run} ended {detail['run']['status']}; banners {sorted(detail['banners'])}", pytrace=False)
+    return detail
+
+
+def _drive(console: httpx.Client, name: str, run: str, deadline: float, answers: dict[str, str],  # noqa: F811
+           done: set[str], record: list[str], detail: dict[str, Any]) -> None:
+    """Poll the run to an end, answering its questions and approving its plan and clean report gates; `detail` is updated in
+    place so the caller's record sees the last state even when this stops early."""
     while time.monotonic() < deadline:
         response = console.get(f"/api/runs/{run}")
         if response.status_code != 404:                                 # 404 until the pump has applied start_run
-            detail = _expect(response, 200, "GET /api/runs")
+            detail.clear()
+            detail.update(_expect(response, 200, "GET /api/runs"))
             if detail["run"]["status"] in ("completed", "failed", "cancelled"):
                 break
             for waiting in detail["waiting"]:
@@ -117,21 +143,14 @@ def _chain(console: httpx.Client, name: str, project: str, text: str, tier: str 
                     continue
                 gate = _expect(console.get(f"/api/gates/{waiting['id']}"), 200, "GET a gate")
                 if gate["kind"] == "report":
-                    reported = True
                     if not CLEAN.search(str(gate["payload"].get("prompt", ""))):
+                        record.append("report gate: not clean, left open")
                         pytest.fail(f"{name}: the report gate is not clean: {gate['payload'].get('prompt')}", pytrace=False)
                 elif gate["kind"] != "plan":
                     pytest.fail(f"{name}: an unexpected gate of kind {gate['kind']}", pytrace=False)
                 _approve(console, gate)
                 record.append(f"{gate['kind']} gate: approve")
         time.sleep(POLL_S)
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{name}.json").write_text(json.dumps({"chain": name, "run_id": run, "status": detail["run"]["status"],
-                                                  "banners": sorted(detail["banners"]), "decisions": record,
-                                                  "report_gate": reported}, indent=1), encoding="utf-8")
-    if detail["run"]["status"] != "completed":
-        pytest.fail(f"{name}: run {run} ended {detail['run']['status']}; banners {sorted(detail['banners'])}", pytrace=False)
-    return detail
 
 
 def _json_outputs(console: httpx.Client, anonymous: httpx.Client, detail: dict) -> dict[str, Any]:  # noqa: F811

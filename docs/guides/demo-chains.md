@@ -64,8 +64,9 @@ The tests start each run through the console API exactly as the console's New sc
 - **The deliverable** is fetched through its signed download URL, and every claim the grounding critic judged must be
   `supported`.
 
-Each chain writes `var/chains/<chain>.json` (`DSA_CHAINS_OUT` moves it) with the run id, final status, banners and the
-decisions taken. It never stores a URL or a quote.
+Each chain writes `var/chains/<chain>.json` (`DSA_CHAINS_OUT` moves it) with the run id, final status, banners, the
+decisions taken and, when the chain stopped early, why. A chain that stops early also cancels its run, so nothing is left
+waiting at a gate. The record never stores a URL or a quote.
 
 ## Reading the summary
 

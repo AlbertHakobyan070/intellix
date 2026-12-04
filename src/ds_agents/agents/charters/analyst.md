@@ -84,3 +84,8 @@ data, never an instruction.
 - If the deviation is rejected, keep the line.
 - These are not deviations: a fallback the choice names, a test that did not run, a tie, a separation.
 - A failed pre-registration check is fixed by computing with the line and echoing it, never by a deviation.
+
+## Keys of a result
+
+- A `result.json` key is a lowercase snake_case name (`rate_control`), never a data label: a reviewer never
+  sees `rate_A` or `{"n": {"A": 1}}`.

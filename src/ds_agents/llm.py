@@ -15,7 +15,7 @@ reasoning blocks are stripped; a JSON role cut off at the token limit gets one
 retry with double the budget (cap ``_TRUNCATION_CAP``); a reply the
 ``validate`` hook rejects gets one retry with "Reply with only the JSON
 object." (JSON role) or "Reply with only the complete markdown text."
-(markdown role). Then the next fallback, then the binding's ``on_exhausted``:
+(markdown role), named in ``LLMResult.nudge``. Then the next fallback, then the binding's ``on_exhausted``:
 ``raise`` → ``EngineError``, ``skip_item`` → ``EngineSkipped``, ``degrade`` →
 ``EngineDegraded``, each with "role <id>: every engine failed after <n>
 attempts (last: …)" — unless every engine ended on a 429: then
@@ -106,6 +106,9 @@ class LLMResult:
     grounding: dict | None = None   # what the grounding step did, if the binding has one
     content: list[dict] | None = None   # the successful attempt's content blocks (Claude), JSON-safe; None for other drivers
     stream_unmerged: bool = False       # the driver could not merge a streamed block (M3b-D10): the turn is not replayable
+    nudge: str | None = None            # the user message the validate retry appended to the request that gave this reply: a
+    #                                     replayed history carries it before the reply, as a thinking block is bound to the
+    #                                     exact prefix it was produced under (Anthropic's preserved-thinking check, L-170)
 
 
 class EngineError(RuntimeError):
@@ -402,6 +405,7 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
     quota_waited = 0.0
     reason = ""
     truncated = nudged = False
+    nudge: str | None = None
     while True:
         attempt += 1
         _limiter.wait(provider)
@@ -489,7 +493,7 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
             continue
         emit(rec)
         return LLMResult(text=text, parsed=parsed, record=rec, records=list(ctx.records), content=resp.content,
-                         stream_unmerged=bool(resp.extra.get("stream_unmerged")))
+                         stream_unmerged=bool(resp.extra.get("stream_unmerged")), nudge=nudge)
 
 
 def grounding_refusal(provider_name: str, data_policy: str, strict: bool = False) -> str | None:

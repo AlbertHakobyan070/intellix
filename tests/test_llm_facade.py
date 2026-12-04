@@ -87,7 +87,7 @@ async def test_json_role_nudges_once_then_validates(snapshot, fake):
     drv = fake({("p1", "m1"): ["not json at all", '{"tier": "T1"}']})
     res = llm.complete("intake.classify", MSGS, engines=snapshot, data_policy="cloud_ok", validate=json.loads)
     assert res.parsed == {"tier": "T1"} and res.record.retry_reason == "unparseable"
-    assert drv.calls[-1]["messages"][-1]["content"] == "Reply with only the JSON object."
+    assert drv.calls[-1]["messages"][-1]["content"] == "Reply with only the JSON object." == res.nudge
     assert drv.calls[0]["json_mode"] is True        # p1 supports JSON mode and the role is a JSON role
 
 
@@ -291,7 +291,7 @@ async def test_a_text_reply_under_tools_takes_the_text_path(snapshot, test_confi
     _claude(monkeypatch, test_config, message('```json\n{"type": "submit"}\n```'))
     res = llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, expect_json=True,
                        validate=json.loads)
-    assert res.parsed == {"type": "submit"}
+    assert res.parsed == {"type": "submit"} and res.nudge is None
 
 
 async def test_the_b9_invoke_text_fails_after_the_tool_nudge_into_engine_error(snapshot, test_config, monkeypatch):
