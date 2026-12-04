@@ -12,7 +12,12 @@ compared byte for byte.
 
 The Python package is `ds_agents`; the CLI is `dsa`.
 
-<!-- VIDEO -->
+<p align="center">
+  <a href="docs/assets/video/cohort-explainer.mp4"><img src="docs/assets/video/cohort-preview.webp" width="760"
+     alt="Cohort in 90 seconds: a question becomes a locked plan, runs in a sandbox, is grounded in a vault and judged
+     research, has every number traced by a critic, and replays byte for byte"></a>
+  <br><sub>Animated preview. <a href="docs/assets/video/cohort-explainer.mp4">Watch the 90-second explainer (MP4)</a>. Real runs from 2026-12-04 on synthetic data.</sub>
+</p>
 
 ## What makes it different
 

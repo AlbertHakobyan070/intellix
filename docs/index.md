@@ -11,6 +11,14 @@ independent critic cut any number or claim it cannot trace before you see the re
 
 The Python package is `ds_agents` and the CLI is `dsa`.
 
+
+<video controls preload="metadata" poster="assets/video/cohort-social.png" style="width:100%;max-width:960px">
+  <source src="assets/video/cohort-explainer.mp4" type="video/mp4">
+  <a href="assets/video/cohort-explainer.mp4">The 90-second explainer (MP4)</a>
+</video>
+
+*The explainer follows one real run from 2026-12-04 (synthetic data): the vault-grounded test, chain (d).*
+
 ## What is different
 
 | | How | Where to read |
