@@ -671,3 +671,15 @@ async def test_the_chunks_own_provenance_wins_over_the_hits():
     assert noetrix.chunk_verified({"lookup_available": True, "provenance": "generated"}, "compares the means", chunk) is True
     chunk = await _shaped({**_REAL_034_CHUNK, "provenance": "generated"})
     assert noetrix.chunk_verified({"lookup_available": True, "provenance": "source"}, "compares the means", chunk) is False
+
+
+def test_a_hit_cut_inside_a_word_still_verifies_against_its_chunk():
+    """L-168, live demo (d): Noetrix cut the Dalgaard hit at 700 chars inside "calculate"; the partial word failed the check."""
+    full = ("There are two ways of calculating the SEDM. An alternative procedure due to Welch is to calculate the SEMs "
+            "from the separate group standard deviations.")
+    cut = full[:full.index("calculate the SEMs") + 2] + "\u2026"          # "... due to Welch is to ca\u2026"
+    chunk = {"text": full, "provenance": "source"}
+    assert noetrix.chunk_verified({"lookup_available": True}, cut, chunk) is False     # what the item held before
+    assert noetrix.hit_quote(cut).endswith("Welch is to \u2026")
+    assert noetrix.chunk_verified({"lookup_available": True}, noetrix.hit_quote(cut), chunk) is True
+    assert noetrix.hit_quote(full) == full and noetrix.hit_quote("") is None

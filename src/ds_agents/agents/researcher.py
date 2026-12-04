@@ -64,7 +64,7 @@ from ds_agents.events.models import AttemptError, OutputEntry
 from ds_agents.knowledge import NotBuilt, evidence, light_web
 from ds_agents.knowledge.credibility import assess
 from ds_agents.knowledge.evidence import EvidenceBundle, EvidenceItem, citable
-from ds_agents.knowledge.noetrix import chunk_verified
+from ds_agents.knowledge.noetrix import chunk_verified, hit_quote
 from ds_agents.knowledge.router import (
     ROUTE_TABLE,
     QuestionKind,
@@ -364,7 +364,7 @@ class _Program:
         if data.get("cache") == "miss":
             q.cost["noetrix_queries"] = q.cost.get("noetrix_queries", 0.0) + int(data.get("rung") or 0) + 1
         for hit in data["items"]:
-            quote = hit["text"][:evidence.QUOTE_MAX] or None
+            quote = hit_quote(hit["text"])
             chunk = await self.chunk(hit)
             verified = chunk_verified(hit, quote, chunk)
             a = assess({"source_kind": "noetrix_chunk", "provenance": hit["provenance"], "retrieved_at": data["retrieved_at"]},

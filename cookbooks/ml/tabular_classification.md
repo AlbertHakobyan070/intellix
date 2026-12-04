@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.5.4
+version: 1.5.5
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -305,6 +305,7 @@ changelog:
   - {version: 1.5.2, date: 2026-12-01, note: "live demo (c) preflight, L-167: wording only, no plan or check change. The analyst texts say how to write holdout.fingerprint (copy PREREG, never hash), the one-column typed train_keys and scored_keys, baselines and secondary as plain numbers, slices levels, the tuning scheme and inner_n_splits, the calibration rule read from PREREG locked, positive_class as the rarest class unless set, and the corrected standard error margin; ml.evaluation 1.0.3. Still stable"}
   - {version: 1.5.3, date: 2026-12-04, note: "L-168: the score step's usd cap is 0.25 (was 0.15): live demo (c) run 10 spent 0.108 on three calls and was refused the fourth call's 0.045 reservation; the steps now need 2.55, all the 2.55 V011 allows at T2"}
   - {version: 1.5.4, date: 2026-12-04, note: "L-168: usd caps follow live demo (c) run 11 (spent: tune 0.099, baselines 0.115, explain 0.210, model_card 0.154 and refused its fourth call): tune 0.30 (was 0.50), baselines 0.30 (was 0.40), explain 0.30 (was 0.25), model_card 0.45 (was 0.20); the T2 sum stays 2.55"}
+  - {version: 1.5.5, date: 2026-12-04, note: "L-168: model_card says how the card writes numbers (live demo (c) run 12 failed report.numbers_traced twice on an Alpha 0.05 the pre-registration does not hold)"}
 ---
 
 # Tabular classification
@@ -511,6 +512,7 @@ section the card states that the steps before `score` (`features`, `baselines`,
 `tune`, `finalize`) receive the full table including the holdout labels, and that
 holdout exclusion is asserted by the analyst's recorded keys (`holdout_keys` and
 `purged_keys`, checked by fingerprint), not enforced by the platform.
+Every number in the card (`report.numbers_traced`) comes from an input and is followed by its own anchor `[^id]`, one claim per anchor. Under `## Pre-registration` write only what the locked pre-registration holds: this cookbook registers no hypotheses, so the card states no alpha or significance level anywhere.
 
 ## Interpretation language
 

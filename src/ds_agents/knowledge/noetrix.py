@@ -399,6 +399,12 @@ async def noetrix_settings(pool: AsyncConnectionPool | None) -> tuple[str, str]:
     return row[0]["provider"], row[0]["vault"]
 
 
+def hit_quote(text: str) -> str | None:
+    """A search hit's text as an item quote. Noetrix cuts it at ``include_text`` chars and ends it with an ellipsis, often
+    inside a word; the word part before that ellipsis goes, since the quote check matches whole tokens (L-168)."""
+    return re.sub(r"\w+…$", "…", text)[:evidence.QUOTE_MAX] or None
+
+
 def chunk_verified(hit: Mapping[str, Any], quote: str | None, chunk: Mapping[str, Any] | None) -> bool:
     """5.5: a quote is verified only when the item can be looked up, the chunk was read, it is authored or source, and the
     quote is found in the chunk's own text. Short-circuits in that order."""
