@@ -1,9 +1,9 @@
 ---
 id: research.lit_review
-version: 0.1.5
+version: 0.1.6
 title: "Research brief: the literature from ARGUS and a concept from the owner's vault, in one cited report"
 area: research
-status: draft
+status: stable
 tier_min: T2
 desk: researcher.literature
 explain:
@@ -73,6 +73,7 @@ knowledge:
 goldens:
   - goldens/compile_t2.yaml
 changelog:
+  - {version: 0.1.6, date: 2026-12-04, note: "L-168: stable. Live demo (e) run 1 failed at intake: the T2 planner sees stable cookbooks only and a pin must be a stable T1 cookbook, so a draft was never selectable. Its compile golden is the known-truth golden; a trap golden cannot be written for a cookbook without data (expect.failure reads the profile step), and its traps are content tests (V022 never cuts, every claim cited)"}
   - {version: 0.1.5, date: 2026-12-04, note: "L-168: report usd cap 0.45 and tool_calls 12: it may read up to four items per bundle from two bundles before render, and each evidence.lookup is a model turn (live demo (d) run 7 spent 0.158 after five lookups); the T2 step sum is 0.65 of 1.00"}
   - {version: 0.1.4, date: 2026-12-04, note: "L-168: the report step reads an evidence item with evidence.lookup (M6 §3.7, now built) before citing it; under cloud_ok the bundle input shows ids only (live demo (d) run 6)"}
   - {version: 0.1.3, date: 2026-12-04, note: "L-168: the report step reads a bundle whole with artifact.read before citing it; the 600-char input preview ends inside the first item (live demo (d) runs 4 and 5)"}
