@@ -244,7 +244,9 @@ class AcceptanceSpec(Frozen):
 
 
 class BudgetSpec(Frozen):
-    usd: Annotated[Real | str | None, _expected("a number, a $params reference or arithmetic")] = None     # str: reference or sum
+    # str: reference or sum; a {tier: number} map gives each tier its own cap (M3a Revision 2: T1's 0.25 ceiling holds T1 only)
+    usd: Annotated[Real | str | dict[Literal["T1", "T2", "T3"], Real] | None,
+                   _expected("a number, a $params reference, arithmetic or a {T1|T2|T3: number} map")] = None
     tokens: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None
     wall_s: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None
     tool_calls: Annotated[Count | str | None, _expected("an int, a $params reference or arithmetic")] = None

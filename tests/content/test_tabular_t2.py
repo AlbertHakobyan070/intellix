@@ -54,12 +54,12 @@ USD_CAP = Decimal("2.55")        # 0.85 x 3.00
 
 # 17.11 Q2's table: params -> (longest wall path, sandbox_cpu_s sum, usd sum, tool_calls sum)
 BUDGETS = [
-    ({}, 2880, 2400, "2.45", 117),
-    ({"tune_budget_minutes": 9}, 2940, 2520, "2.45", 117),
-    ({"tune_budget_minutes": 1}, 2460, 1560, "2.45", 117),
-    ({"tune": False}, 2100, 1440, "1.95", 102),
-    ({"explain": False}, 2810, 2160, "2.20", 107),
-    ({"calibrate": False}, 2880, 2400, "2.45", 117),   # calibrate drops an acceptance entry only
+    ({}, 2880, 2400, "2.55", 117),
+    ({"tune_budget_minutes": 9}, 2940, 2520, "2.55", 117),
+    ({"tune_budget_minutes": 1}, 2460, 1560, "2.55", 117),
+    ({"tune": False}, 2100, 1440, "2.05", 102),
+    ({"explain": False}, 2810, 2160, "2.30", 107),
+    ({"calibrate": False}, 2880, 2400, "2.55", 117),   # calibrate drops an acceptance entry only
 ]
 
 # 17.11 Q2's two steps, verbatim: they replace evaluate
@@ -117,7 +117,7 @@ Q2_STEPS = yaml.safe_load("""
     - {check: model.holdout_scored_once, on_fail: abort}
     - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
     - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
-  budget: {usd: 0.15, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
+  budget: {usd: 0.25, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
   retry: {max_attempts: 1, on: [transient], fresh_context: true}
   on_exhausted: ask_owner
   eta_prior: {p50_s: 60, p90_s: 180}
@@ -225,7 +225,7 @@ def test_the_compiled_graph_splits_evaluate_into_finalize_and_score(env) -> None
 
 def test_the_stable_1_5_front_matter_numbers_bind() -> None:
     front = _front()
-    assert front["version"] == "1.5.2" and front["status"] == "stable"
+    assert front["version"] == "1.5.3" and front["status"] == "stable"
     assert front["budgets"]["T2"] == {"usd": 3.0, "wall_s": 3600}
     assert _steps()["profile"]["budget"] == {"wall_s": 120, "sandbox_cpu_s": 90}
     assert set(front["eta_priors"]) == set(_steps()) - {"cv_select", "family_select"}
@@ -233,7 +233,7 @@ def test_the_stable_1_5_front_matter_numbers_bind() -> None:
     produced = {s["id"]: {o["name"] for o in s.get("outputs") or []} for s in front["steps"]}
     assert "model" in produced["finalize"] and "metrics" in produced["score"]
     assert {p["name"] for p in front["produces"]} == {"split_spec", "model", "metrics", "model_card"}
-    assert front["changelog"][-1]["version"] == "1.5.2"
+    assert front["changelog"][-1]["version"] == "1.5.3"
 
 
 def test_the_split_step_checks_the_fingerprint_recipe_after_its_schema() -> None:

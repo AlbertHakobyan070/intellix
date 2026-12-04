@@ -1901,3 +1901,13 @@ step-runtime side is M3b Revision 1. Re-pinned: the generated `contracts/schemas
 `$defs.ResolvedBinding.properties.carriage` (`enum ["json", "native"]`, default `"json"`), because `CompileRequest` embeds
 `ResolvedBinding`; regenerated with `DSA_WRITE_SCHEMAS=1` through `test_the_compile_request_schema_is_the_generated_one`.
 Nothing else in this file changes.
+
+**Revision 2 (2026-12-04, the lead, L-168: a step's `usd` cap may differ by tier).** `BudgetSpec.usd` also takes a map from
+tier to number, `{T1: 0.21, T2: 0.60}`; the compiler (`_step_budget`) takes the run tier's entry, and a tier the map does not
+name is C008 (`budget.usd names no cap for tier <tier>`). A number, a `$params` reference and arithmetic are unchanged. Why:
+V011 holds a plan's step caps to 0.85 x its run budget, and the run budget is capped by the ledger's tier ceiling (T1 0.25), so
+a cookbook that compiles at T1 could not give a T2 run's LLM step room for a fix round (live demo (b): one analyze attempt cost
+0.19). The T1 ceiling and V011 are unchanged. Re-pinned: the generated `cookbook.v1.json`, `planner_selection.v1.json` and
+`compile_request.v1.json` gain the map member of `$defs.BudgetSpec.properties.usd`, regenerated with `DSA_WRITE_SCHEMAS=1`.
+Tests: `test_the_analyze_step_cap_follows_the_run_tier` (T1 0.21, T2 0.60) and
+`test_a_tier_the_usd_map_does_not_name_is_refused_with_c008` (tests/content/test_wave1.py).

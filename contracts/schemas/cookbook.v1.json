@@ -209,6 +209,19 @@
               "type": "string"
             },
             {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "propertyNames": {
+                "enum": [
+                  "T1",
+                  "T2",
+                  "T3"
+                ]
+              },
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],

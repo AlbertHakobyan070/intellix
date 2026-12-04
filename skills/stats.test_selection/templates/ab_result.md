@@ -19,7 +19,7 @@ Primary metric `{{primary_metric}}`; hypothesis {{hypothesis_claim}}; alpha {{al
 
 - Effect, {{treatment_arm}} minus {{control_arm}}: **{{effect_name}} = {{effect_estimate}}** ({{ci_level}} % CI {{ci_low}} to {{ci_high}}), method `{{ci_method}}` — from artifact `{{result_ref}}`.
 - One-sided test ({{sided}}): p is one-sided; the interval above is the two-sided {{ci_level}} % interval, so it can cover the null while p < alpha.  <!-- printed only when sided is not two -->
-- Test: `{{test}}`, p = {{p_value}} ({{alternative}}); Holm-adjusted p across the family of {{n_tests}} = {{p_adjusted}}; the decision rests on the adjusted p.
+- Test: `{{test}}`, p = {{p_value}} ({{alternative}}); Holm-adjusted {{p_adjusted}} across the family (never `p = ` before it: `p_adjusted` is not a p key); the decision rests on the adjusted p.
 - Minimum detectable effect at the achieved sample: {{mde}}.
 - Interpretation: {{interpretation_sentence}}
 

@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.5.2
+version: 1.5.3
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -238,7 +238,7 @@ steps:
       - {check: model.holdout_scored_once, on_fail: abort}
       - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
-    budget: {usd: 0.15, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
+    budget: {usd: 0.25, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
     retry: {max_attempts: 1, on: [transient], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 60, p90_s: 180}
@@ -303,6 +303,7 @@ changelog:
   - {version: 1.5.0, date: 2026-11-30, note: "promoted to stable for checkpoint C1's live demo job (c) (ADR-0019 item 2(c)), by the lead's ruling that the C1 live demo run is the measured live T2 run the 1.x changelog asked for; if that run fails its acceptance the cookbook returns to draft. The threshold rule (threshold_rule: f1_max, youden or cost, with cost_ratio required only for cost) and the calibration method rule (sigmoid under 1000 calibration rows, else isotonic) are locked in the pre-registration, and model.threshold_from_validation compares the reported rule with the pre-registered one; schema.json checks on baselines and finalize (retry) and on score (gate, never retried); pr_auc is average_precision_score; the features step drops id columns; a trap golden on trap 9's label echo and a truth block on the known-signal golden. Named limitation M1: the steps before score receive the full table including the holdout labels, and holdout exclusion rests on the analyst's recorded keys, not on a platform guard; the model card says so"}
   - {version: 1.5.1, date: 2026-11-30, note: "finalize can pass (live demo (c) run 5, L-167): final_choice.v1 takes the analyst charter's root `prereg` echo, which stat.prereg_followed needs on every confirmatory result.json (the template refused it, so no run could pass finalize); finalize hands the pre-registered calibration_method_rule to model.calibration_reported, which now fails a method the rule does not name for the reported pooled out-of-fold rows (`n_oof_rows`; run 5 fitted isotonic on 960 rows); ml.evaluation 1.0.2. Still stable: the C1 demo run stays the measured run"}
   - {version: 1.5.2, date: 2026-12-01, note: "live demo (c) preflight, L-167: wording only, no plan or check change. The analyst texts say how to write holdout.fingerprint (copy PREREG, never hash), the one-column typed train_keys and scored_keys, baselines and secondary as plain numbers, slices levels, the tuning scheme and inner_n_splits, the calibration rule read from PREREG locked, positive_class as the rarest class unless set, and the corrected standard error margin; ml.evaluation 1.0.3. Still stable"}
+  - {version: 1.5.3, date: 2026-12-04, note: "L-168: the score step's usd cap is 0.25 (was 0.15): live demo (c) run 10 spent 0.108 on three calls and was refused the fourth call's 0.045 reservation; the steps now need 2.55, all the 2.55 V011 allows at T2"}
 ---
 
 # Tabular classification

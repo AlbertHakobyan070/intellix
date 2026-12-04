@@ -987,3 +987,25 @@ def test_review_round_2_no_cuped_residue_in_the_cookbook():
     assert not any("cuped" in q.lower() for q in front["knowledge"]["noetrix_queries"]), front["knowledge"]
     assert "CUPED" not in text.split("## References")[1]
     assert "refused at the check" in front["params"]["sd"]["description"]
+
+
+@pytest.mark.parametrize(("tier", "usd"), [("T1", 0.21), ("T2", 0.60)])
+def test_the_analyze_step_cap_follows_the_run_tier(tier: str, usd: float) -> None:
+    """M3a Revision 2 (L-168): stats.ab_test's analyze `usd: {T1: 0.21, T2: 0.60}` resolves to the run tier's cap."""
+    compiled = _compile(AB, tier, AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()})
+    assert isinstance(compiled, Compiled), compiled
+    assert next(s for s in compiled.plan.steps if s.id == "stats.ab_test.analyze").budget.usd == usd
+
+
+def test_a_tier_the_usd_map_does_not_name_is_refused_with_c008() -> None:
+    from types import SimpleNamespace
+
+    from ds_agents.plan import compiler
+    from ds_agents.plan.cookbooks import BudgetSpec
+
+    spec = SimpleNamespace(kind="agent", budget=BudgetSpec(usd={"T2": 0.6}, tokens=10, wall_s=10, tool_calls=1))
+    draft = SimpleNamespace(id="s", spec=spec, grants=(), params={})
+    assert compiler._step_budget(draft, None, "T2").usd == 0.6
+    with pytest.raises(compiler._Fail) as failed:
+        compiler._step_budget(draft, None, "T1")
+    assert failed.value.code == "C008" and "tier T1" in failed.value.message

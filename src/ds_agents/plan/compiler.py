@@ -1415,12 +1415,16 @@ def _budget_number(raw: Any, params: dict[str, Any], what: str) -> int | float:
     return value
 
 
-def _step_budget(d: _Draft, context: PolicyContext) -> Budget:
+def _step_budget(d: _Draft, context: PolicyContext, tier: str) -> Budget:
     spec = d.spec
     if spec.kind == "gate":
         return Budget(usd=0, tokens=0, wall_s=0, tool_calls=0, sandbox_cpu_s=0)
     authored: BudgetSpec = spec.budget or BudgetSpec()
     raws = {f: getattr(authored, f) for f in ("usd", "tokens", "wall_s", "tool_calls", "sandbox_cpu_s")}
+    if isinstance(raws["usd"], dict):                    # M3a Revision 2: the run's tier picks its own cap
+        if tier not in raws["usd"]:
+            raise _Fail("C008", f"budget.usd names no cap for tier {tier}")
+        raws["usd"] = raws["usd"][tier]
     if spec.kind == "tool":
         defaults = {"usd": 0, "tokens": 0, "wall_s": context.tool_wall_s, "tool_calls": 1, "sandbox_cpu_s": 0}
         raws = {f: defaults[f] if raws[f] is None else raws[f] for f in raws}
@@ -1477,7 +1481,7 @@ def _stage7(run: _Run) -> tuple[list[PlanViolation], Budget | None]:
         if d.id == _GROUNDING:
             continue
         try:
-            d.budget = _step_budget(d, run.context)
+            d.budget = _step_budget(d, run.context, run.tier)
         except _Fail as failure:
             found.append(_v("C008", d.id, failure.message))
         d.eta = _eta(d)
