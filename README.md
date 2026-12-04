@@ -156,7 +156,8 @@ delegated decision. More: [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## Documentation
 
-Start at [docs/index.md](docs/index.md). To build the site locally:
+The documentation site is at <https://alberthakobyan070.github.io/cohort/>; its source starts at
+[docs/index.md](docs/index.md). To build the site locally:
 
 ```bash
 uv pip install -e ".[docs]"
