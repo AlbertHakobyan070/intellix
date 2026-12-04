@@ -1,6 +1,6 @@
 # Knowledge and evidence
 
-A data-science answer needs two kinds of support: numbers computed from the data, and reasons for the method. Cohort
+A data-science answer needs two kinds of support: numbers computed from the data, and reasons for the method. Intellix
 keeps them apart. Numbers come only from computation. Reasons come from evidence that platform code has fetched,
 quoted verbatim and re-checked. A model's own recollection can fill a gap, but it is labeled as such and is never
 cited.
@@ -28,7 +28,7 @@ computing.
 ## Noetrix: your vault first
 
 **Noetrix** is a local retrieval service over your own data-science material (course books, lecture notes, homework,
-notebooks). It runs outside Cohort's stack on the host, by default on `http://127.0.0.1:8051`; containers reach it at
+notebooks). It runs outside Intellix's stack on the host, by default on `http://127.0.0.1:8051`; containers reach it at
 `host.docker.internal:8051` ([ADR-0004](../adr/0004-host-services-from-containers.md)). The client is
 `src/ds_agents/engines/noetrix_client.py`, wrapped for evidence in `src/ds_agents/knowledge/noetrix.py`; the full
 contract is in [Noetrix integration](../NOETRIX_INTEGRATION.md).
@@ -45,7 +45,7 @@ contract is in [Noetrix integration](../NOETRIX_INTEGRATION.md).
 ## ARGUS: judged web research for what the vault does not cover
 
 **ARGUS** is a separate research service: it searches the web, digests sources into verbatim-quoted notes, writes a
-cited report and has a judge cut claims its quotes do not support. Cohort calls its HTTP API with a service token,
+cited report and has a judge cut claims its quotes do not support. Intellix calls its HTTP API with a service token,
 follows the run, and imports its verified note claims as evidence items. Findings ARGUS did not judge are capped at a
 lower credibility. See [ARGUS integration](../ARGUS_INTEGRATION.md).
 

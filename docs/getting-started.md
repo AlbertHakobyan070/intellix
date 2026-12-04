@@ -9,7 +9,7 @@ system and is built around one Windows 11 PC; expect an afternoon of setup.
 Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <this repository> cohort && cd cohort
+git clone <this repository> intellix && cd intellix
 uv venv --python 3.12 .venv
 VIRTUAL_ENV=.venv uv pip install -e ".[dev,checks]"
 
@@ -30,7 +30,7 @@ cookbook from silently breaking another ([add a cookbook](guides/add-a-cookbook.
 ## Full stack
 
 !!! warning "Built for one machine"
-    Cohort runs today on a single Windows 11 PC. The sequence below is assembled from the frozen contracts and
+    Intellix runs today on a single Windows 11 PC. The sequence below is assembled from the frozen contracts and
     runbooks cited beside each step; it has not been rehearsed on a clean machine. Host paths default to the reference
     layout (`DS_AGENTS_HOME_HOST` in `compose.yaml`); set them to your own folders.
 

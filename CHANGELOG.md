@@ -3,7 +3,7 @@
 ## 0.1.0 — 2026-12-04
 
 The state of the project at checkpoint C1 ([ADR-0019](docs/adr/0019-checkpoint-c1-portfolio-pause.md)), published under
-the name Cohort. The Python package remains `ds_agents` and the CLI `dsa`.
+the name Intellix. The Python package remains `ds_agents` and the CLI `dsa`.
 
 ### What is in it
 

@@ -1,13 +1,13 @@
 # Gates and pre-registration
 
-A gate is a point where you decide. Cohort places gates where a decision changes what the analysis may claim, costs
+A gate is a point where you decide. Intellix places gates where a decision changes what the analysis may claim, costs
 money, or touches something outside the project. A gate blocks only its own branch of the plan: other steps keep
 running while it waits.
 
 ## Pre-registration, locked at the plan gate
 
 A confirmatory analysis (an A/B readout, a held-out model evaluation) is easy to bend after the fact: try another test,
-another metric, another split, and report the one that worked. Cohort removes that freedom by writing the analysis plan
+another metric, another split, and report the one that worked. Intellix removes that freedom by writing the analysis plan
 down before the outcome is seen and locking it into the plan digest.
 
 A cookbook's `preregistration` block ([COOKBOOKS §1.2](../COOKBOOKS.md#12-the-pre-registration-block)) names what is

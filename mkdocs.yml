@@ -1,14 +1,14 @@
-site_name: Cohort
+site_name: Intellix
 site_description: A personal data-science team of role-based agents with deterministic plans, sandboxed kernels and traceable numbers.
-site_url: https://alberthakobyan070.github.io/cohort/
-repo_url: https://github.com/AlbertHakobyan070/cohort
-repo_name: cohort
+site_url: https://alberthakobyan070.github.io/intellix/
+repo_url: https://github.com/AlbertHakobyan070/intellix
+repo_name: intellix
 edit_uri: edit/main/docs/
 docs_dir: docs
 
 theme:
   name: material
-  font: false              # Plex is loaded by assets/cohort.css from Google Fonts
+  font: false              # Plex is loaded by assets/intellix.css from Google Fonts
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -36,7 +36,7 @@ validation:
   anchors: warn            # a link to a missing heading fails --strict
 
 extra_css:
-  - assets/cohort.css
+  - assets/intellix.css
 
 markdown_extensions:
   - admonition

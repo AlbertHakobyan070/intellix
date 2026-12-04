@@ -1,6 +1,6 @@
 # From request to plan
 
-Cohort does not let a model decide, turn by turn, what to do next. A request is compiled into a typed plan, and the
+Intellix does not let a model decide, turn by turn, what to do next. A request is compiled into a typed plan, and the
 plan is data: it can be shown, approved, diffed, hashed and replayed. This page follows one request from the chat
 message to a locked plan revision.
 

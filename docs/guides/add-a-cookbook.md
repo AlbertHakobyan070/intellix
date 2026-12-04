@@ -1,6 +1,6 @@
 # Add a cookbook
 
-Cohort grows one cookbook at a time, when a real problem needs one
+Intellix grows one cookbook at a time, when a real problem needs one
 ([ADR-0019](../adr/0019-checkpoint-c1-portfolio-pause.md)). The order of work is the
 [add-a-cookbook runbook](../runbooks/add-a-cookbook.md), and the file format is [COOKBOOKS.md](../COOKBOOKS.md).
 

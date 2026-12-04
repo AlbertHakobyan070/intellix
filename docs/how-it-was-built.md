@@ -1,6 +1,6 @@
 # How it was built
 
-Cohort was built by one person directing a team of AI coding agents (Claude Code sessions with role-specific agent
+Intellix was built by one person directing a team of AI coding agents (Claude Code sessions with role-specific agent
 definitions). The interesting part is not that agents wrote code; it is the process that kept a large, stateful
 system coherent across many sessions that each started with no memory of the last. Every step of that process left a
 file in this repository.

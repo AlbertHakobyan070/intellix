@@ -1,10 +1,10 @@
-# Cohort
+# Intellix
 
 **A personal data-science team of role-based agents that compiles each request into a checked plan, runs the code in a
 sandbox, and traces every number it reports.**
 
 You send a task from Telegram or a web console: "did variant B lift conversion?", "predict churn and evaluate it on
-held-out data", "which test fits here, according to my course notes?". Cohort turns it into a typed plan compiled from
+held-out data", "which test fits here, according to my course notes?". Intellix turns it into a typed plan compiled from
 vetted data-science cookbooks, asks you to approve the plan when it matters, runs the analysis in network-less Jupyter
 kernels on your own machine, grounds method choices in your notes and in judged web research, and has an independent
 critic cut any number or claim it cannot trace before you see the report. Every run can be replayed offline and
@@ -13,10 +13,10 @@ compared byte for byte.
 The Python package is `ds_agents`; the CLI is `dsa`.
 
 <p align="center">
-  <a href="docs/assets/video/cohort-explainer.mp4"><img src="docs/assets/video/cohort-preview.webp" width="760"
-     alt="Cohort in 90 seconds: a question becomes a locked plan, runs in a sandbox, is grounded in a vault and judged
+  <a href="docs/assets/video/intellix-explainer.mp4"><img src="docs/assets/video/intellix-preview.webp" width="760"
+     alt="Intellix in 90 seconds: a question becomes a locked plan, runs in a sandbox, is grounded in a vault and judged
      research, has every number traced by a critic, and replays byte for byte"></a>
-  <br><sub>Animated preview. <a href="docs/assets/video/cohort-explainer.mp4">Watch the 90-second explainer (MP4)</a>. Real runs from 2026-12-04 on synthetic data.</sub>
+  <br><sub>Animated preview. <a href="docs/assets/video/intellix-explainer.mp4">Watch the 90-second explainer (MP4)</a>. Real runs from 2026-12-04 on synthetic data.</sub>
 </p>
 
 ## What makes it different
@@ -93,7 +93,7 @@ uv run pytest -q skills                   # decision-table goldens and pack chec
 uv run dsa bench hermetic --without-pg    # the regression gate CI runs on every push
 ```
 
-**Full stack.** Cohort runs today on one Windows 11 PC. You need:
+**Full stack.** Intellix runs today on one Windows 11 PC. You need:
 
 - **Windows 11 with Docker Desktop on WSL2.** Every service is a Linux container; `sandboxd` refuses to start below the
   Docker Desktop and WSL versions set in `compose.yaml`.
@@ -145,7 +145,7 @@ it. Named gaps (`docs/notes/DECISIONS.md`, L-168 and L-169):
 
 ## How it was built
 
-Cohort was built by one person directing Claude Code agents through an explicit engineering process. Two models first
+Intellix was built by one person directing Claude Code agents through an explicit engineering process. Two models first
 argued the design from opposite lenses (platform reliability and data-science methodology); the result is
 [a consensus of numbered decisions](docs/debate/CONSENSUS.md). Questions argument could not settle went to spikes and a
 bake-off, recorded as [ADRs](docs/adr/). Each milestone froze its contract (models, SQL, routes, events) in
@@ -156,7 +156,7 @@ delegated decision. More: [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## Documentation
 
-The documentation site is at <https://alberthakobyan070.github.io/cohort/>; its source starts at
+The documentation site is at <https://alberthakobyan070.github.io/intellix/>; its source starts at
 [docs/index.md](docs/index.md). To build the site locally:
 
 ```bash

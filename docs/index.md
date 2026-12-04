@@ -1,10 +1,10 @@
-# Cohort
+# Intellix
 
 **A personal data-science team of role-based agents that compiles each request into a checked plan, runs the code
 in a sandbox, and traces every number it reports.**
 
 You send a task from Telegram or a web console ("did variant B lift conversion?", "predict churn and evaluate it on
-held-out data", "which test should I use here, according to my course notes?"). Cohort classifies it, compiles a typed
+held-out data", "which test should I use here, according to my course notes?"). Intellix classifies it, compiles a typed
 plan from vetted data-science cookbooks, asks you to approve the plan when it matters, runs the analysis in network-less
 Jupyter kernels on your own machine, grounds its method choices in your notes and in judged web research, and has an
 independent critic cut any number or claim it cannot trace before you see the report.
@@ -12,9 +12,9 @@ independent critic cut any number or claim it cannot trace before you see the re
 The Python package is `ds_agents` and the CLI is `dsa`.
 
 
-<video controls preload="metadata" poster="assets/video/cohort-social.png" style="width:100%;max-width:960px">
-  <source src="assets/video/cohort-explainer.mp4" type="video/mp4">
-  <a href="assets/video/cohort-explainer.mp4">The 90-second explainer (MP4)</a>
+<video controls preload="metadata" poster="assets/video/intellix-social.png" style="width:100%;max-width:960px">
+  <source src="assets/video/intellix-explainer.mp4" type="video/mp4">
+  <a href="assets/video/intellix-explainer.mp4">The 90-second explainer (MP4)</a>
 </video>
 
 *The explainer follows one real run from 2026-12-04 (synthetic data): the vault-grounded test, chain (d).*

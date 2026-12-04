@@ -1,6 +1,6 @@
 # Architecture
 
-Cohort is a set of Linux containers defined in `compose.yaml`, plus two optional knowledge services that run on the
+Intellix is a set of Linux containers defined in `compose.yaml`, plus two optional knowledge services that run on the
 host. Postgres is the system of record; every other service is either stateless or a cache.
 
 ## Components
@@ -103,7 +103,7 @@ engine is a dependency-free Rust crate compiled to WebAssembly (`studio-engine/`
 
 ## Deployment
 
-Today Cohort runs on one Windows 11 PC under Docker Desktop with WSL2. Postgres, the artifact store and the project lake
+Today Intellix runs on one Windows 11 PC under Docker Desktop with WSL2. Postgres, the artifact store and the project lake
 are named volumes inside Docker's disk image; published deliverables and backups go to a host folder
 (`DS_AGENTS_HOME`). A hybrid stage (control plane on a VPS, kernels on the PC) and a cloud stage are designed in
 [TRD § Deployment](TRD.md#deployment) and deferred by [ADR-0019](adr/0019-checkpoint-c1-portfolio-pause.md).

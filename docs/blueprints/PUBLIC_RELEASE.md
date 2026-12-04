@@ -30,7 +30,7 @@ git clone --no-local /path/to/DS-multi-agents ds-agents-public && cd ds-agents-p
 pip install git-filter-repo
 git filter-repo --force --message-callback '
 import re
-msg = re.sub(rb"(?m)^(Co-Authored-By: Claude[^\n]*|Claude-Session:[^\n]*|🤖 Generated with \[Claude Code\][^\n]*)\n?", b"", message)
+msg = re.sub(rb"(?m)^(Co-Authored-By: Claude[^\n]*|Claude-Session:[^\n]*|[^\n]*Generated with \[Claude Code\][^\n]*)\n?", b"", message)
 return re.sub(rb"\n{3,}", b"\n\n", msg).rstrip() + b"\n"'
 ```
 
@@ -52,10 +52,18 @@ Redact the personal details the scan found in history (the tree copies are alrea
 ```bash
 cat > ../public.replace <<'EOF'
 regex:tg:\d{8,10}==>tg:<owner-id>
-regex:192\.168\.\d{1,3}\.\d{1,3}==><lan-ip>
+MAC_LAN_ADDRESS==><lan-ip>
 EOF
 git filter-repo --force --replace-text ../public.replace --replace-message ../public.replace
 ```
+
+Rehearsal of 2026-12-04 (L-171): a bytes literal cannot hold the emoji, so the callback matches the line by its text; a
+`192.168.x.x` regex would also rewrite `192.168.0.0/16` in the egress deny list (`images/egress/squid.conf`) and its tests,
+so the rule names the Mac's one address; the replace file also covers the owner's domain, the Mac's user and host name and
+Windows profile paths, and must hold no `#` comment lines (filter-repo reads them as literal rules). On Windows, clone with
+`--no-checkout -c core.longpaths=true` (the vendored font paths are too long) and remove `origin/HEAD` before rewriting.
+The message check below also matches legitimate text ("Anthropic driver", `CLAUDE.md`, `claude/...` branch names); the
+gate is that no trailer line (`Co-Authored-By: Claude`, `Claude-Session:`, `Generated with [Claude Code]`) remains.
 
 Verify that nothing remains, in messages and in identities:
 
