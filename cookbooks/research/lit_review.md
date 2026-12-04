@@ -1,6 +1,6 @@
 ---
 id: research.lit_review
-version: 0.1.4
+version: 0.1.5
 title: "Research brief: the literature from ARGUS and a concept from the owner's vault, in one cited report"
 area: research
 status: draft
@@ -58,7 +58,7 @@ steps:
       - {check: report.claims_cited, on_fail: retry}
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.limitations_present, on_fail: retry}
-    budget: {usd: 0.20, tokens: 60000, wall_s: 180, tool_calls: 6}
+    budget: {usd: 0.45, tokens: 60000, wall_s: 180, tool_calls: 12}
     retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 90, p90_s: 240}
@@ -73,6 +73,7 @@ knowledge:
 goldens:
   - goldens/compile_t2.yaml
 changelog:
+  - {version: 0.1.5, date: 2026-12-04, note: "L-168: report usd cap 0.45 and tool_calls 12: it may read up to four items per bundle from two bundles before render, and each evidence.lookup is a model turn (live demo (d) run 7 spent 0.158 after five lookups); the T2 step sum is 0.65 of 1.00"}
   - {version: 0.1.4, date: 2026-12-04, note: "L-168: the report step reads an evidence item with evidence.lookup (M6 §3.7, now built) before citing it; under cloud_ok the bundle input shows ids only (live demo (d) run 6)"}
   - {version: 0.1.3, date: 2026-12-04, note: "L-168: the report step reads a bundle whole with artifact.read before citing it; the 600-char input preview ends inside the first item (live demo (d) runs 4 and 5)"}
   - {version: 0.1.2, date: 2026-12-01, note: "ADR-0020 (owner's choice): the literature question goes to the owner's vault first and to ARGUS only on a vault gap (fewer than two citable items) or a vault failure, one bundle for both routes; wording only"}
