@@ -61,7 +61,7 @@ def demo_project(console: httpx.Client) -> str:  # noqa: F811
         accepted = _expect(console.put(f"/api/projects/{pid}", json=body, headers={"Idempotency-Key": uuid.uuid4().hex}),
                            202, "PUT /api/projects")
         _command(console, accepted["command_id"], "set_project")
-    card = _expect(console.get(f"/api/projects/{pid}"), 200, "GET /api/projects")
+    card = _expect(console.get(f"/api/projects/{pid}"), 200, "GET /api/projects")["project"]   # a ProjectDetail
     if card["data_policy"] == "local_only":
         pytest.fail(f"project {pid} is local_only: its downloads are withheld; use a cloud_ok project", pytrace=False)
     return pid
