@@ -34,13 +34,38 @@ msg = re.sub(rb"(?m)^(Co-Authored-By: Claude[^\n]*|Claude-Session:[^\n]*|🤖 Ge
 return re.sub(rb"\n{3,}", b"\n\n", msg).rstrip() + b"\n"'
 ```
 
-Verify that nothing remains:
+The message callback does not touch author and committer fields: some commits were authored by the assistant itself
+(`Claude <noreply@anthropic.com>`), found by the pre-publication scan of 2026-12-04 (L-169). Rewrite identities with a
+mailmap kept outside the mirror. Mapping the owner's own address to the GitHub noreply address is the owner's choice:
+
+```bash
+cat > ../public.mailmap <<'EOF'
+Albert Hakobyan <OWNER_NOREPLY@users.noreply.github.com> Claude <noreply@anthropic.com>
+# optional, the owner decides: hide the personal address
+Albert Hakobyan <OWNER_NOREPLY@users.noreply.github.com> <OWNER_PERSONAL_EMAIL>
+EOF
+git filter-repo --force --mailmap ../public.mailmap
+```
+
+Redact the personal details the scan found in history (the tree copies are already redacted or listed in section 3):
+
+```bash
+cat > ../public.replace <<'EOF'
+regex:tg:\d{8,10}==>tg:<owner-id>
+regex:192\.168\.\d{1,3}\.\d{1,3}==><lan-ip>
+EOF
+git filter-repo --force --replace-text ../public.replace --replace-message ../public.replace
+```
+
+Verify that nothing remains, in messages and in identities:
 
 ```bash
 git log --format=%B | grep -Ei "claude|co-authored-by|anthropic" || echo clean
+git log --format='%an %ae %cn %ce' | sort -u | grep -Ei "claude|anthropic" || echo clean
 ```
 
-This must print `clean`. Then add the public remote and push.
+Both must print `clean`. Push only the branches meant to be public (`main` and its tags), never all local branches. Then
+add the public remote and push.
 
 ## 3. Content to review in the public copy (the owner decides each item)
 
@@ -52,6 +77,13 @@ This must print `clean`. Then add the public remote and push.
 | Claude Code tooling (`CLAUDE.md`, `.claude/agents/`, `.claude/workflows/`, `docs/blueprints/`) | repository root | keep if the public repo should be buildable with Claude Code; otherwise move to the local archive |
 | Personal context (the owner's Noetrix vault, coursework references, ARGUS links) | `docs/research/`, integration docs | review for anything private |
 | Secrets | `.env` is gitignored; run `gitleaks detect` on the mirror anyway | must be empty |
+
+## 3b. CI in the public copy
+
+The private repository's CI runs on the owner's Mac (`runs-on: [self-hosted, dsa-mac]`). A public repository must never
+target a self-hosted runner: a pull request from anyone could run code on the owner's machine. In the public copy the
+`mac` job becomes a GitHub-hosted `ubuntu-latest` job (free for public repositories) with the same steps minus
+`caffeinate`, and the `linux-pg` job runs on every push and pull request.
 
 ## 4. After the release
 

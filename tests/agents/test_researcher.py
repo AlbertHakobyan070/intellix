@@ -599,6 +599,22 @@ async def test_a_method_conflict_and_an_ask_owner_question_share_one_batch_and_d
     assert degraded(rig) == []
 
 
+def test_a_method_conflicts_question_shows_what_each_option_says():  # L-169: demo (e)'s card showed "ar002" vs "ar003" only
+    from types import SimpleNamespace as NS
+
+    from ds_agents.agents.researcher import EXCERPT_MAX, conflict_text
+    long = "DML2 offers advantages over DML1 in bias and MSE " * 10
+    items = [NS(id="ar002", quote="DML1 and DML2   have the same\nasymptotic distribution."), NS(id="ar003", quote=long),
+             NS(id="ar009", quote=None), NS(id="ar004", quote="key sk-ant-api03-" + "x" * 40 + " here")]
+    text = conflict_text("Does DML2 beat DML1?", ("ar002", "ar003", "ar009", "ar004"), items)
+    lines = text.split("\n")
+    assert lines[0] == "The sources disagree on: Does DML2 beat DML1?" and lines[-1] == "Which source holds?"
+    assert lines[1] == "- ar002: «DML1 and DML2 have the same asymptotic distribution.»"
+    assert lines[2].startswith("- ar003: «DML2 offers") and lines[2].endswith("…»")
+    assert len(lines[2]) <= len("- ar003: «»") + EXCERPT_MAX and lines[3] == "- ar009"
+    assert "sk-ant-api03-" + "x" * 40 not in text
+
+
 @pytest.mark.parametrize(("value", "quote"), [("No, in percent of the baseline.", "No, in percent of the baseline."),
                                              (5000, "5000"), (1.5, "1.5"), (True, "true")])
 async def test_an_answered_owner_question_is_one_owner_item(make, kit, value, quote):
