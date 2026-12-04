@@ -89,8 +89,8 @@ def _plan_steps(env, params: dict | None = None) -> dict:
 
 def test_version_status_and_changelog() -> None:
     front = _front()
-    assert front["version"] == "1.5.3" and front["status"] == "stable"
-    assert front["changelog"][-1]["version"] == "1.5.3" and str(front["changelog"][-1]["date"]) == "2026-12-04"
+    assert front["version"] == "1.5.4" and front["status"] == "stable"
+    assert front["changelog"][-1]["version"] == "1.5.4" and str(front["changelog"][-1]["date"]) == "2026-12-04"
     last = next(e for e in front["changelog"] if e["version"] == "1.5.1")
     assert last["version"] == "1.5.1" and "calibration_method_rule" in last["note"] and "`prereg`" in last["note"]
     note = next(e for e in front["changelog"] if e["version"] == "1.5.0")["note"]

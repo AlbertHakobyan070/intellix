@@ -416,7 +416,7 @@ def test_the_split_floor_gates_and_binds_its_args() -> None:
     assert _entry(spec, "features", "leak.feature_after_label")["on_fail"] == "gate"
     assert _entry(spec, "features", "leak.preprocessing_in_pipeline")["on_fail"] == "gate"
     assert {i["name"] for i in _step(spec, "split")["inputs"]} >= {"dataset", "profile", "cv_choice"}
-    assert spec["version"] == "1.5.3" and spec["changelog"][-1]["version"] == "1.5.3"
+    assert spec["version"] == "1.5.4" and spec["changelog"][-1]["version"] == "1.5.4"
     note = next(e for e in spec["changelog"] if e["version"] == "1.3.2")["note"]
     assert "purged_keys" in note and "fold form" in note
     # Revision 14 T2's floor clause: every step with a leak.temporal_split entry declares purged_keys (table.parquet)

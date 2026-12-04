@@ -57,8 +57,8 @@ BUDGETS = [
     ({}, 2880, 2400, "2.55", 117),
     ({"tune_budget_minutes": 9}, 2940, 2520, "2.55", 117),
     ({"tune_budget_minutes": 1}, 2460, 1560, "2.55", 117),
-    ({"tune": False}, 2100, 1440, "2.05", 102),
-    ({"explain": False}, 2810, 2160, "2.30", 107),
+    ({"tune": False}, 2100, 1440, "2.25", 102),
+    ({"explain": False}, 2810, 2160, "2.25", 107),
     ({"calibrate": False}, 2880, 2400, "2.55", 117),   # calibrate drops an acceptance entry only
 ]
 
@@ -225,7 +225,7 @@ def test_the_compiled_graph_splits_evaluate_into_finalize_and_score(env) -> None
 
 def test_the_stable_1_5_front_matter_numbers_bind() -> None:
     front = _front()
-    assert front["version"] == "1.5.3" and front["status"] == "stable"
+    assert front["version"] == "1.5.4" and front["status"] == "stable"
     assert front["budgets"]["T2"] == {"usd": 3.0, "wall_s": 3600}
     assert _steps()["profile"]["budget"] == {"wall_s": 120, "sandbox_cpu_s": 90}
     assert set(front["eta_priors"]) == set(_steps()) - {"cv_select", "family_select"}
@@ -233,7 +233,7 @@ def test_the_stable_1_5_front_matter_numbers_bind() -> None:
     produced = {s["id"]: {o["name"] for o in s.get("outputs") or []} for s in front["steps"]}
     assert "model" in produced["finalize"] and "metrics" in produced["score"]
     assert {p["name"] for p in front["produces"]} == {"split_spec", "model", "metrics", "model_card"}
-    assert front["changelog"][-1]["version"] == "1.5.3"
+    assert front["changelog"][-1]["version"] == "1.5.4"
 
 
 def test_the_split_step_checks_the_fingerprint_recipe_after_its_schema() -> None:

@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.5.3
+version: 1.5.4
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -180,7 +180,7 @@ steps:
       - {check: model.cv_fold_std_reported, on_fail: retry}
       - {check: model.implausible_score, on_fail: gate}
       - {check: repro.seeded, on_fail: warn}
-    budget: {usd: 0.40, tokens: 120000, wall_s: 490, tool_calls: 20, sandbox_cpu_s: 600}
+    budget: {usd: 0.30, tokens: 120000, wall_s: 490, tool_calls: 20, sandbox_cpu_s: 600}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: replan
     eta_prior: {p50_s: 240, p90_s: 700}
@@ -198,7 +198,7 @@ steps:
     acceptance:
       - {check: model.tuning_nested, on_fail: retry}
       - {check: model.beats_baseline_with_margin, args: {baseline: gradient_boosting_default, margin: corrected_se}, on_fail: warn}
-    budget: {usd: 0.50, tokens: 120000, wall_s: $params.tune_budget_minutes * 60 + 300, tool_calls: 15, sandbox_cpu_s: $params.tune_budget_minutes * 120}
+    budget: {usd: 0.30, tokens: 120000, wall_s: $params.tune_budget_minutes * 60 + 300, tool_calls: 15, sandbox_cpu_s: $params.tune_budget_minutes * 120}
     retry: {max_attempts: 1, on: [transient], fresh_context: true}
     on_exhausted: degrade:use_best_baseline
     eta_prior: {p50_s: 600, p90_s: 1500}
@@ -256,7 +256,7 @@ steps:
     acceptance:
       - {check: model.explanation_on_validation_data, on_fail: retry}
       - {check: model.correlated_features_caveat, on_fail: warn}
-    budget: {usd: 0.25, tokens: 80000, wall_s: 250, tool_calls: 10, sandbox_cpu_s: 240}
+    budget: {usd: 0.30, tokens: 80000, wall_s: 250, tool_calls: 10, sandbox_cpu_s: 240}
     retry: {max_attempts: 1, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: skip
     eta_prior: {p50_s: 120, p90_s: 360}
@@ -273,7 +273,7 @@ steps:
       - {check: report.citations_resolve, on_fail: retry}
       - {check: report.limitations_present, on_fail: retry}
       - {check: report.prereg_adherence, on_fail: gate}
-    budget: {usd: 0.20, tokens: 60000, wall_s: 180, tool_calls: 6}
+    budget: {usd: 0.45, tokens: 60000, wall_s: 180, tool_calls: 6}
     retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 90, p90_s: 240}
@@ -304,6 +304,7 @@ changelog:
   - {version: 1.5.1, date: 2026-11-30, note: "finalize can pass (live demo (c) run 5, L-167): final_choice.v1 takes the analyst charter's root `prereg` echo, which stat.prereg_followed needs on every confirmatory result.json (the template refused it, so no run could pass finalize); finalize hands the pre-registered calibration_method_rule to model.calibration_reported, which now fails a method the rule does not name for the reported pooled out-of-fold rows (`n_oof_rows`; run 5 fitted isotonic on 960 rows); ml.evaluation 1.0.2. Still stable: the C1 demo run stays the measured run"}
   - {version: 1.5.2, date: 2026-12-01, note: "live demo (c) preflight, L-167: wording only, no plan or check change. The analyst texts say how to write holdout.fingerprint (copy PREREG, never hash), the one-column typed train_keys and scored_keys, baselines and secondary as plain numbers, slices levels, the tuning scheme and inner_n_splits, the calibration rule read from PREREG locked, positive_class as the rarest class unless set, and the corrected standard error margin; ml.evaluation 1.0.3. Still stable"}
   - {version: 1.5.3, date: 2026-12-04, note: "L-168: the score step's usd cap is 0.25 (was 0.15): live demo (c) run 10 spent 0.108 on three calls and was refused the fourth call's 0.045 reservation; the steps now need 2.55, all the 2.55 V011 allows at T2"}
+  - {version: 1.5.4, date: 2026-12-04, note: "L-168: usd caps follow live demo (c) run 11 (spent: tune 0.099, baselines 0.115, explain 0.210, model_card 0.154 and refused its fourth call): tune 0.30 (was 0.50), baselines 0.30 (was 0.40), explain 0.30 (was 0.25), model_card 0.45 (was 0.20); the T2 sum stays 2.55"}
 ---
 
 # Tabular classification
