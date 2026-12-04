@@ -555,8 +555,8 @@ PROFILES = {
     "data_engineer": ["artifact.delete", "artifact.read", "artifact.write", "ask_owner", "data.api_pull", "data.fetch_url",
                       "data.sql_ddl_drop", "data.sql_read", "data.sql_write", "git.push", "image.build", "knowledge.ask",
                       "lake.drop", "lake.write_table", "sandbox.exec"],
-    "analyst": ["artifact.read", "artifact.write", "ask_owner", "knowledge.ask", "lake.write_table", "math.verify",
-                "prereg.deviate", "sandbox.exec"],
+    "analyst": ["artifact.read", "artifact.write", "ask_owner", "evidence.lookup", "knowledge.ask", "lake.write_table",
+                "math.verify", "prereg.deviate", "sandbox.exec"],  # M6 section 24 (L-168)
     "reporter": ["artifact.read", "evidence.lookup", "report.render"],
     "critic": ["artifact.read", "checks.run", "evidence.lookup", "math.verify"],
 }

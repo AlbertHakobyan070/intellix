@@ -244,7 +244,7 @@ The profiles, frozen (W0c writes them into `policy.v1.json`; M5-1 authors the sa
 | planner | `ask_owner`, `catalog.search`, `memory.search`, `noetrix.search` | no | — |
 | researcher | `argus.research`, `ask_owner`, `evidence.write`, `noetrix.chunk`, `noetrix.evidence_pack`, `noetrix.search`, `web.fetch`, `web.search` | no | — |
 | data_engineer | `artifact.delete`, `artifact.read`, `artifact.write`, `ask_owner`, `data.api_pull`, `data.fetch_url`, `data.sql_ddl_drop`, `data.sql_read`, `data.sql_write`, `git.push`, `image.build`, `knowledge.ask`, `lake.drop`, `lake.write_table`, `sandbox.exec` | yes | `acquisition`, `db_design` |
-| analyst | `artifact.read`, `artifact.write`, `ask_owner`, `knowledge.ask`, `lake.write_table`, `math.verify`, `prereg.deviate`, `sandbox.exec` | no | `eda`, `maths`, `ml`, `statistics`, `time_series`, `visualisation` |
+| analyst | `artifact.read`, `artifact.write`, `ask_owner`, `evidence.lookup` (M6 §24), `knowledge.ask`, `lake.write_table`, `math.verify`, `prereg.deviate`, `sandbox.exec` | no | `eda`, `maths`, `ml`, `statistics`, `time_series`, `visualisation` |
 | reporter | `artifact.read`, `evidence.lookup`, `report.render` | no | — |
 | critic | `artifact.read`, `checks.run`, `evidence.lookup`, `math.verify` | no | `grounding`, `plan`, `results` |
 

@@ -11,8 +11,9 @@ provenance is ``generated`` is dropped before the model is built and counted in 
 M6-2 adds the pure cores: ``QuoteIndex`` and ``quote_verified`` (§3.9), ``published_date``, ``conflict_between``, ``resolve`` and
 ``flag_conflicts`` (§3.4), ``confidence`` (§3.5), ``open_conflicts``, ``conflicts_hidden`` and ``banners_unstated`` (the grounding
 pass's checks), ``run_bundles`` (the run's bundles those checks read: every producer-stamped output of the given revisions,
-§3.6) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). Still a stub: ``register`` (``evidence.write`` and
-``evidence.lookup``, §3.7). This module never imports credibility.py (which imports ``published_date``).
+§3.6) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). ``register`` registers ``evidence.lookup`` (§3.7: one
+item of a producer-stamped bundle bound as an input of the step; L-168, C1); ``evidence.write`` is still a stub. This module
+never imports credibility.py (which imports ``published_date``).
 """
 from __future__ import annotations
 
@@ -548,9 +549,37 @@ def run_bundles(run: RunSnapshot, revisions: Collection[int]) -> tuple[Sha256Str
     return tuple(sorted({o.sha256 for a in run.attempts if a.revision in revisions for o in a.outputs if o.producer is not None}))
 
 
-# --- stubs: M6-2, later -------------------------------------------------------------------------------------------------------
+# --- evidence.lookup (§3.7); evidence.write is still a stub ---------------------------------------------------------------
 
+
+class LookupArgs(Frozen):
+    ref: str                                         # the bundle input's alias (or identity) as `# Inputs` shows it
+    item: Annotated[str, Field(pattern=ITEM_ID)]
+
+
+async def _lookup(call):  # noqa: ANN001  (tools.registry.ToolCall; imported lazily, as tools.builtin imports the runtime's peers)
+    """One item's JSON from a bundle bound as an input of the step and stamped with a producer by the runtime (so a file a cell
+    collected is never read as evidence). The egress filter shows it as ``scrub_text`` of the text under every policy (§10.4)."""
+    from ds_agents.engine.runtime import resolve_inputs
+    from ds_agents.plan.canonical import jcs
+    from ds_agents.tools.builtin import ToolError, artifact_bytes_sha
+    from ds_agents.tools.registry import ToolOutput
+    ctx, args = call.ctx, call.args
+    sha = artifact_bytes_sha(ctx, args.ref)
+    if sha not in {b.sha256 for b in resolve_inputs(ctx).values()}:
+        raise ToolError(f"{args.ref}: not an input of step {ctx.step.id}")
+    if sha not in run_bundles(ctx.run, {a.revision for a in ctx.run.attempts}):
+        raise ToolError(f"{args.ref}: not an evidence bundle of this run")
+    bundle = EvidenceBundle.model_validate_json(await ctx.blobs.get_bytes(sha))
+    item = next((i for i in bundle.items if i.id == args.item), None)
+    if item is None:
+        raise ToolError(f"{args.item}: no such item in {args.ref} ({', '.join(i.id for i in bundle.items) or 'no items'})")
+    out = item.model_dump(mode="json")
+    return ToolOutput(text=jcs(out).decode("utf-8"), data=out)
 
 
 def register(*, gate: NoetrixGate | None = None, pool: AsyncConnectionPool | None = None) -> None:
-    """Registers ``evidence.write`` and ``evidence.lookup`` when missing (M6-2; §3.7). A no-op until then."""
+    """Registers ``evidence.lookup`` when missing (§3.7). ``evidence.write`` is still a stub (M6-2, later)."""
+    from ds_agents.tools import registry as tools
+    if tools.implementation("evidence.lookup") is None:
+        tools.register(tools.ToolImpl("evidence.lookup", LookupArgs, _lookup))
