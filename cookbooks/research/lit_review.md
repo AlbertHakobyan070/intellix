@@ -1,6 +1,6 @@
 ---
 id: research.lit_review
-version: 0.1.2
+version: 0.1.3
 title: "Research brief: the literature from ARGUS and a concept from the owner's vault, in one cited report"
 area: research
 status: draft
@@ -73,6 +73,7 @@ knowledge:
 goldens:
   - goldens/compile_t2.yaml
 changelog:
+  - {version: 0.1.3, date: 2026-12-04, note: "L-168: the report step reads a bundle whole with artifact.read before citing it; the 600-char input preview ends inside the first item (live demo (d) runs 4 and 5)"}
   - {version: 0.1.2, date: 2026-12-01, note: "ADR-0020 (owner's choice): the literature question goes to the owner's vault first and to ARGUS only on a vault gap (fewer than two citable items) or a vault failure, one bundle for both routes; wording only"}
   - {version: 0.1.1, date: 2026-12-01, note: "C1 demo preflight, L-167: the report step says this brief has no ## Result (its listed headings replace it) and that every factual sentence ends with a [^id] anchor whose claim is kind fact, value null, one source evidence:<bundle sha256>:<item id>"}
   - {version: 0.1.0, date: 2026-11-30, note: "C1 demo (e), ADR-0019: one knowledge step (literature to ARGUS, a concept to the vault) and one cited report"}
@@ -100,7 +101,7 @@ A knowledge step (docs/contracts/M6.md section 2.3) is the researcher's fixed pr
 
 This brief has no `## Result`: the headings listed here replace it. Write `brief` with `## Summary`, `## What the literature says` (from `evidence_literature`), `## The concept` (from `evidence_concept`), `## Where sources disagree` (only when a bundle holds an open conflict: one sentence whose claims cite every item of it) and `## Assumptions and limitations`. The last section holds the route each bundle took, from `routes_tried`, and every warning's banner text. Unjudged ARGUS items are said to be unjudged.
 
-Read each bundle's items from the input's preview in `# Inputs`, or whole with `artifact.read` where the data policy lets the read through. Every factual sentence carries a claim anchored by `[^<id>]` at the sentence's end, citing a citable item (`quote_verified` true) as `evidence:<sha256>:<item id>`, `<sha256>` the bundle input's sha256 from `# Inputs`; the claim is of kind `fact`, value null, with that one source: `ar` items are ARGUS verified note claims, `nx` items are vault chunks re-read through `/chunks/{id}`. Never cite an `mk` item. A bundle that holds only model knowledge, or has coverage `gap`, is reported as not covered, with its banner, and is never filled.
+The input preview in `# Inputs` is cut after a few hundred characters, before any whole item, so it never shows which item says what: read a bundle whole with `artifact.read` (one call per bundle) before citing from it, and never cite an item you have not read whole. Where the data policy withholds the read, cite nothing from that bundle. Every factual sentence carries a claim anchored by `[^<id>]` at the sentence's end, citing a citable item (`quote_verified` true) as `evidence:<sha256>:<item id>`, `<sha256>` the bundle input's sha256 from `# Inputs`; the claim is of kind `fact`, value null, with that one source: `ar` items are ARGUS verified note claims, `nx` items are vault chunks re-read through `/chunks/{id}`. Never cite an `mk` item. A bundle that holds only model knowledge, or has coverage `gap`, is reported as not covered, with its banner, and is never filled.
 
 State sources' findings in words. No number from a source appears: no effect size, percentage, count or year. A number traces only to a cell (M6-D37), and `report.numbers_traced` cuts it. Name sources by their anchors; the platform renders the source list.
 
