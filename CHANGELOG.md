@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-12-05
 
 - **License:** the project is licensed under [PolyForm Noncommercial 1.0.0](LICENSE) from 2026-12-05,
   replacing MIT; commercial use needs a separate license from the author.
+- **Console:** dark by default (the lab-night theme is pinned unless you choose otherwise in Settings). Claim sources
+  read as labels (notebook, step, cell) with the full path on hover. The console says Intellix.
+- **Studio:** a night palette, new procedural bots whose poses follow the run (working, waiting for you, stuck, done),
+  floors above lift when you hover a floor, and selecting a floor opens it as a cutaway.
+- **Linux:** the first public CI run on Linux found six portability faults, all fixed: file names are capped in UTF-8
+  bytes, tests read the repository's own skill tables, an environment test asserts the guarantee rather than an exact
+  key set, and CI installs the studio engine's pinned Rust toolchain.
+- **Media:** a short ad, recorded from the live console on synthetic data, with original music; see the release page.
 
 ## 0.1.0 — 2026-12-04
 

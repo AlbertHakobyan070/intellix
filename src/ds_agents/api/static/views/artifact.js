@@ -21,7 +21,7 @@
 // - Actions: Download (the signed URL), Send to chat (POST /api/artifacts/{ref}/send), and a link to the evidence. There is
 //   no MainButton: this screen has no primary decision (MINIAPP_APP_FLOW.md section 5).
 import { ApiError, api, newKey } from "../api.js";
-import { fmtTime, h, namedState, problemPanel, renderedHtml, routeHref, skeleton, toast } from "./common.js";
+import { artLink, fmtTime, h, namedState, problemPanel, renderedHtml, routeHref, skeleton, toast } from "./common.js";
 
 // A signed URL is the api's own: this origin's /api/artifacts/ path, never another origin or scheme.
 const signed = (url) => typeof url === "string" && url.startsWith("/api/artifacts/");
@@ -241,10 +241,7 @@ function sourceLine(source, runId) {
   const li = h("li", "verify-source");
   if (source.sha256 === null) { li.append(h("span", "", "Source unresolved: no stored artifact backs this.")); return li; }
   if (source.kind === "artifact") {
-    const alias = source.ref.replace(/^art:\/\//, "");
-    const link = h("a", "", alias);
-    link.setAttribute("href", routeHref(["artifact", ...alias.split("/")]));
-    li.append(h("span", "meta", `Cell ${source.locator} of `), link);
+    li.append(artLink(source.ref, source.locator));
     li.append(source.value === null ? h("span", "meta", " (not computed)") : Object.assign(h("pre", "gate-json", JSON.stringify(source.value)),
       { title: "The cell's output" }));
   } else if (source.kind === "evidence") {

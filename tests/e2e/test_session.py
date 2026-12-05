@@ -27,8 +27,8 @@ def test_the_theme_persists_through_a_reload(stack: Stack, tab: Tab) -> None:
     # read, GET /api/me, is what a reload takes the appearance from.
     stack.seed("two_concurrent_runs")
     tab.home(stack)
-    assert theme(tab) == "lab-day" and tab.api("/api/me")["appearance"]["mode"] == "follow_telegram"
-    for name in ("lab-night", "lab-day", "lab-night"):
+    assert theme(tab) == "lab-night" and tab.api("/api/me")["appearance"]["mode"] == "pinned"    # dark by default (c35)
+    for name in ("lab-day", "lab-night", "lab-day"):
         pin(stack, name)
         assert tab.api("/api/me")["appearance"]["pinned"] == name
         tab.page.reload()

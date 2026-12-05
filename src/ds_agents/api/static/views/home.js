@@ -199,6 +199,10 @@ export async function mount(el, { params, query, signal }) {
     rows[id] = h("a", "rail-level");
     rows[id].setAttribute("href", routeHref(["studio", "floor", id]));
     rows[id].dataset.level = id;
+    // the studio's hover lift (AGENT_STUDIO.md section 17): the row lifts the floors above its level while pointed or focused
+    for (const [type, on] of [["pointerenter", id], ["focus", id], ["pointerleave", null], ["blur", null]]) {
+      rows[id].addEventListener(type, () => session.scene?.hoverLevel?.(on));
+    }
     rows[id].append(h("span", "elev", elevation), h("b", "", name),
       Object.assign(h("span", "count num"), { title: "scene.levels(): present" }));
     railLevels.append(rows[id]);

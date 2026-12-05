@@ -28,7 +28,7 @@
 //   the other chips. None covers an earlier one or a shown agent's figure (its own tag excepted): it slides along its
 //   row, a callout or a named tag tries the rows near it, a station chip the row above under its level's ceiling; else
 //   it hides (a chip keeps its button, a tag its pip). Level chip: ▽, badge, name (980 px wide, or the focused level),
-//   count, bell and circle-x badges. Agent tag: pip and state icon ("…" thinking, "!" waiting_owner, edged by state),
+//   count, bell and circle-x badges. Agent tag: pip and state icon with its bubble (section 17; edged by state),
 //   named in 2D and on the focused level at the floor and agent stops. Callouts (3 under 980 px, else 6: waiting_owner,
 //   blocked, focused, working by since; at a 3D floor or agent stop its level's agents only) sit over their pip, the
 //   leader as tail. Station chips carry section 4.2's words; "+n" marks overflow; "±0.00" the datum. Under 400 px tall: marks and pips only.
@@ -37,13 +37,15 @@
 //   motion, and at low (no glide there, so no opening: the low tier's named degradation, in info().tier). A label or tap
 //   above the cut is off, and another level's agent below it keeps its button with no visible part.
 // - Colours are the theme's tokens (gl.js's TOKENS and FALLBACK), read again on each data-theme change, with --scene-night.
+// - AGENT_STUDIO.md section 17: the hover's lift (pointer, level mark, its focus and arrows, hoverLevel(); labels, taps
+//   and levelAt follow it; a tap on the building picks its level), the bots posed at now() from state and since.
 
 import { AGENT, ANCHOR, ARENA, EVENT, FAMILY, LEVEL, OUT, STATION, TIER } from "../engine/abi.js";
 import { BUILDING as B, DESKS, LEVEL_H, STATIONS } from "../engine/layout.js";
 import { Encoder, timeMs } from "../engine/encode.js";
 import { createFlat, fromCamera, frontFit } from "./flat.js";
-import { loadBots } from "./bots.js";
 import { createGl, FALLBACK, TOKENS } from "./gl.js";
+import { levelUnder, liftGap, liftTargets, spring } from "./lift.js";
 
 const QUALITY = ["auto", ...TIER];
 const STOPS = ["building", "floor", "agent"];
@@ -82,6 +84,8 @@ const DATUM = [B.dims.x + 2 * B.dims.step + 0.4, 0, B.depth];  // the datum line
 const ALERT_STATES = ["waiting_owner", "blocked"];  // the attention the building's overview still shows
 const [NEAR, ICONS, NOTES] = [1.5, 2.5, 2];  // the zoom scales where the building names, shows station icons; notes
 const LIFT = 3;  // u: how far the first level over a floor stop rises as it opens (each next one half a level more)
+const SPRING = 16;  // rad/s
+const BUBBLE = { waiting_owner: "Needs you", blocked: "Stuck", done: "Done", thinking: "…" };
 
 /** What the scene labels at a stop ("building" | "floor" | "agent") and zoom scale, and nothing else: the same view gets
  *  the same labels whatever gesture led there (the owner, 2026-11-20). marks: "short" (the badge alone), "auto" (named
@@ -210,7 +214,15 @@ class Studio {
     this.levelCounts = new Float32Array(3 * LEVEL.length);
     this.feet = new Float32Array(AGENT.length);  // each agent's foot y, from the engine's body matrix
     this.clipNow = null;  // the cut gl.js draws (null: none)
-    this.botsLive = false;  // a bot's clip runs: frames continue at 30 fps (bots.js)
+    this.botsLive = false;  // the bots breathe: 30 fps
+    this.sinces = new Float64Array(AGENT.length);  // in the scene's ms
+    this.offs = new Float32Array(ANCHOR.count);  // place()'s own y offsets, px
+    this.hoverWant = -1;
+    this.hoverBy = null;
+    this.rise = new Float32Array(LEVEL.length);  // u, and the springs' velocities
+    this.riseV = new Float32Array(LEVEL.length);
+    this.lifting = false;
+    this.lastStamp = null;
     this.off = [];
     this.tick = (stamp) => this.frame(stamp);
 
@@ -254,6 +266,7 @@ class Studio {
     this.listen(this.root, "pointermove", (e) => this.move(e));
     this.listen(this.root, "pointerup", (e) => this.up(e));
     this.listen(this.root, "pointercancel", () => { this.drag = null; });
+    this.listen(this.root, "pointerleave", () => this.hover(-1, "pointer"));
     const sdk = window.Telegram?.WebApp;
     if (sdk && typeof sdk.onEvent === "function") {
       const deactivated = () => { this.inactive = true; };
@@ -280,9 +293,8 @@ class Studio {
     if (page.engine && page.engine.degraded) page.engine = null;
     const gl2 = typeof WebGL2RenderingContext !== "undefined";
     const wants3d = this.tier !== "2d" && gl2;
-    const [three, bots, loaded] = await Promise.all([
+    const [three, loaded] = await Promise.all([
       wants3d ? import("./three.js").catch((err) => ({ failed: err })) : null,
-      wants3d && this.tier !== "low" ? loadBots() : null,  // the low tier keeps the procedural figures
       page.engine ? { engine: page.engine, degraded: null } : import("../engine/engine.js").then((m) => m.loadEngine(),
         (err) => ({ engine: null, degraded: { code: ERROR, message: "engine.js could not be loaded: " + why(err) } })),
     ]);
@@ -311,12 +323,7 @@ class Studio {
       Object.assign(page, { canvas, lost: false });
     }
     this.three = three;
-    this.gl = createGl(three, page.renderer, this.tier, { bots: bots && bots.asset, reduced: this.reduced });
-    if (bots && bots.degraded) {  // a named degradation that keeps the 3D tier: the procedural figures are drawn
-      this.degraded = bots.degraded.code;
-      this.banner.textContent = `${bots.degraded.code}: ${bots.degraded.message}; the procedural figures are drawn`;
-      show(this.banner, true);
-    }
+    this.gl = createGl(three, page.renderer, this.tier, { reduced: this.reduced });
     this.gl.size(this.w, this.h);
     this.gl.stations(this.data.stations, this.data.agents);
     const canvas = css(page.canvas, { ...ABS, width: "100%", height: "100%", display: "block", opacity: "0",
@@ -403,8 +410,17 @@ class Studio {
     d.at = delta.at;
   }
 
+  sinced() {
+    const epoch = this.encoder ? this.encoder.epoch : 0;
+    AGENT.forEach((id, a) => {
+      const p = this.data.agents.get(id);
+      this.sinces[a] = p ? timeMs(p.since) - epoch : -1e12;
+    });
+  }
+
   changed() {
     this.hasData = true;
+    this.sinced();
     this.flat.setLedger(this.data.stations.get("ledger"));
     if (this.gl) this.gl.stations(this.data.stations, this.data.agents);
     this.relabel();
@@ -447,7 +463,7 @@ class Studio {
   frame(stamp) {
     this.raf = 0;
     if (this.paused()) return;
-    const cap = this.tier === "low" || ((this.looping || this.botsLive) && !this.glide) ? 1000 / 30 : 0;
+    const cap = this.tier === "low" || ((this.looping || this.botsLive) && !this.glide && !this.lifting) ? 1000 / 30 : 0;
     if (stamp - this.last < cap - 2) {
       this.raf = requestAnimationFrame(this.tick);
       return;
@@ -470,7 +486,9 @@ class Studio {
       for (let i = 0; i < AGENT.length; i += 1) this.feet[i] = out[FAMILY[0].matrices + 16 * i + 13] - 0.47;
       if (dirty & CAMERA) anchors = this.drawn(out, anchors, stamp);
       this.cutAt();
-      this.gl.frame(out, dirty, this.zoomCam());
+      this.lifted(stamp);
+      this.gl.lift(this.rise, this.hoverWant);
+      this.gl.frame(out, dirty, this.zoomCam(), this.clock());
       ({ calls: this.drawCalls, triangles: this.triangles } = this.gl.render(this.roster));
       this.botsLive = this.gl.animating();  // the roster's tiles draw the same bots: their clips run there too
     }
@@ -478,7 +496,7 @@ class Studio {
       this.levelCounts.set(out.subarray(OUT.levels, OUT.levels + 3 * LEVEL.length));
       this.marks();  // before the placing: a mark's "blocked" chip is its width
     }
-    if (dirty & (ANCHORS | LIGHTS)) this.place(anchors);
+    if (dirty & (ANCHORS | LIGHTS) || this.lifting) this.place(anchors);
     this.frames += 1;
     if (this.tier !== "2d") this.measured(started);
     const moves = [];
@@ -489,8 +507,45 @@ class Studio {
       }
     }
     this.looping = (bits & LOOPING) !== 0;
-    if (bits >>> 31 || this.glide || this.botsLive) this.raf = requestAnimationFrame(this.tick);
+    if (bits >>> 31 || this.glide || this.botsLive || this.lifting) this.raf = requestAnimationFrame(this.tick);
     if (this.onEvent) for (const move of moves) this.onEvent(move);
+  }
+
+  clock() {
+    return { t: this.now(), since: (a) => this.sinces[a] };
+  }
+
+  /** The hover's lift: each level's spring (a cut: reduced motion, a move, another stop); true while one moves. */
+  lifted(stamp) {
+    const dt = this.lastStamp === null ? 0 : Math.min(0.05, (stamp - this.lastStamp) / 1000);
+    this.lastStamp = stamp;
+    const on = this.stop.kind === "building" && !this.glide && this.tier !== "2d" && this.hoverWant >= 0;
+    const v = this.cam;
+    const gap = on ? liftGap(-v[6], -v[10], B.depth, LEVEL_H) : 0;
+    const want = liftTargets(on ? this.hoverWant : -1, gap, LEVEL.length);
+    let moving = false;
+    for (let l = 0; l < LEVEL.length; l += 1) {
+      if (this.reduced || this.glide || this.stop.kind !== "building") [this.rise[l], this.riseV[l]] = [want[l], 0];
+      else [this.rise[l], this.riseV[l]] = spring(this.rise[l], this.riseV[l], want[l], dt, SPRING);
+      if (Math.abs(this.rise[l] - want[l]) < 2e-3 && Math.abs(this.riseV[l]) < 2e-2) [this.rise[l], this.riseV[l]] = [want[l], 0];
+      else moving = true;
+    }
+    const was = this.lifting;
+    this.lifting = moving;
+    return moving || was;
+  }
+
+  /** Hover level l (-1: none) from `by`; a pointer's hover never clears a mark's or the API's. */
+  hover(l, by) {
+    if (l < 0 && by !== this.hoverBy && this.hoverBy !== null) return;
+    const next = l >= 0 && this.stop.kind === "building" ? l : -1;
+    this.hoverBy = next >= 0 ? by : null;
+    if (next === this.hoverWant) return;
+    this.hoverWant = next;
+    this.marksEl.forEach((b) => restyle(b.firstChild, "border-color", LEVEL.indexOf(b.dataset.level) === next
+      ? "var(--ink)" : "var(--line)"));
+    this.lifting = true;
+    this.wake(ANCHORS);
   }
 
   /** The camera gl.js draws (this.cam) and the labels' anchors: the engine's, but during a move between stops eased over
@@ -541,9 +596,11 @@ class Studio {
     if (this.tier === "2d" || !this.gl || this.firstFrameMs === null) return;
     if (this.reduced || this.tier === "low") page.canvas.animate([{ opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], DIP_MS);
     else if (this.zm.s === 1) this.glide = { from: this.cam.slice(), anchors: this.anchors.slice(), start: null };
-    else {  // zoomed: from the view the owner sees (V is reset after)
-      this.glide = { from: this.zoomCam().slice(), anchors: this.vis.slice(), start: null };
-      this.anchors.set(this.vis);
+    else {  // zoomed: from the view the owner sees (V is reset after), less place()'s own offsets
+      const a = this.vis.slice();
+      for (let i = 0; i < ANCHOR.count; i += 1) a[3 * i + 1] -= this.offs[i];
+      this.glide = { from: this.zoomCam().slice(), anchors: a, start: null };
+      this.anchors.set(a);
     }
     if (this.glide) this.glide.clip = this.clipNow ?? NO_CUT;
   }
@@ -611,7 +668,7 @@ class Studio {
     else this.place(this.anchors);
     // a stale scene's loop is frozen: the zoom redraws the camera once, from the engine's last frame
     if (this.stale && this.gl && this.engine && this.firstFrameMs !== null && !this.disposed) {
-      this.gl.frame(this.engine.out(), CAMERA, this.zoomCam());
+      this.gl.frame(this.engine.out(), CAMERA, this.zoomCam(), this.clock());
       this.gl.render(this.roster);
     }
     this.wake(ALL);
@@ -652,8 +709,8 @@ class Studio {
       if (p && p[0] > right) p = meet(0, right);
     }
     if (!p || p[0] < -0.2 || p[0] > right + 1e-3 || p[2] < -1e-3 || p[2] > depth + 1e-3) return null;
-    if (p[1] < -0.3 || p[1] > B.roof_y) return null;
-    return LEVEL[Math.min(LEVEL.length - 1, Math.floor((p[1] + 0.3) / LEVEL_H))];
+    const l = levelUnder(p[1], this.rise, LEVEL_H);
+    return l < 0 || p[1] > B.roof_y + this.rise[LEVEL.length - 1] ? null : LEVEL[l];
   }
 
   /** The datum's right end in stage px (the drawn camera; 2D's fit). */
@@ -693,6 +750,13 @@ class Studio {
 
   move(e) {
     const d = this.drag;
+    if (!d && e.pointerType !== "touch" && !e.buttons) {  // a hovering pointer: the level under it (a mark's own level)
+      const mark = e.target.closest && e.target.closest("button[data-level]");
+      if (mark) return this.hover(LEVEL.indexOf(mark.dataset.level), "pointer");
+      const r = this.root.getBoundingClientRect();
+      const level = this.firstFrameMs === null ? null : this.levelAt(e.clientX - r.left, e.clientY - r.top);
+      return this.hover(level === null ? -1 : LEVEL.indexOf(level), "pointer");
+    }
     if (!d || e.pointerId !== d.id) return;
     const dx = e.clientX - d.x;
     if (!d.moved && Math.abs(dx) > DRAG_PX) {
@@ -723,6 +787,10 @@ class Studio {
       });
     }
     if (best) this.pick(best.kind, best.id);
+    else if (this.stop.kind === "building" && this.tier !== "2d" && this.firstFrameMs !== null) {  // the floor itself
+      const level = this.levelAt(x, y);
+      if (level !== null) this.pick("level", level);
+    }
   }
 
   pick(kind, id) {
@@ -781,6 +849,15 @@ class Studio {
         make("span", { color: "var(--ink-dim)" }));
       b.append(chip, count("bell", "var(--status-warning)"), count("circle-x", "var(--status-critical)"));
       this.listen(b, "click", () => this.pick("level", level));
+      this.listen(b, "focus", () => this.hover(l, "mark"));
+      this.listen(b, "blur", () => this.hover(-1, "mark"));
+      this.listen(b, "keydown", (e) => {  // the arrows move along the marks (up the building for up); Enter is the click
+        const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const next = this.marksEl.find((m) => m.dataset.level === LEVEL[Math.max(0, Math.min(LEVEL.length - 1, l + step))]);
+        if (next) next.focus();
+      });
       return b;
     });
     this.stationsEl = STATION.map((id) => {
@@ -840,8 +917,9 @@ class Studio {
         badge.dataset.badge = icon;
         const glyphEl = document.createElement("i");
         glyphEl.dataset.icon = icon;
-        // thinking: a "…" (4.5); waiting_owner: a "!" beside the bell
-        badge.replaceChildren(...(icon ? [glyphEl, { thinking: "…", waiting_owner: "!" }[state] || ""] : []));
+        const word = document.createElement("span");  // the bubble's word (section 17); tag() hides it by the state word
+        word.dataset.bubble = word.textContent = BUBBLE[state] || "";
+        badge.replaceChildren(...(icon ? [glyphEl, word] : []));
         if (icon && window.UI && typeof window.UI.init === "function") window.UI.init(badge);
       }
       chip.textContent = word;
@@ -930,13 +1008,13 @@ class Studio {
     const counts = this.levels();
     const compact = this.compact();
     const [wide, focus, d] = [this.w >= WIDE, this.focus(), this.tiers()];
-    const short = d.marks === "short";  // the overview: the badge, and a waiting or blocked badge when not zero
+    const short = d.marks === "short" && !wide;  // the phone's overview: the badge (wide: the named floor chips)
     this.marksEl.forEach((b, k) => {
       const row = counts[k];
       const l = LEVEL.indexOf(row.level);
       const [chip, waiting, blocked] = b.children;
-      const named = !compact && (d.marks === "named" || (d.marks === "auto" && (wide || l === focus)));
-      const key = `${row.present} ${row.waiting} ${row.blocked} ${compact} ${named} ${short} ${d.count}`;
+      const named = !compact && (d.marks === "named" || (d.marks !== "named" && (wide || l === focus)));
+      const key = `${row.present} ${row.waiting} ${row.blocked} ${compact} ${named} ${short} ${d.count || wide}`;
       if (MARKED.get(b) === key) return;  // unchanged: no write, no layout (no attribute: axe's selectors stay stable)
       this.sizes.delete(b);
       MARKED.set(b, key);
@@ -945,7 +1023,7 @@ class Studio {
       blocked.lastElementChild.dataset.n = String(row.blocked);
       show(chip.firstElementChild, !short);
       show(chip.children[2], named);
-      show(chip.lastElementChild, !compact && d.count);
+      show(chip.lastElementChild, !compact && (d.count || wide));  // the overview counts when wide (the floor chips)
       show(waiting, !compact && row.waiting > 0);
       show(blocked, !compact && row.blocked > 0);
       b.setAttribute("aria-label", `${MARK[l]} ${row.level.toUpperCase()}: ${row.present} here, ${row.waiting} waiting for you,`
@@ -976,6 +1054,8 @@ class Studio {
     show(badge, icon && !compact);
     show(name, named && !compact && !small);
     show(chip, named && busy && !compact && !small && worded);  // the state word: floor, agent
+    const bubble = badge.querySelector("[data-bubble]");
+    if (bubble) show(bubble, !(named && busy && !small && worded));
   }
 
   /** Agent i's level: its foot's, rounded. */
@@ -1015,8 +1095,12 @@ class Studio {
     const high = (i) => (i < ANCHOR.stations ? this.feet[i] + 2.05 : i < ANCHOR.levels ? STATIONS[i - ANCHOR.stations].anchor[1]
       : i < ANCHOR.runs ? (i - ANCHOR.levels) * LEVEL_H + 0.5 : i < ANCHOR.callouts ? B.roof_y + 0.6
         : this.feet[i - ANCHOR.callouts] + 2.6);
+    const cv = this.cam;  // px per world-vertical unit of the drawn camera (0 before its first frame, and in 2D)
+    const lp = this.tier === "2d" ? 0 : cv[21] * cv[5] * this.h / 2;
+    const up = (h) => (lp ? this.rise[Math.max(0, Math.min(LEVEL.length - 1, Math.floor((h + 0.3) / LEVEL_H)))] * lp : 0);
     for (let i = 0; i < ANCHOR.count; i += 1) {
-      const [x, y] = [s * a[3 * i] + ox, s * a[3 * i + 1] + oy];
+      this.offs[i] = -up(high(i));
+      const [x, y] = [s * a[3 * i] + ox, s * (a[3 * i + 1] + this.offs[i]) + oy];
       v.set([x, y, a[3 * i + 2] > 0 && inside(x, y) && !above(high(i)) ? 1 : 0], 3 * i);
     }
     const at = (i) => [v[3 * i], v[3 * i + 1], v[3 * i + 2] > 0];
@@ -1049,7 +1133,8 @@ class Studio {
       this.tag(el, compact, false, named, d.tags === "focus");
       // the floor and agent stops tag their level's agents only: another level's drawn agent keeps its button, untagged
       return label(el, on, ([W, H, C]) => ({ l: x - PIP / 2, t: y - C / 2, w: W - TAG_PAD - 6, h: C, ex: TAG_PAD,
-        ey: (H - C) / 2 }), { keep: true, rows: named && !compact, agent: true, named, self: i, fig: on,
+        ey: (H - C) / 2 }), { keep: true, rows: (named || Boolean(BUBBLE[(this.data.agents.get(AGENT[i]) || {}).state]))
+        && !compact, agent: true, named, self: i, fig: on,
         ghost: (focus !== null && this.levelOf(i) !== focus) || quiet(i) });
     });
     // each drawn agent's figure, from under its pip (the anchor is the foot + 2.05 u) to its foot, 0.76 u wide
@@ -1319,6 +1404,7 @@ class Studio {
         const same = self.stop.kind === kind && self.stop.idx === idx && self.orbit === 0;  // no move, so no cut
         self.stop = { kind, id: ids ? id : null, idx };
         self.orbit = 0;
+        if (kind !== "building") self.hover(-1, self.hoverBy);  // a stop's cut replaces the hover's lift
         if (!same || self.zm.s !== 1) self.cut();  // from the drawn view, so before the lens resets
         self.zm = { s: 1, x: 0, y: 0 };  // a stop change is a camera move: the lens resets
         self.setFit(self.fit);
@@ -1382,6 +1468,11 @@ class Studio {
       }),
       detach: live(() => self.root.remove()),
       levels: () => self.levels(),
+      /** Hover a level (the LEVELS rail's row; null: none): the levels above it lift at the building stop. */
+      hoverLevel: live((level) => {
+        if (level !== null && !LEVEL.includes(level)) throw new TypeError("hoverLevel takes a level or null");
+        self.hover(level === null ? -1 : LEVEL.indexOf(level), "api");
+      }),
       info: () => ({ contexts: page.renderer && !page.lost ? 1 : 0, drawCalls: self.drawCalls, triangles: self.triangles,
         tier: self.tier, frames: self.frames, firstFrameMs: self.firstFrameMs,
         zoom: { scale: self.zm.s, x: self.zm.x, y: self.zm.y } }),

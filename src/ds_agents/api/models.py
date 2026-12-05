@@ -91,10 +91,10 @@ class SessionOut(Frozen):
 
 
 class Appearance(Frozen):                    # core.settings "console.appearance"; these defaults when absent
-    mode: Literal["follow_telegram", "pinned"] = "follow_telegram"
+    mode: Literal["follow_telegram", "pinned"] = "pinned"   # dark by default (owner, 2026-12-05; M7 §33.5)
     light: ThemeId = "lab-day"
     dark: ThemeId = "lab-night"
-    pinned: ThemeId | None = None
+    pinned: ThemeId | None = "lab-night"
     studio_quality: Literal["auto", "high", "medium", "low", "2d"] = "auto"
 
 

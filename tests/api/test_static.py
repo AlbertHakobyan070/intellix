@@ -568,7 +568,7 @@ def test_the_top_bar_and_the_library_of_section_30_3():
     ids = {fields.get("id") for _, fields in tags}
     assert {"topbar", *TOP_BAR, "library", "view", "who", "main"} <= ids
     assert not ids & {"nav", "crumbs"} and not re.search(r'class="[^"]*\b(?:rail|crumbs|mark-word)\b', text)
-    assert ("img", {"class": "brand-mark", "src": "/static/brand/mark.svg", "alt": "DS Agents", "width": "28",
+    assert ("img", {"class": "brand-mark", "src": "/static/brand/mark.svg", "alt": "Intellix", "width": "28",
                     "height": "28"}) in tags
     library = re.search(r'<nav class="library" id="library" aria-label="Library" hidden>(.*?)</nav>', text, re.S)
     assert library is not None

@@ -38,6 +38,8 @@ def test_existing_steps_are_kept_in_order():
     assert [s["run"] for s in JOB["steps"] if "run" in s] == [
         "uv sync --extra dev --extra checks",      # checks: the stats pack's tests import scipy (L-130)
         "uv run ruff check src tests prototypes scripts",
+        # the studio engine's pinned toolchain, as the default: build_engine strips RUSTUP_TOOLCHAIN from cargo's environment
+        "rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown\nrustup default 1.100.0\n",
         "uv run pytest -q",
     ]
 

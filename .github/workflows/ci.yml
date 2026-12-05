@@ -25,15 +25,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dsa_home"
           ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dsa_home/app"
           echo "DS_AGENTS_HOME=$RUNNER_TEMP/dsa_home" >> "$GITHUB_ENV"
-      # The three known macOS/arm64 deviations, which pass on the PC (L-154): an arm64 float oracle and two light_web
-      # child-process cases (macOS adds __CF_USER_TEXT_ENCODING and LC_CTYPE to a child's environment).
+      # The two known macOS/arm64 deviations, which pass on the PC (L-154): an arm64 float oracle and a light_web real-child
+      # decode case.
       # `caffeinate -is` holds off idle and system sleep for the step only: the Mac's sleep timer is 1 minute, and three runs on
       # 2026-12-04 lost the runner when it slept mid-pytest (L-169). No Mac setting is changed.
       - run: >-
           caffeinate -is uv run pytest -q -m "not live and not kernel and not posix and not ui and not e2e and not pg"
           --deselect tests/content/test_wave1.py::test_trap_3_fixtures_equal_the_oracle_and_the_check_scores_the_pair
           --deselect tests/knowledge/test_light_web.py::test_a_real_child_decodes_text_with_replacement
-          --deselect tests/knowledge/test_light_web.py::test_the_child_sees_no_planted_secret
       # The regression gate (ADR-0019 C1 item 3): every cookbook's goldens, three hash-seeded compile rounds, the injection files
       # and the hermetic trap recall. No Postgres here: replay_goldens is reported `not_run(pg_unavailable)` in the output, never a
       # pass (docs/contracts/M8.md 21.2 item 1); every other gate failing fails the job.
@@ -67,6 +66,12 @@ jobs:
       # checks too: M5-2's tests/checks/test_platform_method.py runs the stats skill pack's own tests, which import scipy (L-130)
       - run: uv sync --extra dev --extra checks
       - run: uv run ruff check src tests prototypes scripts
+      # The studio engine's pinned toolchain (scripts/studio/build_engine.py RUSTC, CARGO; the runner's stable is newer):
+      # tests/studio/test_engine_cargo.py runs its Rust tests and rebuilds the committed module byte for byte with it. The default,
+      # not RUSTUP_TOOLCHAIN: the recipe strips every RUST* variable from cargo's environment.
+      - run: |
+          rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.100.0
       - run: uv run pytest -q
         env:
           DSA_TEST_PG_URL: postgresql://postgres@localhost:5432/postgres

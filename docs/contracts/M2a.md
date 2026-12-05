@@ -847,7 +847,8 @@ dict[str, CallbackHandler]` maps a namespace to its handler; M2a registers `run`
   letter or digit, `.`, `-`, `_` or space becomes `_`; runs of `_` collapse; leading dots and spaces and trailing dots
   and spaces are stripped; Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, any case,
   with or without an extension) get a leading `_`; at most 120 characters, keeping the extension (at most 16
-  characters); empty → `file`. A photo is named `photo_{file_unique_id}.jpg`.
+  characters); empty → `file`. *Erratum (c34, L-172):* also at most 234 UTF-8 bytes, cut on a whole character, so
+  `<message_id>_<safe_name>` fits Linux's 255-byte name limit for any 64-bit message id. A photo is named `photo_{file_unique_id}.jpg`.
 - The `ingest` row: `Ingest(inbox_path="<yyyy-mm-dd>/<message_id>_<safe_name>", file_name=<original or photo name>,
   size_bytes, sha256, media_type=<mime_type or "image/jpeg">, tg_file_unique_id, caption=<caption or "">, reply_to)`.
 - Reply: `📥 Saved to the inbox: {inbox_path} ({size}, sha256 {first 12 hex}…). Attaching inbox files to a project is

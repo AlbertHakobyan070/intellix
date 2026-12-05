@@ -65,10 +65,10 @@ SettableKey = Literal["console.appearance", "budget.daily_usd", "budget.monthly_
 
 
 class Appearance(Frozen):                    # api.models.Appearance's copy
-    mode: Literal["follow_telegram", "pinned"] = "follow_telegram"
+    mode: Literal["follow_telegram", "pinned"] = "pinned"   # dark by default (owner, 2026-12-05; M7 §33.5)
     light: ThemeId = "lab-day"
     dark: ThemeId = "lab-night"
-    pinned: ThemeId | None = None
+    pinned: ThemeId | None = "lab-night"
     studio_quality: Literal["auto", "high", "medium", "low", "2d"] = "auto"
 
 

@@ -103,8 +103,8 @@ the reference's own look, §10). No ledger paper, no Fraunces, no nine-screen ra
 ### 3.2 Themes and tokens
 
 Two new themes in a new `static/lab.css`, loaded after the kit's `tokens.css`. The kit's files are not edited (they are
-hash-checked against `MANIFEST.json`, `tests/api/test_static.py:66`). `lab-night` is the default for a dark client and
-`lab-day` for a light one (`Appearance` defaults, Revision 12 §30.3); `ledger`, `dark` and the ten Noetrix themes stay
+hash-checked against `MANIFEST.json`, `tests/api/test_static.py:66`). `lab-night` is the default, pinned for every client since 2026-12-05 (M7 §33.5; before, it was the default for a
+dark client and `lab-day` for a light one, Revision 12 §30.3); `ledger`, `dark` and the ten Noetrix themes stay
 selectable in Settings. `ThemeId`'s pattern (`api/models.py:44`) already accepts both names.
 
 | Token | lab-night | lab-day | Contrast (WCAG, computed 2026-11-19) |

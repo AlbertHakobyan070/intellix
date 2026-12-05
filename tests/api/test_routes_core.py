@@ -193,7 +193,7 @@ async def test_me_carries_the_upload_limit_and_local_is_false_for_a_telegram_ses
     assert status == 200 and me.local is False                       # a local request, but a Telegram session (S3-4)
     assert (me.user_id, me.upload_max_bytes, me.public_url) == (OWNER_ID, 12345, "https://console.example.invalid")
     assert me.session_expires_at == NOW + timedelta(hours=1) and me.version
-    assert me.appearance.model_dump() == {"mode": "follow_telegram", "light": "lab-day", "dark": "lab-night", "pinned": None,
+    assert me.appearance.model_dump() == {"mode": "pinned", "light": "lab-day", "dark": "lab-night", "pinned": "lab-night",
                                           "studio_quality": "auto"}
 
 

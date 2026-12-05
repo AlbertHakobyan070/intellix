@@ -77,7 +77,7 @@ let abort = null;                  // the mounted view's signal
 let cleanup = null;                // the mounted view's cleanup
 
 // ---- themes (section 6.4) ------------------------------------------------------------------------------------------
-let appearance = { mode: "follow_telegram", light: "lab-day", dark: "lab-night", pinned: null };   // models.Appearance's defaults
+let appearance = { mode: "pinned", light: "lab-day", dark: "lab-night", pinned: "lab-night" };   // models.Appearance's defaults: dark (c35)
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
@@ -342,7 +342,7 @@ async function boot() {
   }
   appearance = me.appearance;
   applyTheme();
-  document.getElementById("who").textContent = `DS Agents ${me.version}${me.local ? ", local session" : ""}`;
+  document.getElementById("who").textContent = `Intellix ${me.version}${me.local ? ", local session" : ""}`;
   settingsButton();
   ready = true;
   await route();

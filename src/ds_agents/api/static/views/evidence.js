@@ -11,7 +11,7 @@
 // - An item whose provenance is "generated" never shows (Noetrix `generated` text is never evidence); a strip counts them.
 // - No MainButton: this screen decides nothing (MINIAPP_APP_FLOW.md section 5).
 import { api } from "../api.js";
-import { fmtTime, h, namedState, routeHref } from "./common.js";
+import { artLink, fmtTime, h, namedState, routeHref } from "./common.js";
 
 const COVERAGE = { covered: "good", partial: "warning", gap: "critical" };
 const CONFIDENCE = { high: "good", medium: "warning", low: "critical" };
@@ -43,10 +43,7 @@ function locator(item) {
   for (const [key, value] of Object.entries(item.locator)) {
     const dd = h("dd");
     if (key === "alias" && typeof value === "string") {
-      const link = h("a", "", value);
-      const alias = value.replace(/^art:\/\//, "");
-      link.setAttribute("href", routeHref(["artifact", ...alias.split("/")]));
-      dd.append(link);
+      dd.append(artLink(value));
     } else dd.textContent = show(value);
     dl.append(h("dt", "", key.replaceAll("_", " ")), dd);
   }

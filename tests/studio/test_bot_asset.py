@@ -4,7 +4,9 @@
   README.md's sums equal the files and name the source GLB's sha256; LICENSE is CC0 1.0 with the author's attribution; bot.json
   holds exactly the seven clips the scene uses; every typed array lies inside bot.bin, bot.bin's sha256 is bot.json's, every
   skin index is under the bone count, every vertex's weights sum to 1, every triangle index is a vertex, the bones are parent
-  first and uniquely named; `scene/bots.js` fetches this folder; the recipe refuses a file that is not the pinned GLB.
+  first and uniquely named; the recipe refuses a file that is not the pinned GLB. Since 2026-12-05 (AGENT_STUDIO.md section
+  17) the scene draws its own procedural bots: no studio module reads this folder; it stays committed only until
+  tests/api/test_static.py stops requiring a bot.bin, then it is retired with this module.
 - With `DSA_BOT_GLB` (three.js r186's RobotExpressive.glb): a rebuild by `scripts/studio/build_bot.py` is byte-identical,
   twice over; skipped with that reason otherwise.
 """
@@ -108,9 +110,9 @@ def test_the_bones_are_parent_first_and_uniquely_named():
     assert len(set(sane)) == len(sane)
 
 
-def test_bots_js_fetches_this_folder():
-    text = (STUDIO / "scene" / "bots.js").read_text(encoding="utf-8")
-    assert f'"../vendor/{FOLDER.name}/"' in text
+def test_no_studio_module_reads_this_folder_any_more():
+    readers = [p.name for p in STUDIO.rglob("*.js") if "vendor" not in p.parts and "bot@" in p.read_text(encoding="utf-8")]
+    assert readers == []
 
 
 def test_the_recipe_refuses_a_file_that_is_not_the_pinned_glb(tmp_path):
