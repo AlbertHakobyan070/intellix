@@ -453,10 +453,14 @@ async def test_a_real_child_decodes_text_with_replacement():
 
 async def test_the_child_sees_no_planted_secret(monkeypatch):
     monkeypatch.setenv("DSA_TEST_SECRET", "s3kret")
-    code = "import os,sys,json;sys.stdout.write(json.dumps({'text': ','.join(os.environ), 'title': None, 'published': None}))"
+    code = ("import os,sys,json;"
+            "sys.stdout.write(json.dumps({'text': json.dumps(dict(os.environ)), 'title': None, 'published': None}))")
     monkeypatch.setattr(_extract, "_argv", lambda kind: [sys.executable, "-c", code])
     out = await _extract.extract_text(b"", "text")
-    assert "DSA_TEST_SECRET" not in out.text and set(out.text.split(",")) <= {"PATH", "SYSTEMROOT"}
+    # beyond extract_env's keys, only what the child's own runtime sets: LC_CTYPE by CPython's C-locale coercion (PEP 538; an
+    # empty environment is the C locale on Linux and macOS) and __CF_USER_TEXT_ENCODING by macOS's CoreFoundation
+    assert "s3kret" not in out.text and "DSA_TEST_SECRET" not in out.text
+    assert set(json.loads(out.text)) <= {"PATH", "SYSTEMROOT", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"}
 
 
 def child(monkeypatch, code: str) -> None:

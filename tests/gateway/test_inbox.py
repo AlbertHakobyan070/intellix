@@ -83,6 +83,14 @@ def test_a_long_name_is_cut_to_120_characters_keeping_its_extension():
     assert len(out) == 120 and out.endswith(".parquet")
 
 
+@pytest.mark.parametrize("raw", ["表" * 251 + ".csv", "表" * 300 + ".表格表格", "𠀀" * 300 + ".csv", "é" * 119 + "表" * 5])
+def test_a_long_multibyte_name_fits_linux_name_max_in_bytes_with_the_inbox_prefix(raw):
+    out = safe_name(raw)                                   # Linux counts NAME_MAX (255) in bytes, NTFS in UTF-16 units
+    assert len(f"{2**64 - 1}_{out}".encode()) <= 255 and len(out) <= 120
+    assert out == unicodedata.normalize("NFC", out) and raw.startswith(out.rsplit(".", 1)[0])   # a whole-character prefix
+    assert "." not in raw or out.endswith(raw[raw.rfind("."):])                                 # the extension is kept
+
+
 def test_a_very_long_extension_is_not_kept():
     out = safe_name("name." + "e" * 200)
     assert len(out) <= 120

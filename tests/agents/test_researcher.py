@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,7 +24,7 @@ from ds_agents import cli_replay, knowledge, llm
 from ds_agents.agents.researcher import Researcher
 from ds_agents.engine import runtime
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot, ResolvedBinding
-from ds_agents.knowledge import argus_client, evidence, noetrix
+from ds_agents.knowledge import argus_client, credibility, evidence, noetrix, router
 from ds_agents.knowledge.evidence import EvidenceBundle, EvidenceItem
 from ds_agents.knowledge.router import RouteDecision
 from ds_agents.plan.canonical import jcs, nfc
@@ -38,6 +39,22 @@ from tests.events.support import record
 
 make = m3b.make                       # the M3b suite's rig-builder fixture, visible to this module's tests
 RUN, PROJECT, SID = m3b.RUN, m3b.PROJECT, m3b.SID
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _skills_root(monkeypatch):
+    """The credibility and routing tables are read from this checkout's skills (as test_credibility.py and test_router.py do),
+    never the host's."""
+    monkeypatch.setenv("DSA_PATHS_VIEW", "container")
+    monkeypatch.setenv("DS_AGENTS_HOME", str(ROOT))
+    credibility._authority_table.cache_clear()
+    router._rules_table.cache_clear()
+    yield
+    credibility._authority_table.cache_clear()
+    router._rules_table.cache_clear()
+
+
 AT = "2026-11-22T10:00:00+00:00"
 VAULT = "DS_AUA_Toolkit"
 WELCH = "Welch's t test does not assume that the two groups have equal variances."

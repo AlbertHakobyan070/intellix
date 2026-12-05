@@ -7,7 +7,8 @@ Contract:
 - `safe_name` makes a Telegram file name safe on Windows and POSIX: NFC, last path component only (`/` and `\\`), every
   character that is not a Unicode letter or digit, ".", "-", "_" or a space becomes "_" (runs of "_" collapse), leading and
   trailing dots and spaces go, Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension)
-  get a leading "_", at most 120 characters keeping an extension of at most 16, and an empty result is "file".
+  get a leading "_", at most 120 characters and 234 UTF-8 bytes (Linux's 255-byte NAME_MAX less the inbox's "<message_id>_"
+  prefix; the cut falls on a character boundary) keeping an extension of at most 16, and an empty result is "file".
 - Pure of Telegram: the handler downloads the bytes and passes them in.
 - Drop files (M4b Revision 8, §8.1): `scan_drop` walks `inbox/drop` once with `os.scandir`, never following a link or a junction,
   and returns the candidates (newest first) with a count per reason for every entry it did not list, never a file name;
@@ -37,6 +38,7 @@ __all__ = ["DROP_LIST_MAX", "DROP_MAX_DEPTH", "DROP_SCAN_MAX", "DROP_TEMP", "MAX
 
 MAX_DOWNLOAD = 20 * 1024 * 1024               # the Bot API's getFile limit
 _NAME_MAX = 120
+_NAME_MAX_BYTES = 255 - len(f"{2**64 - 1}_")   # Linux counts NAME_MAX (255) in bytes; save_attachment prefixes "<message_id>_"
 _EXT_MAX = 16
 _RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")
 
@@ -103,12 +105,13 @@ def safe_name(name: str) -> str:
     name = name.strip(". ")
     if _RESERVED.fullmatch(name.split(".", 1)[0].rstrip(" ")):
         name = "_" + name
-    if len(name) > _NAME_MAX:
+    if len(name) > _NAME_MAX or len(name.encode()) > _NAME_MAX_BYTES:
         dot = name.rfind(".")
         ext = name[dot:] if dot > 0 else ""
         if len(ext) > _EXT_MAX:
             ext = ""
-        name = name[: _NAME_MAX - len(ext)].rstrip(". ") + ext
+        stem = name[: _NAME_MAX - len(ext)].encode()[: _NAME_MAX_BYTES - len(ext.encode())]
+        name = stem.decode(errors="ignore").rstrip(". ") + ext          # "ignore" drops only a character the byte cut split
     return name or "file"
 
 
