@@ -13,10 +13,12 @@ compared byte for byte.
 The Python package is `ds_agents`; the CLI is `dsa`.
 
 <p align="center">
-  <a href="docs/assets/video/intellix-explainer.mp4"><img src="docs/assets/video/intellix-preview.webp" width="760"
-     alt="Intellix in 90 seconds: a question becomes a locked plan, runs in a sandbox, is grounded in a vault and judged
-     research, has every number traced by a critic, and replays byte for byte"></a>
-  <br><sub>Animated preview. <a href="docs/assets/video/intellix-explainer.mp4">Watch the 90-second explainer (MP4)</a>. Real runs from 2026-12-04 on synthetic data.</sub>
+  <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.1/intellix-ad.mp4"><img
+     src="docs/assets/video/intellix-ad-preview.webp" width="760"
+     alt="The Intellix studio at night: a tower of agent floors, the floors above lifting as the pointer moves over them"></a>
+  <br><sub>Animated preview. <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.1/intellix-ad.mp4">Watch
+  the short ad (MP4, with sound)</a> or <a href="docs/assets/video/intellix-explainer.mp4">the 90-second explainer (MP4)</a>.
+  Real runs on synthetic data.</sub>
 </p>
 
 ## What makes it different
