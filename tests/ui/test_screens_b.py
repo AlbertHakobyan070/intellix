@@ -1479,8 +1479,10 @@ def test_a_report_is_tap_to_verify_each_claim_shows_its_cell_and_output_or_its_q
     page.locator("a[data-claim=c1]").click()
     assert view.hash == before  # "#claim-c1" is no route
     panel = page.locator(".verify-panel")
-    assert panel.get_attribute("data-claim") == "c1" and "0.42" in panel.text_content() and "cell-3" in panel.text_content()
-    assert panel.locator("a").get_attribute("href") == f"#/artifact/{REF}"
+    assert panel.get_attribute("data-claim") == "c1" and "0.42" in panel.text_content()
+    source = panel.locator("a")                                   # c35: a readable label, the path in the title only
+    assert source.text_content() == "Result · analyst test step · cell 3" and RUN not in panel.text_content()
+    assert source.get_attribute("href") == f"#/artifact/{REF}" and source.get_attribute("title") == f"art://{REF} at cell-3"
     page.locator(".claim-row[data-claim=c2]").click()
     assert "Larger buttons raised clicks in every trial." in view.text(".verify-panel blockquote")
     page.locator(".claim-row[data-claim=c3]").click()
@@ -1615,6 +1617,7 @@ def test_the_bundle_shows_route_coverage_conflicts_and_items_and_never_a_generat
     assert "Quote verified" in view.text("[data-item=e1] .evidence-body")
     page.locator("[data-item=e2] summary").click()
     assert page.locator("[data-item=e2] a").get_attribute("href") == f"#/artifact/{REF}"
+    assert page.locator("[data-item=e2] a").text_content() == "Result · analyst test step"          # c35: no raw path
     assert page.locator("#main-action").count() == 0
     no_scroll(view, size[0])
     page.screenshot(path=str(harness.shots(tmp_path) / f"evidence-{theme}-{size[0]}x{size[1]}.png"), full_page=True)

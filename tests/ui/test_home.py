@@ -97,7 +97,7 @@ export async function createScene(stage, options) {
     detach() { log.calls.push(["detach"]); canvas.remove(); },
   };
   for (const method of ["setSnapshot", "applyDelta", "setTimeline", "setTime", "setRoster", "setStale", "setOcclusion",
-                        "dispose"]) scene[method] = note(method);
+                        "hoverLevel", "dispose"]) scene[method] = note(method);
   // the zoom contract (section 30.4 as extended): the view transform's scale is window.__zoom.scale, a test may set it
   window.__zoom ??= { scale: 1, x: 0, y: 0 };
   scene.setStop = (...a) => { log.calls.push(["setStop", ...a.map(name)]); window.__zoom = { scale: 1, x: 0, y: 0 }; };
@@ -1007,7 +1007,7 @@ def test_the_wordmark_is_never_cut_and_never_overlaps_its_neighbours(lab, width)
     else:
         assert width < 620
     assert page.locator(".brand").get_attribute("href") == "#/"
-    assert page.locator(".brand-mark").get_attribute("alt") == "DS Agents"
+    assert page.locator(".brand-mark").get_attribute("alt") == "Intellix"
     brand, mark = page.locator(".brand").bounding_box(), page.locator(".brand-mark").bounding_box()
     assert mark["x"] + mark["width"] <= brand["x"] + brand["width"] + 0.5
     assert view.get("document.documentElement.scrollWidth") <= width
@@ -1250,6 +1250,22 @@ def test_home_withheld_shows_the_title_where_a_note_is_withheld(lab):
 
 
 # --- the floor and agent stops, the Roster and the List ----------------------------------------------------------------------
+
+
+def test_a_levels_rail_row_hovers_its_level_in_the_scene_while_pointed_or_focused(lab):
+    """AGENT_STUDIO.md section 17: a LEVELS row calls scene.hoverLevel(level) on pointerenter and focus, hoverLevel(null) on
+    pointerleave and blur (the scene lifts the floors above it)."""
+    snap = snapshot()
+    view = lab(Api(snap, home()), "", size=WIDE, init=(levels_script(snap),))
+    view.ready()
+    page = view.page
+    page.hover(".rail-level[data-level=bench]")
+    page.mouse.move(640, 5)
+    page.focus(".rail-level[data-level=stacks]")
+    page.evaluate("() => document.activeElement.blur()")
+    view.until(lambda: len(view.calls("hoverLevel")) >= 4, "four hoverLevel calls")
+    assert view.calls("hoverLevel") == [["bench"], [None], ["stacks"], [None]]
+    view.clean()
 
 
 def test_the_floor_and_agent_stops_and_s4s_panels(lab):

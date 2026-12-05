@@ -35,7 +35,7 @@
 |---|---|
 | Script/style policy | CSP `default-src 'self'; script-src 'self' https://telegram.org`; no inline script or style, no `unsafe-eval` (ported from ARGUS `server.py`) |
 | Auth | every `/api/*` call sends `Authorization: tma <initData>`; on expiry show "Session expired — reopen from the menu button" |
-| Theme | `Telegram.WebApp.colorScheme` + `themeChanged` → `data-theme` (owner may pin a theme); header/background colours set from `--ground` (Bot API ≥ 6.9) |
+| Theme | `Telegram.WebApp.colorScheme` + `themeChanged` → `data-theme` (owner may pin a theme); header/background colours set from `--ground` (Bot API ≥ 6.9). Erratum 2026-12-05 (c35, M7 §33.5): lab-night pinned by default; following Telegram is a Settings choice |
 | Buttons | `MainButton` = the one primary action per screen (Approve plan, Send answers, Start run); `SecondaryButton` where available for the alternative; `BackButton` mirrors the router; `SettingsButton` → `#/settings` |
 | Viewport | respect `safeAreaInset` / `contentSafeAreaInset`; `expand()` on open; no fixed elements under the system bars; fullscreen optional (Bot API 8.0+) |
 | Haptics | `impactOccurred('light')` on approve/reject; `notificationOccurred('error')` on a failed action |

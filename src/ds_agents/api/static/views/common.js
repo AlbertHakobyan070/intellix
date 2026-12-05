@@ -34,6 +34,7 @@
 //     "#/" + each part percent-encoded, joined by "/", plus "?" + URLSearchParams(query) when a query is given. The router
 //     decodes each parameter back unchanged (app.js's match()), so a value holding "/", "#", "?" or ".." stays one value.
 //     Use it only as setAttribute("href", routeHref(...)) or location.hash = routeHref(...).
+//   artLink(ref, locator = "") -> <a>: a stored artifact's link with a readable label, its art:// path as the title.
 //   control({name, label, type, min, max, choices, columns, value, model, columnsModel}, changed) -> {node, read, bad,
 //     input}: section 32.3's one native control for a param, shared by gate.js (questions, plan Edit) and new.js
 //     (pinned params); typed(text): GateActionIn's typed value of a text box. Each is described where it is defined.
@@ -264,6 +265,25 @@ export function renderedHtml(el, html) {
 export function routeHref(parts, query = null) {
   const path = "#/" + parts.map((part) => encodeURIComponent(part)).join("/");
   return query === null ? path : `${path}?${new URLSearchParams(query)}`;
+}
+
+// A stored artifact's link as people read it (c35): "Notebook · analyst test step · cell 1" for
+// art://{project}/{run}/{step}/{name} at locator "[1]", "Stored file 1a2b3c4d5e6f" for {project}/sha256/{hex}. The href
+// is the artifact's route as before; the full art:// path (and the locator) is the title: the tooltip and the
+// accessible description. A locator that is a number ("[1]", "cell-3", "/1") reads "cell N"; a JSON pointer its keys.
+const words = (s) => s.replace(/[._]+/g, " ").trim();
+export function artLink(ref, locator = "") {
+  const parts = ref.replace(/^art:\/\//, "").split("/");
+  const label = parts[1] === "sha256" ? [`Stored file ${(parts[2] ?? "").slice(0, 12)}`]
+    : [words(parts.at(-1)).replace(/^./, (c) => c.toUpperCase()), ...(parts.length > 3 ? [`${words(parts[2])} step`] : [])];
+  if (locator) {
+    const n = /^\W*(?:cell\W*)?(\d+)\W*$/i.exec(locator);
+    label.push(n ? `cell ${n[1]}` : locator.replace(/^\//, "").replaceAll("/", " › "));
+  }
+  const link = h("a", "", label.join(" · "));
+  link.setAttribute("href", routeHref(["artifact", ...parts]));
+  link.title = `art://${parts.join("/")}${locator ? ` at ${locator}` : ""}`;
+  return link;
 }
 
 // ---- the form's one control (gate.js's questions and plan Edit, new.js's pinned params; section 32.3) ------------------

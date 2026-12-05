@@ -345,6 +345,7 @@ def test_ledger_dark_and_a_noetrix_theme(shell, console, local_init_data):
 def test_follow_telegram_reads_the_systems_colour_scheme_on_the_local_page(shell, console, local_init_data):
     """R4-1: `prefers-color-scheme` stands in for the client's colour scheme."""
     page = shell.page
+    console.appearance.update(mode="follow_telegram", pinned=None)          # the owner's choice: dark is the default (c35)
     page.emulate_media(color_scheme="dark")
     open_local(shell, console, local_init_data)
     shows(page, "home")
@@ -352,6 +353,17 @@ def test_follow_telegram_reads_the_systems_colour_scheme_on_the_local_page(shell
     page.emulate_media(color_scheme="light")
     page.wait_for_function("() => document.documentElement.dataset.theme === 'lab-day'")
     assert shell.errors == [] and shell.csp == []
+
+
+def test_before_the_appearance_is_read_a_light_client_gets_lab_night(shell, console, local_init_data):
+    """c35, the owner's call: dark by default. Before GET /api/me answers (here it never does), on a light client, the
+    page is lab-night: index.html's own attribute and app.js's default."""
+    page = shell.page
+    page.emulate_media(color_scheme="light")
+    page.route("**/api/me", lambda route: route.abort())
+    open_local(shell, console, local_init_data)
+    page.locator('#view [data-panel="problem"]').wait_for()
+    assert page.get_attribute("html", "data-theme") == "lab-night"
 
 
 # --- the lab shell (section 30.3's 6.1, 6.3 and 6.4; CONSOLE_DESIGN.md sections 3 and 5) -------------------------------
@@ -397,15 +409,15 @@ def test_the_lab_shell_in_each_theme_at_each_size(shell, console, local_init_dat
     assert page.get_attribute("html", "data-theme") == theme
     assert page.evaluate(ROOT_TOKEN, "--ground").upper() == GROUND[theme]
     mark = page.locator("header.topbar img.brand-mark")
-    assert mark.is_visible() and mark.get_attribute("alt") == "DS Agents"
+    assert mark.is_visible() and mark.get_attribute("alt") == "Intellix"
     assert mark.get_attribute("src") == "/static/brand/mark.svg"
     assert mark.evaluate("(img) => img.complete && img.naturalWidth") > 0               # the file loaded under the CSP
-    assert page.locator("header.topbar .wordmark").inner_text() == "DS AGENTS"
+    assert page.locator("header.topbar .wordmark").inner_text() == "INTELLIX"
     for selector in ("#switch", "#library-button", "#settings-link"):
         assert page.locator(f"header.topbar {selector}").is_visible(), selector
     assert page.locator("#library").is_hidden() and page.get_attribute("#library-button", "aria-expanded") == "false"
     assert page.locator(".rail, #nav, #crumbs, .crumbs, .mark-word").count() == 0       # the kit's rail and breadcrumbs go
-    assert page.locator("#view").count() == 1 and page.inner_text("#who") == "DS Agents 0.0.0-test, local session"
+    assert page.locator("#view").count() == 1 and page.inner_text("#who") == "Intellix 0.0.0-test, local session"
     assert page.locator("header.topbar").evaluate(BOX)[3] == 48                          # the KPI strip is empty: one row
     scroll, body, client = page.evaluate(WIDTHS)
     assert client == width and scroll <= client and body <= client, (scroll, body, client)
@@ -645,6 +657,7 @@ def test_with_the_sdk_the_client_holds_the_buttons_and_the_page_renders_none(she
     """The stub on 127.0.0.1: MainButton, BackButton, SettingsButton, the colour scheme and the header colours."""
     page = shell.page
     views["new"] = MAIN_VIEW
+    console.appearance.update(mode="follow_telegram", pinned=None)          # dark is the default; this test follows the client
     page.add_init_script(telegram_stub(telegram_init_data, color_scheme="dark"))
     page.goto(f"{console.local}/#/new")
     shows(page, "new")
@@ -701,7 +714,7 @@ def test_off_the_local_page_the_sdk_loads_first_and_its_init_data_signs_in(shell
     assert page.evaluate("window.__sdk.hashAtLoad") == "#" + launch         # nothing had changed `location` yet
     assert shell.sessions == [f"tma {telegram_init_data}"]                  # POST /api/session carried that initData
     assert path_of(page, console.edge) == "/#/run/abc?tab=plan"
-    assert page.inner_text("#who") == "DS Agents 0.0.0-test"                # not a local session: is_local is false here
+    assert page.inner_text("#who") == "Intellix 0.0.0-test"                # not a local session: is_local is false here
     assert page.evaluate("sessionStorage.length") == 0                      # with the SDK the page keeps no initData
     assert shell.outside == [SDK_URL] and shell.routed == [SDK_URL]
     shell.offline()

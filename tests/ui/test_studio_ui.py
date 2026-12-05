@@ -588,8 +588,7 @@ WINDOWS = """() => [...document.querySelectorAll('.lab-mode .roster-tile:not([da
   const [a, f] = [t.getBoundingClientRect(), t.querySelector('[data-figure]').getBoundingClientRect()];
   return [f.left - a.left, f.top - a.top, Math.round(f.width), Math.round(f.height)];
 })"""
-BOT = json.loads(next((Path(__file__).resolve().parents[2] / "src" / "ds_agents" / "api" / "static" / "studio" / "vendor")
-                      .glob("bot@*/bot.json")).read_text(encoding="utf-8"))
+BOT_TRIANGLES = 1000  # a procedural bot's triangles, at least (scene/bots.js: about 1,500; AGENT_STUDIO.md section 17)
 
 
 def mins(seconds: float) -> int:
@@ -771,18 +770,16 @@ def test_the_roster_draws_its_figures_in_the_pages_one_webgl_context(lab, consol
     view.clean()
 
 
-@pytest.mark.parametrize("quality", ["high", "medium", "no-bots"])
+@pytest.mark.parametrize("quality", ["high", "medium"])
 def test_the_roster_draws_the_buildings_bots_in_its_tiles(lab, console, quality):
-    """Section 30.4 as amended (the owner's phone, 2026-11-25): at the medium and high tiers each tile draws the agent's
-    bot, the building's figure, from its own layer: a tile's draw holds at least the bot's triangles (bot.json's), seven
-    tiles in a few calls each. With the bot asset missing the scene is degraded studio_bots_unavailable and the tiles draw
-    the procedural figure, as the building does (the low and 2d tiers' glyphs are the test above)."""
-    console.appearance.update(studio_quality="medium" if quality == "medium" else "high")
-    missing = ("**/studio/vendor/bot@*/bot.json",) if quality == "no-bots" else ()
-    view = at_roster(lab, console, busy_analyst(), size=PHONE, scene=None, init=(COUNT,), missing=missing)
+    """Section 30.4 as amended (the owner's phone, 2026-11-25; the procedural bots of AGENT_STUDIO.md section 17): at the
+    medium and high tiers each tile draws the agent's bot, the building's figure, from its layer-1 twins: a tile's draw
+    holds at least a bot's triangles, seven tiles in a few calls each (the low and 2d tiers' glyphs are the test above)."""
+    console.appearance.update(studio_quality=quality)
+    view = at_roster(lab, console, busy_analyst(), size=PHONE, scene=None, init=(COUNT,))
     page = view.page
     state = f"async () => {{ const s = {SCENE_OF}; return s ? [s.tier, s.degraded] : null; }}"
-    want = ["medium" if quality == "medium" else "high", "studio_bots_unavailable" if quality == "no-bots" else None]
+    want = [quality, None]
     view.until(lambda: page.evaluate(state) == want, f"S3's scene at {want}")
     canvas = "document.querySelector('.lab-mode .roster-stage canvas') !== null"
     view.until(lambda: view.get(canvas), "the canvas under the tiles")
@@ -791,12 +788,8 @@ def test_the_roster_draws_the_buildings_bots_in_its_tiles(lab, console, quality)
     page.wait_for_timeout(300)                                                  # its frames, in real time
     calls, triangles = page.evaluate(drawn)
     assert 0 < calls <= 6 * len(AGENTS), calls
-    if quality == "no-bots":
-        assert 0 < triangles < len(AGENTS) * BOT["triangles"], triangles
-        view.clean("bot.json")
-    else:
-        assert triangles >= len(AGENTS) * BOT["triangles"], triangles
-        view.clean()
+    assert triangles >= len(AGENTS) * BOT_TRIANGLES, triangles
+    view.clean()
 
 
 # --- replay ---------------------------------------------------------------------------------------------------------------

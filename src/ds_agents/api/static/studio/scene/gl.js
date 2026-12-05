@@ -9,15 +9,12 @@
 //   what they fall on; outside: additive), washes and shadows, the state-driven props, the lift cabs, and one
 //   InstancedMesh per abi.js FAMILY over a unit part, palette slots remapped to the scene's tokens (section 3.2; the coats
 //   deeper at night). Static boxes have only the faces a stop sees; nothing static lies on a stop's cutting plane.
-// - The bots (bots.js, L-144): when createGl is given the loaded asset (not at the low tier) each agent is a skinned bot at its
-//   body's matrix, 7 more calls; the coat, head, goggles, arms and the head-worn props (headset, glasses, hat) and the coat's
-//   outline are not drawn, the x-ray keeps the coat's and head's silhouette. The roster's tiles draw the same bots, and the
-//   procedural figure only without the asset.
-//   animating() is true while a bot walks, gestures, sits down or crossfades (the scene keeps its loop at 30 fps for them);
-//   an idle bot holds a pose.
+// - AGENT_STUDIO.md section 17: bots.js's procedural bots in place of the engine's figure at every 3D tier (posed at
+//   frame()'s clock; the x-ray over their bodies; animating() while they breathe), the night's city, lamp halos and
+//   screen pools, and lift(rise, hover): level l rises by rise[l] (a uniform array every material carries) and the
+//   hovered level's glass and mullions are 75 % screen-door dissolved.
 // - Draw order: the poche, floors and the analyst's bank (-3); the x-ray (-2: the bodies and heads blended at 35 % with
-//   GreaterDepth, so an agent they hide shows as a silhouette); the rest (0) with the cast's outline (their back faces
-//   pushed 1.4 px out); glass, pools, washes and edges after. No depth clear.
+//   GreaterDepth, so an agent they hide shows as a silhouette); the rest (0); glass, pools, washes and edges after. No depth clear.
 // - frame(out, bits, cam) copies the engine's output (matrices, palette colours, the camera, the level lights); nothing
 //   here computes motion. clip(y) cuts above y (null: none) and drops the focused level's glass and mullions; clip(y, open)
 //   is a move's opening instead: every material lifts and dissolves what lies over open.from (one uniform). theme()
@@ -45,7 +42,6 @@ for (let l = 0; l < 6; l += 1) {
 export const TOKENS = [...new Set([...PALETTE, ...Object.keys(FALLBACK)])];
 
 const RATIO = { high: 2, medium: 1.5, low: 1 };
-const BOT_LAYER = 2 + AGENT.length;  // agent a's bot: this layer + a (1: the tiles' procedural parts; 2 + a: props)
 const TILE_HALF = 1.0;  // u: a roster tile camera's half-height
 const [TILE_TURN, TILE_EL] = [0.5, 0.3];  // rad: a bot tile's camera, 3/4 front, above
 const DYNAMIC_DRAW = 35048;  // WebGL's DYNAMIC_DRAW: instances change often
@@ -69,28 +65,25 @@ const CHUTE = [CX0, -0.04, LZ0 + 0.3, CX1, TOP, LZ1 - 0.3];
 const SHAFT = [LX0, -0.04, LZ0, LX1, TOP, LZ1];
 export const SHELL = [...SLABS, ...WALLS, PLINTH, CHUTE, SHAFT];
 const DATUM = [B.mark_x - 0.8, 0, D, B.dims.x + 2 * B.dims.step + 0.4, 0, D];
-// each family's unit part (section 3: the lathe coat, round head, goggles, arms with hands, a prop each; the capsules)
-const SHAPE = { bodies: "coat", heads: "head", visors: "goggles", arms: "arm", prop_headset: "headset", prop_stylus: "pencil",
-  prop_glasses: "glasses", prop_hardhat: "hat", prop_monitors: "bank", prop_pages: "pages", prop_magnifier: "lens",
-  badges: "gem", capsule_tray: "tray", capsule_vial: "vial", capsule_plate: "plate", capsule_core: "gem",
+// each family's unit part (section 3: a prop each, the capsules; REPLACED's take the box, never drawn)
+const SHAPE = { prop_stylus: "pencil", prop_monitors: "bank", prop_pages: "pages", prop_magnifier: "lens", badges: "gem", capsule_tray: "tray", capsule_vial: "vial", capsule_plate: "plate", capsule_core: "gem",
   capsule_booklet: "booklet", capsule_folio: "folio" };
-// unlit: the lit things, the headset and the pencil (flat --prop reads at a few px)
-const GLOWS = new Set(["visors", "prop_monitors", "slot_lamps", "kernel_columns", "spine_segments", "markers", "prop_headset",
-  "prop_stylus"]);
+// unlit: the lit things and the pencil (flat --prop reads at a few px)
+const GLOWS = new Set(["prop_monitors", "slot_lamps", "kernel_columns", "spine_segments", "markers", "prop_stylus"]);
 // the procedural parts a bot replaces: coat, head, goggles, arms, and the head-worn props (headset, glasses, hard hat)
 const REPLACED = new Set(["bodies", "heads", "visors", "arms", "prop_headset", "prop_glasses", "prop_hardhat"]);
-const FIGURE = new Set(["bodies", "heads", "visors", "arms", "badges"]);
 const HIDDEN = FAMILY.map((f, k) => k).filter((k) => REPLACED.has(FAMILY[k].name));
 const PROPS = FAMILY.findIndex((f) => f.name === "prop_headset");  // agent a's prop is family PROPS + a
 const SLOTS = FAMILY.findIndex((f) => f.name === "slot_lamps");
 // section 3.2: a family's palette slot resolves through this remap before the token
-const REMAP = { heads: { "--ink-dim": "--figure", "--ink-faint": "--figure-dim" }, visors: { "--ink-faint": "--eye" },
-  prop_monitors: { "--ink-faint": "--eye" }, prop_hardhat: { "--ink": "--hardhat" }, prop_pages: { "--ink": "--paper" },
-  prop_headset: { "--ink": "--eye" }, prop_glasses: { "--ink": "--eye" } };  // head-worn: dark on the light head
+const REMAP = { prop_monitors: { "--ink-faint": "--eye" }, prop_pages: { "--ink": "--paper" } };
 const PROP = { "--ink": "--prop" };
 const LIGHTS = [{ sky: 0xffffff, ground: 0x8f8f8f, hemi: 2.2, sun: 0xffffff, power: 1.6, at: [-4, 30, 26] },
-  { sky: 0xffe9c8, ground: 0x2a2219, hemi: 2.0, sun: 0xc9d6e8, power: 0.9, at: [-6, 30, 24] }];  // day, night
+  { sky: 0xfff0dc, ground: 0x1c2127, hemi: 2.0, sun: 0xc9d6e8, power: 0.9, at: [-6, 30, 24] }];  // day, night
 const ACTIVE = new Set(["busy", "attention"]);
+// the city's blocks [x0, z0, x1, z1, height], never between the camera and the building
+const CITY = [[-7, -25, 1, -18, 5], [5, -27, 12, -20, 7], [16, -26, 23, -19, 4.5], [27, -25, 34, -18, 6],
+  [-31, -7, -23, 0, 5.5], [-32, 5, -25, 12, 3.6], [40, -17, 47, -9, 5]];
 const WORKING = new Set(["working", "thinking"]);
 
 /** A merged static mesh: boxes, quads and three's generated shapes under a matrix, each vertex coloured from a token (or
@@ -205,7 +198,7 @@ function edges(T, list) {
   return g;
 }
 
-export function createGl(T, renderer, tier, { bots = null, reduced = false } = {}) {
+export function createGl(T, renderer, tier, { reduced = false } = {}) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 100);
   camera.matrixAutoUpdate = false;
@@ -227,39 +220,12 @@ export function createGl(T, renderer, tier, { bots = null, reduced = false } = {
     pot: gen(new T.CylinderGeometry(0.5, 0.36, 1, 10)), shade: gen(new T.CylinderGeometry(0.16, 0.5, 1, 10)),
     ico: gen(new T.IcosahedronGeometry(0.5, 0)), ball: gen(new T.SphereGeometry(0.5, 8, 6)),
     dome: gen(new T.SphereGeometry(0.5, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2)),
-    arc: gen(new T.TorusGeometry(0.47, 0.13, 5, 12, Math.PI)), ring: gen(new T.TorusGeometry(0.42, 0.1, 5, 14)),
-    rim: gen(new T.TorusGeometry(1, 0.2, 4, 12)), box: gen(new T.BoxGeometry(1, 1, 1)) };
-  const coat = gen(new T.LatheGeometry([[0, -0.5], [0.48, -0.5], [0.5, -0.44], [0.498, -0.42], [0.47, -0.15], [0.445, -0.03],
-    [0.435, 0.03], [0.42, 0.12], [0.4, 0.3], [0.33, 0.43], [0.18, 0.5], [0, 0.5]].map(([x, y]) => new T.Vector2(x, y)), 16));
+    ring: gen(new T.TorusGeometry(0.42, 0.1, 5, 14)), box: gen(new T.BoxGeometry(1, 1, 1)) };
   const unit = (fn) => { const b = batch(T); fn(b); return own(b.geo()); };
   const U = {
     box: unit((b) => b.box([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5], "")),
-    coat: unit((b) => b.put(coat, M(0, 0, 0), "", 1, (y) => (y < -0.43 ? 0.72 : Math.abs(y) < 0.04 ? 0.8 : 1))),
-    head: unit((b) => b.put(gen(new T.SphereGeometry(0.5, 12, 8)), M(0, 0, 0), "")),
-    // the goggles: two lenses in rims, a bridge, the strap round the head (unit z -2.625 is its centre)
-    goggles: unit((b) => {
-      for (const s of [-1, 1]) {
-        b.put(G.cyl12, M(0.27 * s, 0, 0, 0.46, 0.9, 1.1, Math.PI / 2), "", 0.3);  // the rim
-        b.put(G.cyl12, M(0.27 * s, 0, 0.2, 0.32, 0.9, 0.78, Math.PI / 2), "", 1);  // the lens
-      }
-      b.box([-0.1, -0.1, -0.3, 0.1, 0.14, 0.35], "", 0.3, 63);  // the bridge
-      b.put(gen(new T.CylinderGeometry(0.5, 0.5, 1, 16, 1, true)), M(0, 0, -2.625, 1.72, 0.42, 6.2), "", 0.3);
-    }),
-    arm: unit((b) => b.put(G.cyl8, M(0, 0, 0), "").put(G.ball, M(0, -0.5, 0, 1.1, 0.34, 1.1), "", 0.85)),
-    // the headset: a thick band, two ear cups, a boom to a mic at the mouth
-    headset: unit((b) => {
-      b.put(G.arc, M(0, 0, 0), "", 0.9);
-      for (const s of [-1, 1]) b.put(G.cyl8, M(0.5 * s, -0.04, 0, 0.36, 0.16, 0.36, 0, 0, Math.PI / 2), "", 0.75);
-      b.box([0.44, -0.3, 0.0, 0.52, -0.22, 0.42], "", 0.75, 63).put(G.ball, M(0.4, -0.27, 0.46, 0.2, 0.2, 0.2), "", 1);
-    }),
     // the pencil, longer and thicker than its box
     pencil: unit((b) => b.put(G.cyl6, M(0, 0.06, 0, 2.2, 1.12, 2.2), "").put(G.cone, M(0, 0.76, 0, 2.2, 0.28, 2.2), "", 0.6)),
-    glasses: unit((b) => {
-      for (const s of [-1, 1]) b.put(G.rim, M(0.26 * s, 0, 0, 0.17, 0.43, 1), "");
-      b.box([-0.1, 0.05, -0.3, 0.1, 0.2, 0.3], "", 1, 63);
-    }),
-    // the hard hat: a dome on the crown, a narrow brim above the goggles
-    hat: unit((b) => b.put(G.dome, M(0, -0.2, 0, 0.92, 1.4, 0.92), "").put(G.cyl12, M(0, -0.18, 0, 1.0, 0.08, 1.0), "", 0.88)),
     // the three-screen bank, low in its box (top 1.0 u up): a seated head shows over it
     bank: unit((b) => {
       b.box([-0.5, -0.5, -0.3, 0.5, 0.02, 0.3], "", 0.3, 63);
@@ -303,6 +269,8 @@ export function createGl(T, renderer, tier, { bots = null, reduced = false } = {
     floor: own(new T.MeshLambertMaterial({ vertexColors: true })),
     furn: own(new T.MeshBasicMaterial({ vertexColors: true })),
     lit: own(new T.MeshLambertMaterial({ vertexColors: true })),
+    bot: own(new T.MeshLambertMaterial({ vertexColors: true })),
+    cage: own(new T.MeshBasicMaterial({ vertexColors: true })),
     glow: own(new T.MeshBasicMaterial({ vertexColors: true })),
     glass: own(new T.MeshBasicMaterial({ transparent: true, opacity: 0.1, depthWrite: false })),
     // additive (CustomBlending: src alpha, one) with the alpha kept: over the transparent canvas the glow still adds
@@ -315,15 +283,22 @@ export function createGl(T, renderer, tier, { bots = null, reduced = false } = {
       depthWrite: false })),
     // section 3.5's x-ray: blended but in the opaque list, after the -3 meshes and before the rest
     xray: own(new T.MeshBasicMaterial({ vertexColors: true, opacity: 0.35, depthWrite: false, depthFunc: 6, blending: 5 })),
-    hull: own(new T.MeshBasicMaterial({ side: 1 })),
   };
   // the opening (clip's `open`): over world y `from` each level rises by k (lift + half a level per level up) and dissolves
   // by k^2 as a screen-door (opaque: nothing to sort), and nothing over `to` is drawn; [from, to, rise, dissolve], inert
   // while from is 1e4. Every material carries it: one uniform, no new program variant, no draw call
   const open = { value: [1e4, 1e4, 0, 0] };
-  const opening = (s) => {
-    s.uniforms.dsaOpen = open;
-    const head = "uniform vec4 dsaOpen;\nvarying float vDsaY;\n";
+  // the hover's lift: each level's rise (section 17)
+  const lifts = { value: new Float32Array(NL) };
+  // the hovered level's glass and mullions [level, share dissolved]; a material's userData.fade, else none. The bots'
+  // userData.rim: a rim (1 - |n.z|)^2 of their own colour and a highlight (Lambert has no specular)
+  const fade = { value: [-1, 0] };
+  mat.cage.userData.fade = mat.glass.userData.fade = fade;
+  mat.bot.userData.rim = 0.55;
+  function opening(s) {
+    Object.assign(s.uniforms, { dsaOpen: open, dsaLift: lifts, dsaFade: this.userData.fade || { value: [-1, 0] },
+      dsaRim: { value: this.userData.rim || 0 } });
+    const head = `uniform vec4 dsaOpen;\nuniform float dsaLift[${NL}];\nuniform vec2 dsaFade;\nuniform float dsaRim;\nvarying float vDsaY;\n`;
     s.vertexShader = head + s.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
 #ifdef USE_INSTANCING
 vec4 dsaW = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
@@ -331,25 +306,24 @@ vec4 dsaW = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
 vec4 dsaW = modelMatrix * vec4(transformed, 1.0);
 #endif
 vDsaY = dsaW.y;
-if (dsaW.y > dsaOpen.x) {
-  vec4 dsaUp = viewMatrix * vec4(0.0, dsaOpen.z * (1.0 + 0.5 * floor((dsaW.y - dsaOpen.x) / ${LH.toFixed(4)})), 0.0, 0.0);
+float dsaRise = dsaLift[clamp(int(floor((dsaW.y + 0.3) / ${LH.toFixed(4)})), 0, ${NL - 1})];
+if (dsaW.y > dsaOpen.x) dsaRise += dsaOpen.z * (1.0 + 0.5 * floor((dsaW.y - dsaOpen.x) / ${LH.toFixed(4)}));
+if (dsaRise != 0.0) {
+  vec4 dsaUp = viewMatrix * vec4(0.0, dsaRise, 0.0, 0.0);
   mvPosition += dsaUp;
   gl_Position += projectionMatrix * dsaUp;
 }`);
     s.fragmentShader = head + s.fragmentShader.replace("void main() {", `void main() {
-if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
-  || fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < dsaOpen.w)) discard;`);
-  };
+float dsaN = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
+  || floor((vDsaY + 0.3) / ${LH.toFixed(4)}) == dsaFade.x && dsaN < dsaFade.y) discard;`);
+    if (s.fragmentShader.includes("lights_lambert_fragment")) {
+      s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `outgoingLight += dsaRim * (diffuseColor.rgb
+  * pow(1.0 - abs(normal.z), 2.0) + 0.7 * pow(max(dot(normal, vec3(-0.36, 0.6, 0.71)), 0.0), 36.0));
+#include <opaque_fragment>`);
+    }
+  }
   for (const m of Object.values(mat)) m.onBeforeCompile = opening;
-  // the cast's outline: the coats' and heads' back faces pushed 1.4 px out along their screen normal (px: NDC per px)
-  const px = { value: new T.Vector2() };
-  mat.hull.onBeforeCompile = (s) => {
-    opening(s);
-    s.uniforms.px = px;
-    s.vertexShader = "uniform vec2 px;\n" + s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n"
-      + "vec2 hn = (projectionMatrix * modelViewMatrix * instanceMatrix * vec4(normal, 0.)).xy;\n"
-      + "gl_Position.xy += hn / max(length(hn), 1e-4) * px * gl_Position.w;");
-  };
 
   // --- the static lab -----------------------------------------------------------------------------------------------------
   const site = batch(T);
@@ -404,6 +378,22 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     site.put(G.cyl6, M(x, -0.32 + 0.45, z, 0.12, 0.9, 0.12), "--mullion");
     site.put(G.cyl8, M(x, 0.69, z, 0.22, 0.18, 0.22), "~head");
   }
+  // the city (section 17): two in seven windows lit at night, a fixed pattern
+  CITY.forEach(([x0, z0, x1, z1, h], b) => {
+    site.box([x0, -0.33, z0, x1, h, z1], "~block", 1, PY).box([x0, -0.33, z0, x1, h, z1], "~block", 0.78, PX)
+      .box([x0, -0.33, z0, x1, h, z1], "~block", 0.9, PZ);
+    let k = b * 7;
+    for (let y = 0.9; y < h - 0.9; y += 1.5) {
+      for (let x = x0 + 0.7; x < x1 - 0.6; x += 1.3) {
+        k += 1;
+        site.box([x, y, z1, x + 0.55, y + 0.75, z1 + 0.02], (k * 37) % 7 < 2 ? "~citywin" : "~citydark", 1, PZ);
+      }
+      for (let z = z0 + 0.7; z < z1 - 0.6; z += 1.3) {
+        k += 1;
+        site.box([x1, y, z, x1 + 0.02, y + 0.75, z + 0.55], (k * 53) % 7 < 2 ? "~citywin" : "~citydark", 0.85, PX);
+      }
+    }
+  });
 
   // the poche: every cut face (slabs' fronts, tops, right ends; walls' tops, ends) and the plinth; the chute in --mullion
   for (const b of SLABS) poche.box(b, "--poche");
@@ -426,8 +416,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   glassB.box([LX0, 0, LZ0, LX1, TOP, LZ1], "", 1, PX | PZ);
   const starts = LEVELS.map((_, l) => {
     const [y0, y1, at] = [floorY(l), l === NL - 1 ? B.parapet_y : CEIL(l), [cage.n, glassB.n]];
-    for (let x = 0; x <= FX; x += 2) cage.box([x - 0.03, y0, D, x + 0.03, y1, D + 0.08], "--mullion");
-    for (const z of [0, 3, 6, D]) cage.box([SX, y0, z - 0.03, SX + 0.08, y1, z + 0.03], "--mullion");
+    for (let x = 0; x <= FX; x += 4) cage.box([x - 0.02, y0, D, x + 0.02, y1, D + 0.05], "--mullion", 1.4);
+    for (const z of [0, 4.5, D]) cage.box([SX, y0, z - 0.02, SX + 0.05, y1, z + 0.02], "--mullion", 1.4);
     glassB.box([0, y0, D, FX, y1, D + 0.03], "", 1, PZ).box([SX, y0, 0, SX + 0.03, y1, D], "", 1, PX);
     return at;
   });
@@ -581,7 +571,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const sited = add(site.mesh(mat.site), "site", 0.5);
   const pocheMesh = add(poche.mesh(mat.poche), "poche", -3);
   const furnMesh = add(furn.mesh(mat.furn), "furniture");
-  const cageMesh = add(cage.mesh(mat.furn), "cage");
+  const cageMesh = add(cage.mesh(mat.cage), "cage");
   const glass = add(new T.Mesh(glassB.geometry(), mat.glass), "glass", 1);
   add(new T.LineSegments(own(edges(T, [...SHELL, DATUM])), mat.edge), "edges", 1);
   for (const x of [sited, pocheMesh, furnMesh, cageMesh, glass]) own(x.geometry);
@@ -601,6 +591,11 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const washes = instanced(U.wash, mat.pool, 2 * NL - 1, "washes", 2);  // levels 0 to 4, then the shaft per level
   const shadows = instanced(U.fan, mat.shade, 1 + FAMILY[0].cap, "shadows", 1);
   const props = instanced(U.box, mat.glow, 12, "props");
+  // a halo at each lamp, facing the camera, additive (section 17)
+  const HALOS = [...PENDANTS.map(([l, x, z]) => [x, l < NL - 1 ? CEIL(l) - 0.86 : floorY(l) + 1.78, z, l, 0.55]),
+    [DESKS[2].pos[0] + 0.5, DESKS[2].pos[1] + 1.0, DESKS[2].pos[2] + 0.75, 2, 0.35],
+    ...BOLLARDS.map(([x, z]) => [x, 0.69, z, -1, 0.6])];
+  const halos = instanced(U.fan, mat.pool, HALOS.length, "halos", 2);
   const cabs = instanced(U.cab, mat.lit, FAMILY[0].cap, "cabs");
   // the analyst's bank is drawn at -3: a head it hides shows in the x-ray
   const families = FAMILY.map((f) => {
@@ -610,13 +605,6 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     mesh.visible = false;
     return mesh;
   });
-  // the x-ray and the outline over the bodies' and heads' own buffers (the outline: --eye times the part's colour)
-  const [xray, hulls] = [["xray", -2], ["hull", 0]].map(([m, order]) => [0, 1].map((k) => {
-    const mesh = add(new T.InstancedMesh(families[k].geometry, mat[m], FAMILY[k].cap), `${m}-${FAMILY[k].name}`, order);
-    Object.assign(mesh, { instanceMatrix: families[k].instanceMatrix, instanceColor: families[k].instanceColor,
-      frustumCulled: false, count: 0, visible: false });
-    return mesh;
-  }));
   LEVELS.forEach((_, l) => {  // the floors, strips and washes stand still
     place(floors, l, [0, floorY(l) - 0.02, 0, FX, floorY(l), D]);
     place(strips, l, [0, floorY(l) - 0.045, D + 0.01, FX, floorY(l) + 0.045, D + 0.07]);
@@ -629,24 +617,18 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const sun = new T.DirectionalLight(0xffffff, 1.6);
   sun.target.position.set(9, 10, 3);
   scene.add(hemi, sun, sun.target);
-  // a roster tile's live figure without the bots (AGENT_STUDIO.md section 8): these meshes (layer 1) take its body, head,
-  // goggles, arms and badge; its prop family is on layer 2 + its index
-  const FIG = FAMILY.map((f, k) => k).filter((k) => FIGURE.has(FAMILY[k].name));
-  const solo = FIG.map((k) => {
-    const mesh = new T.InstancedMesh(families[k].geometry, families[k].material, 2);
-    mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(6), 3);
-    Object.assign(mesh, { frustumCulled: false, count: 0 });
-    mesh.layers.set(1);
-    meshes.push(mesh);
-    scene.add(mesh);
-    return mesh;
-  });
   for (let a = 0; a < DESKS.length; a += 1) families[PROPS + a].layers.enable(2 + a);
   hemi.layers.enableAll();
   sun.layers.enableAll();
 
-  const figures = bots ? createBots(T, bots, { material: mat.lit, reduced, count: AGENT.length, scene, liftX: B.lift.x,
-    layer: BOT_LAYER }) : null;
+  const figures = createBots(T, { lit: mat.bot, glow: mat.glow, halo: mat.pool, fan: U.fan, scene, count: AGENT.length, reduced,
+    liftX: B.lift.x });
+  const bill = new T.Matrix4();  // the camera's rotation: the eyes' halos face it
+  for (const mesh of figures.meshes) meshes.push(mesh);
+  // the x-ray over the bots' bodies
+  const botXray = add(new T.InstancedMesh(figures.meshes[0].geometry, mat.xray, AGENT.length), "xray-bots", -2);
+  Object.assign(botXray, { instanceMatrix: figures.meshes[0].instanceMatrix, instanceColor: figures.meshes[0].instanceColor,
+    frustumCulled: false, count: 0 });
   const plane = new T.Plane(new T.Vector3(0, -1, 0), 0);
   const [NONE, ONE] = [[], [plane]];
   let colours = new Map();
@@ -667,7 +649,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   let derived = new Map();  // "~" colours: per theme, from the tokens
   const C = (t) => (t[0] === "~" ? derived.get(t) : colours.get(t)) || black;
   const pendant = (l) => (0.2 + 0.8 * lights[l]) * (night ? 1 : 0.08);  // by day a trace: no glare round the desks
-  const glowOf = (l) => (night ? 0.14 * lights[l] * lights[l] : 0);  // a level's wash: lit levels only, at night
+  const glowOf = (l) => (night ? 0.08 * lights[l] * lights[l] : 0);  // a level's wash: lit levels only, at night
 
   function place(mesh, i, [x0, y0, z0, x1, y1, z1]) {
     m4.makeScale(Math.max(x1 - x0, 1e-4), Math.max(y1 - y0, 1e-4), Math.max(z1 - z0, 1e-4));
@@ -695,7 +677,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     DESKS.forEach(({ agent, pos: [x, y, z] }) => {
       if (agent === "analyst" || agent === "critic") return;  // the bank is the engine's; the lectern
       const on = WORKING.has((agents.get(agent) || {}).state);
-      put([x - 0.6, y + 0.92, z + 0.82, x - 0.1, y + 1.26, z + 0.86], C(on ? "--screen" : "--eye"), on ? 0.9 : 1);
+      put([x - 0.6, y + 0.92, z + 0.82, x - 0.1, y + 1.26, z + 0.86], C(on || night ? "--screen" : "--eye"), on ? 1 : night ? 0.3 : 1);
     });
     const [vx, vy] = at("vault");
     put([vx - 1.84, vy + 0.06, 0.02, vx + 1.84, vy + 2.3, 0.06], C(busy("vault") ? "--lamp" : down("vault") ? "--ink-faint"
@@ -722,6 +704,13 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     let n = 0;
     const lamp = C("--lamp");
     for (const [l, x, z] of PENDANTS) fan(n++, x, floorY(l) + 0.035, z, 2.0, 2.0, lamp, pendant(l));
+    DESKS.forEach(({ agent, pos: [x, y, z] }) => {  // a working desk's screen light
+      if (agent !== "critic" && WORKING.has((agents.get(agent) || {}).state)) {
+        const dx = x - (agent === "analyst" ? 0 : 0.35);
+        fan(n++, dx, y + 0.035, z + 0.55, 1.0, 0.8, C("--screen"), night ? 0.5 : 0.14);
+        fan(n++, dx, y + 0.79, z + 0.7, 0.55, 0.32, C("--screen"), night ? 0.6 : 0.15);  // on the desk
+      }
+    });
     for (const [id, token, dz] of [["vault", "--lamp", 1.2], ["window", "--screen", 1.2], ["kernels", "--screen", 0.9],
       ["owner", "--lamp", 0.6], ["outbox", "--lamp", 0.9], ["dag_board", "--lamp", 0.9]]) {
       const [x, y, z] = at(id);
@@ -759,7 +748,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     const pocheC = C("--poche");
     LEVELS.forEach((_, l) => {
       const k = lights[l];
-      tint(floors, l, C(`--floor-${l}`), 0.2 + 0.9 * k);  // an idle level (0.3) about 0.4 of a busy one
+      tint(floors, l, C(`--floor-${l}`), 0.45 + 0.65 * k);  // an idle level (0.3) about 0.6 of a busy one
       for (const i of [l, NL + l]) {
         const s = 0.8 * k;
         strips.instanceColor.setXYZ(i, pocheC.r + (lamp.r - pocheC.r) * s, pocheC.g + (lamp.g - pocheC.g) * s,
@@ -769,15 +758,17 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       tint(washes, NL - 1 + l, C("~shaft"), 1);
     });
     PENDANTS.forEach(([l], i) => tint(pools, i, lamp, pendant(l)));
-    for (const m of [floors, strips, pools, washes]) m.instanceColor.needsUpdate = true;
+    HALOS.forEach(([, , , l, r], i) => tint(halos, i, lamp, night ? (l < 0 ? 0.5 : 0.18 + 0.32 * lights[l]) : 0));
+    for (const m of [floors, strips, pools, washes, halos]) m.instanceColor.needsUpdate = true;
   }
   /** Each agent's bot from its body's matrix and its presence state; `stepped`: the engine's matrices changed in this frame. */
-  function drawBots(stepped) {
-    if (!figures || tierNow === "low") return;
+  function drawBots(stepped, clock) {
     for (let a = 0; a < Math.min(AGENT.length, out[OUT.counts]); a += 1) {
-      figures.place(a, out, FAMILY[0].matrices + 16 * a, (agents.get(AGENT[a]) || {}).state, stepped);
+      figures.place(a, out, FAMILY[0].matrices + 16 * a, (agents.get(AGENT[a]) || {}).state, clock ? clock.since(a) : 0, stepped);
     }
     figures.show(true, out[OUT.counts]);
+    figures.pose(clock ? clock.t : 0, bill);
+    Object.assign(botXray, { count: figures.meshes[0].count, visible: figures.meshes[0].count > 0 });
   }
   function drawFamilies() {
     FAMILY.forEach((f, k) => {
@@ -797,13 +788,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       }
       mesh.instanceColor.needsUpdate = true;
     });
-    const botsOn = Boolean(figures) && tierNow !== "low";
-    if (botsOn) for (const k of HIDDEN) families[k].visible = false;
-    for (const k of [0, 1]) {
-      Object.assign(xray[k], { count: families[k].count, visible: families[k].count > 0 });
-      Object.assign(hulls[k], { count: families[k].count, visible: families[k].count > 0 && !botsOn });
-    }
-    if (figures) figures.show(botsOn, out[OUT.counts]);
+    for (const k of HIDDEN) families[k].visible = false;
+    figures.show(true, out[OUT.counts]);
     // a blob shadow under each agent on its nearest floor; a cab round each rider, or an empty one at the lobby
     const body = FAMILY[0];
     const n = out[OUT.counts];
@@ -812,7 +798,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       const o = body.matrices + 16 * i;
       const [x, y, z] = [out[o + 12], out[o + 13], out[o + 14]];
       const floor = Math.max(0, Math.round((y - 0.47) / LH)) * LH + 0.03;
-      shadows.setMatrixAt(1 + i, M(x, floor, z, 0.42, 0.36, 1, -Math.PI / 2));
+      shadows.setMatrixAt(1 + i, M(x, floor, z, 0.66, 0.56, 1, -Math.PI / 2));
       if (Math.abs(x - B.lift.x) < 0.05) cabs.setMatrixAt(riding++, M(B.lift.x, y - 0.47, B.aisle_z));
     }
     if (!riding) cabs.setMatrixAt(riding++, M(B.lift.x, 0, B.aisle_z));
@@ -820,33 +806,6 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     cabs.count = riding;
     for (const m of [shadows, cabs]) m.instanceMatrix.needsUpdate = true;
     if (slotPools()) pools.instanceMatrix.needsUpdate = pools.instanceColor.needsUpdate = true;
-  }
-  /** Agent a's figure into the tile meshes: its body, head and goggles (index a), arms (2a, 2a + 1), badge (its point). */
-  function solos(a) {
-    const bx = out[FAMILY[0].matrices + 16 * a + 12];
-    const bz = out[FAMILY[0].matrices + 16 * a + 14];
-    FIG.forEach((k, j) => {
-      const f = FAMILY[k];
-      const mesh = solo[j];
-      const n = out[OUT.counts + k];
-      let from = [];
-      if (f.name === "arms") from = [2 * a, 2 * a + 1].filter((i) => i < n);
-      else if (f.name === "badges") {  // the badge nearest the body, within 0.5
-        let best = 0.25;
-        for (let i = 0; i < n; i += 1) {
-          const o = f.matrices + 16 * i;
-          const d = (out[o + 12] - bx) ** 2 + (out[o + 14] - bz) ** 2;
-          if (d < best) [best, from] = [d, [i]];
-        }
-      } else if (a < n) from = [a];
-      from.forEach((i, s) => {
-        mesh.instanceMatrix.array.set(out.subarray(f.matrices + 16 * i, f.matrices + 16 * i + 16), 16 * s);
-        mesh.instanceColor.array.set(families[k].instanceColor.array.subarray(3 * i, 3 * i + 3), 3 * s);
-      });
-      mesh.count = from.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-    });
   }
   /** Lambert's diffuse light (three's units: (hemisphere + sun x N.L) / pi) for a world normal, theme L's lights. */
   function lambert(L) {
@@ -878,29 +837,29 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     const [lamp, glassC] = [tok("--lamp"), tok("--glass")];
     derived = new Map([["~head", tok(night ? "--lamp" : "--mullion")],
       ["~lit", night ? lamp.clone().multiplyScalar(0.7) : glassC], ["~treelit", tok(night ? "--lamp" : "--tree")],
-      ["~shaft", night ? glassC.clone().multiplyScalar(0.12).add(lamp.clone().multiplyScalar(0.16)) : black]]);
+      ["~shaft", night ? glassC.clone().multiplyScalar(0.12).add(lamp.clone().multiplyScalar(0.16)) : black],
+      ["~block", tok("--site-edge").clone().lerp(tok("--mullion"), night ? 0.22 : 0.35)],
+      ["~citywin", night ? lamp.clone().multiplyScalar(0.42) : tok("--window")],
+      ["~citydark", night ? tok("--window") : tok("--glass").clone().multiplyScalar(0.85)]]);
     site.paint(C);
     poche.paint(C);
     for (const b of [furn, cage]) b.paint(C, lambert(L), C("--lamp").clone().multiplyScalar(night ? 0.02 : 0));
-    mat.hull.color.copy(C("--eye"));
     mat.edge.color.copy(C("--ink-faint"));
     mat.glass.color.copy(C("--glass"));
-    mat.glass.opacity = night ? 0.1 : 0.18;
+    mat.glass.opacity = night ? 0.05 : 0.14;
     mat.shade.opacity = night ? 0.5 : 0.3;
-    mat.floor.emissive.copy(lamp).multiplyScalar(night ? 0.1 : 0);
+    mat.floor.emissive.copy(lamp).multiplyScalar(night ? 0.05 : 0);
     mat.lit.emissive.copy(lamp).multiplyScalar(night ? 0.03 : 0);
     for (let i = 0; i < FAMILY[0].cap; i += 1) tint(cabs, i, C("--mullion"));
     cabs.instanceColor.needsUpdate = true;
-    // the coats and arms keep their identity hue, deeper and more saturated at night (no pastel under the warm light)
     fam = FAMILY.map((f) => {
       const [map, prop] = [REMAP[f.name] || {}, f.name.startsWith("prop_")];
-      return PALETTE.map((t) => (night && /^--c\d/.test(t) && /^(bod|arm)/.test(f.name) ? C(t).clone().offsetHSL(0, 0.14, -0.07)
-        : C(map[t] || (prop && PROP[t]) || t)));
+      return PALETTE.map((t) => C(map[t] || (prop && PROP[t]) || t));
     });
-    if (figures) {  // Grey and Black as the asset has them (lightness only, a shade deeper at night); Main is the coat's colour
-      const deep = (c) => (night ? new T.Color(c[0], c[1], c[2]).offsetHSL(0, 0, -0.07) : new T.Color(c[0], c[1], c[2]));
-      figures.paint({ main: fam[0].slice(0, AGENT.length), grey: deep(bots.meta.colours.grey), black: deep(bots.meta.colours.black) });
-    }
+    const eye = night ? tok("--screen").clone().lerp(new T.Color(1, 1, 1), 0.2) : tok("--paper");
+    figures.paint({ main: fam[0].slice(0, AGENT.length).map((c) => c.clone().offsetHSL(0, 0.2, 0.03)),
+      visor: tok("--eye").clone().multiplyScalar(night ? 0.6 : 1), eye, halo: eye.clone().multiplyScalar(night ? 1 : 0.12),
+      tone: { warn: tok("--status-warning"), stuck: tok("--status-critical"), good: tok("--status-good"), work: tok("--screen") } });
     hemi.color.setHex(L.sky);
     hemi.groundColor.setHex(L.ground);
     hemi.intensity = L.hemi;
@@ -914,14 +873,13 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       tierNow = next;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, RATIO[next] || 1));
       renderer.setSize(size[0], size[1], false);
-      pools.visible = spills.visible = washes.visible = glass.visible = next !== "low";
+      pools.visible = spills.visible = washes.visible = glass.visible = halos.visible = next !== "low";
       sited.geometry.setDrawRange(0, next === "low" ? lowEnd : Infinity);
       if (out) drawFamilies();
     },
     size(w, h) {
       size = [Math.max(1, w), Math.max(1, h)];
       renderer.setSize(size[0], size[1], false);
-      px.value.set(2.8 / size[0], 2.8 / size[1]);
     },
     stations(next, who = agents) {
       stations = next;
@@ -946,11 +904,16 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       cageMesh.geometry.setDrawRange(0, c);
       glass.geometry.setDrawRange(0, g);
     },
+    /** The hover's lift: level l rises by rise[l] (u; all 0: none); the hovered level's (-1: none) glass fades. */
+    lift(rise, hover = -1) {
+      lifts.value.set(rise);
+      fade.value = [hover, hover < 0 ? 0 : 0.75];
+    },
     /** The engine's frame: instances at bit 0, the camera at bit 2 (`cam`: view, projection), the level lights at bit 3. */
-    frame(frame, bits, cam) {
+    frame(frame, bits, cam, clock = null) {
       out = frame;
       if (bits & 1) drawFamilies();
-      drawBots(Boolean(bits & 1));
+      drawBots(Boolean(bits & 1), clock);
       if (bits & 4) {
         camera.matrixWorldInverse.fromArray(cam, 0);
         camera.matrixWorld.copy(camera.matrixWorldInverse).invert();
@@ -959,43 +922,43 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
         const [n, f] = [(1 + p[14]) / p[10] - 60, (p[14] - 1) / p[10] + 100];
         [p[10], p[14]] = [-2 / (f - n), -(f + n) / (f - n)];
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        bill.copy(r4.extractRotation(camera.matrixWorld));
+        HALOS.forEach(([x, y, z, , r], i) => halos.setMatrixAt(i, m4.makeScale(r, r, r).premultiply(r4).setPosition(x, y, z)));
+        halos.instanceMatrix.needsUpdate = true;
       }
       if (bits & 8) {
         lights.set(out.subarray(OUT.lights, OUT.lights + NL));
         drawLights();
       }
     },
-    /** True while a bot's clip runs (never under reduced motion, nor at the low tier or without the asset). */
+    /** True while a bot is drawn and motion is not reduced: the bots breathe and blink. */
     animating() {
-      return Boolean(figures) && tierNow !== "low" && out !== null && figures.live();
+      return out !== null && figures.live();
     },
     /** Draws the stage, or one scissored viewport per roster tile ({agent index, rect} in stage px); {calls, triangles}. */
     render(tiles) {
       renderer.info.reset();
       if (!tiles) {
-        if (figures && tierNow !== "low") figures.tick();
         renderer.clippingPlanes = clipY === null ? NONE : ONE;
         renderer.render(scene, camera);
         const drawn = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
         if (!compiled) warm();
         return drawn;
       } else {
-        const botsOn = Boolean(figures) && tierNow !== "low";
-        if (botsOn) figures.tick();
         renderer.clippingPlanes = NONE;
         const [w, h] = size;
         const az = CAMERA.azimuth_deg * Math.PI / 180;
         const el = CAMERA.elevation_deg * Math.PI / 180;
         renderer.setScissorTest(true);
         for (const { a, rect } of tiles) {
-          tile.layers.set(botsOn ? BOT_LAYER + a : 1);
+          tile.layers.set(1);
           tile.layers.enable(2 + a);
           const o = FAMILY[0].matrices + 16 * a;
           const [x, y, z] = out ? [out[o + 12], out[o + 13], out[o + 14]] : DESKS[a].pos;
-          if (out && !botsOn) solos(a);
+          if (out) figures.solo(a);
           const aspect = rect.width / Math.max(rect.height, 1);
           Object.assign(tile, { left: -TILE_HALF * aspect, right: TILE_HALF * aspect, top: TILE_HALF, bottom: -TILE_HALF });
-          const [ya, ye] = botsOn && out ? [Math.atan2(-out[o + 2], out[o]) + TILE_TURN, TILE_EL] : [az, el];
+          const [ya, ye] = out ? [Math.atan2(-out[o + 2], out[o]) + TILE_TURN, TILE_EL] : [az, el];
           tile.position.set(x + 50 * Math.sin(ya) * Math.cos(ye), y + 0.3 + 50 * Math.sin(ye), z + 50 * Math.cos(ya) * Math.cos(ye));
           tile.lookAt(x, y + 0.3, z);
           tile.updateProjectionMatrix();
@@ -1010,7 +973,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     },
     dispose() {
-      if (figures) figures.dispose();
+      figures.dispose();
       for (const mesh of meshes) if (mesh.isInstancedMesh) mesh.dispose();
       for (const x of owned) x.dispose();
       sun.dispose();

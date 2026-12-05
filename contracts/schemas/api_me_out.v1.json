@@ -16,7 +16,7 @@
           "type": "string"
         },
         "mode": {
-          "default": "follow_telegram",
+          "default": "pinned",
           "enum": [
             "follow_telegram",
             "pinned"
@@ -34,7 +34,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": "lab-night",
           "title": "Pinned"
         },
         "studio_quality": {

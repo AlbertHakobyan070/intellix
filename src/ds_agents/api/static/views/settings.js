@@ -24,7 +24,7 @@ export const RELOAD = "changed since you looked: reload";
 const POLLS = 12;
 const POLL_MS = 350;
 const APPEARANCE = ["console", "appearance"].join(".");     // spelled so: test_static bans that dotted name in app scripts
-const DEFAULT_APPEARANCE = { mode: "follow_telegram", light: "lab-day", dark: "lab-night", pinned: null, studio_quality: "auto" };
+const DEFAULT_APPEARANCE = { mode: "pinned", light: "lab-day", dark: "lab-night", pinned: "lab-night", studio_quality: "auto" };
 const QUALITY = ["auto", "high", "medium", "low", "2d"];
 const LABS = [["lab-day", "Lab day"], ["lab-night", "Lab night"]];
 const TIMEOUTS = [["questions.timeout_s", "Questions"], ["method_choice.timeout_s", "Method choice"],
@@ -202,7 +202,7 @@ export async function mount(el, { signal }) {
         studio_quality: quality.value }),
       stored: () => stored,
     };
-    row(APPEARANCE, "Appearance", "Theme and studio quality; the change shows at once.", look);
+    row(APPEARANCE, "Appearance", "Lab night unless you pin another theme or follow Telegram's light and dark; the change shows at once.", look);
     if (!named) look.append(namedState("unavailable", "The theme list could not be read: only the lab themes are offered"));
 
     // budgets

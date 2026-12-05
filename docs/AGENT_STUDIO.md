@@ -8,7 +8,8 @@
 > **Where it comes from:** the run's event log ([TRD §Events](TRD.md#events)) and plan revisions
 > ([TRD §Plan IR](TRD.md#plan-ir)), through a pure, deterministic **presence projector**.
 > **Prototype:** [`mockups/agent-studio.html`](mockups/agent-studio.html) plays a scripted A/B-test run alongside a
-> forecast run, using example data. **Amended 2026-11-19 (the studio-first console): §16.**
+> forecast run, using example data. **Amended 2026-11-19 (the studio-first console): §16.** **Amended 2026-12-05 (the
+> night scene, the floor lift, the procedural bots, the colour fix): §17.**
 
 ---
 
@@ -659,3 +660,120 @@ was copied, so `static/studio/vendor/` holds only three.js's notice. The look is
 with poche, elevation marks and dimension strings, catalogue-order levels, a lab cast, instrument green
 (`CONSOLE_DESIGN.md` §3). Live counters with no served source (spend per agent, tokens, done today, decided without you, a
 night log) are not shown (`CONSOLE_DESIGN.md` §11).
+
+## 17. Amendments of 2026-12-05 (the owner's feedback on the studio)
+
+The owner's feedback after the release video: the building's and the interiors' colours looked inverted, the bots looked
+lifeless, the floors should lift on hover (in the Mini App and so in the video) and when a run's timeline inspection
+focuses a floor, and the app should not show the white theme. The owner pointed at a night isometric office tower as the
+look to aim for; its style is taken, not its assets, characters or logo (§14a's rules stand). Where this section and §16 or
+`CONSOLE_DESIGN.md` disagree, this section wins.
+
+### 17.1 The colour fix
+
+The colour pipeline itself is correct, and that was checked, not assumed: every token is read through the browser as sRGB
+and converted once to three's linear working space (`setStyle`), the canvas is sRGB out with no tone mapping, and an unlit
+surface renders exactly its token (the poche measured `#26302C` on screen, its `--poche`). The bot asset's material classes
+were mapped by name, and no channel order or palette slot was swapped. The inversion was in the values and in one factor:
+
+- `lab.css` (lab-night's scene block, formerly lines 66–80) lit the night interior like a day room: light floors (`--floor-*`
+  `#B9B2A4` to `#D6C3A0`) and walls (`--wall #7E918A`) under a dark shell (`--poche`, `--mullion`), with rugs far darker than
+  the floors they lie on (`--rug-0 #144433`). The luminance order was the reverse of a night scene. The night floors are now
+  dark wood and carpet, the rugs mid-tone accents lighter than their floor, the inner walls dark, the frames a shade lighter.
+  lab-day is unchanged.
+- `scene/gl.js` (formerly line 762) dimmed only an idle level's floor slab (`0.2 + 0.9 k`, 0.47 at the idle light) while
+  everything standing on it kept full baked light, so every idle room had a floor darker than its furniture. It is now
+  `0.45 + 0.65 k`.
+
+The studio follows `data-theme` on `<html>` as before: lab-night (`--scene-night: 1`) is the night scene, lab-day a
+daytime variant of the same building; a theme without `--scene-night` follows its `color-scheme`.
+
+### 17.2 The night scene
+
+Everything is procedural, with no texture or asset. It is drawn by one or two real lights (the hemisphere and the sun) and
+light faked with additive fans:
+
+- **City:** low blocks behind and beside the site, never between the camera and the building, with windowed faces, about
+  two in seven lit at night in a fixed pattern. They are one merged mesh with the site, and the low tier does not draw them.
+- **Lamps:** a soft halo at each pendant, deck lamp, desk lamp and street lamp, facing the camera (one instanced mesh),
+  dimmed by its level's light.
+- **Light pools:** a pool of screen light before each working desk and a faint one on its top, beside the pendants' and
+  the stations' pools. At night an idle desk's screen glows dim, a working one's full.
+- **Second review (palette):** a cooler near-black site, cooler neutral walls, warmer wood floors, more saturated
+  rugs, thinner and fewer mullions (every 4 u, 4 cm, lighter), clearer night glass (5 %), and less haze (the washes and the
+  floors' lamp glow halved, a cooler night ground light).
+- **Low tier:** no pools, washes, glass, halos, trees, bollards or city. It stays readable.
+
+### 17.3 The floor lift
+
+- **Hover:** at the building stop a level is hovered by the pointer over its part of the building, or over its level mark,
+  by a level mark's keyboard focus, or by `scene.hoverLevel(level | null)`, which Home's LEVELS rail rows call on pointer enter and focus (null on leave and blur). Every level above it
+  rises by the same gap. A touch never hovers.
+- **The gap** (`scene/lift.js`, `liftGap`): the sight line enters the hovered room just under the front edge of the slab
+  above and drops |f_y| per unit travelled while it advances |f_z| into the room (f: the drawn camera's forward vector).
+  Reaching the back wall at depth d costs d·|f_y|/|f_z| = d·tanθ/cos(azimuth) of height. The room's own opening is the storey
+  less the slab (3.4 − 0.3 u), and the gap is the difference, clamped to [0.6, 1.25] storeys (the second review widened the
+  upper bound from 0.9). At the building stop (θ 28°, azimuth 40°, d 9) the need is 6.25 − 3.1 = 3.15 u, about 0.93 storey,
+  inside the clamp: the formula, not the bound, sets the gap there.
+- **The hovered room's glass:** while a level is hovered its own front and right glass and mullions are 75 % screen-door
+  dissolved (`dsaFade`: the level and the share, read only by the glass and the cage's materials), so the room reads
+  without obstacles.
+- **Motion:** each level has its own critically damped spring (ω 16 rad/s, no overshoot from rest, about 0.3 s), so moving
+  from one floor to the next lowers one level while the rest stay up. Under reduced motion, during a move between stops and
+  at the other stops the lift is a cut.
+- **Drawing:** one uniform array (`dsaLift`, a rise per level) that every material's vertex shader adds by the vertex's
+  level, beside the opening's. A wall or the shaft spans the levels and stretches over the gap. There is no new program
+  variant and no draw call.
+- **Labels and picking** follow the lifted levels: every anchor is raised by its level's rise, `levelAt()` reads the drawn
+  height through the lift (an opened gap names the room under it, so the hover does not flicker), and a tap on the building
+  at the building stop that meets no anchor picks the level under it.
+- **Select:** a click or tap on a floor (or its mark, or Enter on a focused mark) is the floor stop, unchanged from §16. The
+  levels above rise and dissolve during the move and are cut at its end, the camera eases to the closer oblique view, and
+  the focused level's front glass and mullions are not drawn. Floors below stay. Escape (Home's key) and "Whole tower"
+  (the replay's) return.
+- **Keyboard:** on a focused level mark the arrows move along the marks (up the building for Up or Right), and Enter
+  selects. Home's own keys are unchanged.
+- **The run's replay** (`ui/replay.js`): a pick on its stage selects a level (the floor stop) or an agent (the agent stop).
+  "Next gate" and "Next failure" also focus the agent that entered that state (its agent stop), and "Whole tower" returns.
+
+### 17.4 The bots
+
+The agents are the studio's own procedural bots (`scene/bots.js`), replacing L-144's RobotExpressive asset. No module
+reads that asset any more. Its folder stays committed only because `tests/api/test_static.py` still requires a `bot.bin`
+(the binary-file rule of `docs/contracts/M7.md`, also `scripts/studio/build_bot.py` and `tests/studio/test_bot_asset.py`),
+and it goes with that check in a change of its own.
+
+- **Shape:** a soft lathed blob in the agent's identity colour (1.6 u tall, 1.55 u wide scale: about 1.4 times the first
+  bots, read at the whole-tower view; a seated bot sinks into its chair), a dark visor with two emissive eyes, two arm nubs,
+  and an antenna whose light carries the status tone (warning for `waiting_owner`, critical for `blocked`, good for `done`,
+  the screen colour while working). A contact shadow sits under each bot.
+- **Material:** the role colour 20 % more saturated; Lambert with a rim of its own colour ((1 − |n_z|)² in view space) and a
+  fixed highlight, in the shader (`userData.rim`; the bundle has no Phong material). The eyes are unlit and carry an
+  additive halo facing the camera (no full-screen bloom), faint by day.
+- **Cost:** six instanced meshes for the whole cast (the sixth the halos), about 1,100 triangles a bot, and layer-1 twins
+  for the roster's tiles. The x-ray (§16's silhouette through a slab) is drawn over the bots' own bodies; at the whole-tower
+  view the slab above a room hides the top of a bot deep in it, which the x-ray shows.
+- **Status bubbles:** each tag's badge carries "Needs you", "Stuck", "Done" or "…" beside its state icon, unless the tag
+  already shows its state word (the floor and agent stops). The name tags and callouts keep the engine's anchors (the foot
+  + 2.05 u), just over the antenna, so §4.7's label layout is unchanged.
+- **Behaviour** (`lift.js`, `botPose`): a pure function of the presence state, the agent's `since`, a per-agent phase,
+  whether it moved since the last frame, and the scene's own time, so a replay is exact. Placement and walking stay the
+  engine's (§16.5). By state:
+
+| State | Motion |
+|---|---|
+| idle | breathing (about 0.3 Hz), a slow look about, a blink every 3.7 s |
+| queued, waiting | breathing and glances about |
+| working, handing_off | leaning to the screen, forearms over the keys with a quick typing jitter, the antenna lit |
+| thinking | a hand to the chin, the face tilted up, a slow sway |
+| reviewing | leaning in and nodding |
+| waiting_owner | an arm raised and waving, a small bounce, an amber antenna pulse |
+| blocked | slumped and leaning, eyes half shut, a red antenna pulse at 1 Hz (under WCAG 2.3.1's three a second) |
+| paused | head down, eyes shut |
+| done | a hop in the 0.7 s after its `since` (squash, stretch, land), then content |
+| walking | a squash-and-stretch step about 2.4 times a second, a sway and swinging arms |
+
+- **Reduced motion:** each state holds one still pose. There is no breathing, blinking, hop or pulse, and no frame is drawn
+  for the bots. Otherwise the bots keep the render loop at 30 fps while they are drawn (they breathe). That replaces §16.4's
+  "idle agents are still" at the owner's request; the loop still stops while hidden, inactive, stale or detached.
+- **Quality tiers:** the bots are drawn at every 3D tier (the low tier drops lights and dressing, not the cast).

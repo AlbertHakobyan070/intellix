@@ -17,7 +17,7 @@ def test_sign_in_and_home_equal_what_the_projector_serves(stack: Stack, tab: Tab
     assert tab.page.evaluate("location.hash") == "#/"                       # the fragment's initData is gone from the address
     assert "tgWebAppData" not in tab.page.url
     assert tab.page.locator(".lab[data-state=ready]").count() == 1
-    assert tab.page.inner_text("#who").startswith("DS Agents ") and "local session" in tab.page.inner_text("#who")
+    assert tab.page.inner_text("#who").startswith("Intellix ") and "local session" in tab.page.inner_text("#who")
     assert agrees(tab) == []
     info = tab.session("s => s.scene.info()")
     degraded = tab.session("s => s.scene.degraded")

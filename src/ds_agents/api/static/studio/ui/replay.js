@@ -11,8 +11,10 @@
 //     scrubber over [0, end - start], its last notch the end to the ms; under it one tick per keyframe, a gate (an
 //     agent entering waiting_owner on an activity with a gate_id) and a failure (an agent entering blocked) marked by
 //     shape and colour; play and pause at 1x, 10x, 60x or 600x (timeline ms per ms), stopping at the end; "Next gate"
-//     and "Next failure", to the first such keyframe after t, disabled when there is none. Native controls only: no key
-//     handler. The cleanup ends the read and the play.
+//     and "Next failure", to the first such keyframe after t, disabled when there is none, which also focus the scene
+//     on the agent that entered it (its agent stop: the levels above are cut, AGENT_STUDIO.md section 17); a pick on the
+//     stage selects it (a level: its floor stop, an agent: its agent stop) and "Whole tower" returns to the building.
+//     Native controls only: no key handler. The cleanup ends the read and the play.
 import { api } from "../../api.js";
 import { h, problemPanel, skeleton } from "../../views/common.js";
 
@@ -41,13 +43,16 @@ function button(text, className = "", kind = null) {
 function ticksOf(timeline, t0) {
   const was = new Map();
   return timeline.keyframes.map((kf) => {
-    const tick = { ms: Date.parse(kf.at) - t0, gate: false, failure: false };
+    const tick = { ms: Date.parse(kf.at) - t0, gate: false, failure: false, agent: null };
     for (const p of kf.agents) {
       const before = was.get(p.agent);
       was.set(p.agent, p.state);
       if (p.state === before) continue;
-      tick.failure ||= p.state === "blocked";
-      tick.gate ||= p.state === "waiting_owner" && p.activities.some((a) => a.gate_id !== null);
+      const failure = p.state === "blocked";
+      const gate = p.state === "waiting_owner" && p.activities.some((a) => a.gate_id !== null);
+      if ((failure || gate) && tick.agent === null) tick.agent = p.agent;
+      tick.failure ||= failure;
+      tick.gate ||= gate;
     }
     return tick;
   });
@@ -98,8 +103,9 @@ function start(el, timeline, session) {
   speeds.append(...bySpeed);
   const nextGate = button("Next gate", "btn btn-s", "gate");
   const nextFailure = button("Next failure", "btn btn-s", "failure");
+  const tower = button("Whole tower", "btn btn-s", "building");
   const row = h("p", "btn-row");
-  row.append(play, speeds, nextGate, nextFailure);
+  row.append(play, speeds, nextGate, nextFailure, tower);
   box.append(head, range, track, row);
   el.replaceChildren(box);
 
@@ -141,6 +147,7 @@ function start(el, timeline, session) {
     if (!next) return;
     setPlaying(false);
     seek(next.ms);
+    if (next.agent) scene?.setStop("agent", next.agent);
   }
 
   function drive() {
@@ -157,11 +164,17 @@ function start(el, timeline, session) {
   play.addEventListener("click", () => setPlaying(!playing));
   nextGate.addEventListener("click", () => jump((k) => k.gate));
   nextFailure.addEventListener("click", () => jump((k) => k.failure));
+  tower.addEventListener("click", () => scene?.setStop("building"));
   setSpeed(1);
   setPlaying(false);
   seek(0);
   drive();
-  const off = session.on((change) => { if (change.kind === "scene") drive(); });
+  const off = session.on((change) => {
+    if (change.kind === "scene") drive();
+    const { kind, id } = change.kind === "pick" ? change.pick : {};
+    if (kind === "level") scene?.setStop("floor", id);
+    else if (kind === "agent") scene?.setStop("agent", id);
+  });
   return () => {
     off();
     cancelAnimationFrame(raf);

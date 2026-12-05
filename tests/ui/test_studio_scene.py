@@ -485,6 +485,15 @@ def _frames(shell: Shell) -> int:
     return shell.page.evaluate("() => window.__studio.info().frames")
 
 
+def _rate(shell: Shell, ms: int = 1000) -> float:
+    """Frames a second over `ms`: with full motion the bots breathe at 30 fps or less (AGENT_STUDIO.md section 17)."""
+    return shell.page.evaluate('''async (ms) => {
+      const [a, t] = [window.__studio.info().frames, performance.now()];
+      await new Promise((r) => setTimeout(r, ms));
+      return (window.__studio.info().frames - a) * 1000 / (performance.now() - t);
+    }''', ms)
+
+
 def _settle(shell: Shell) -> None:
     """Two animation frames: whatever the scene scheduled has been drawn."""
     shell.page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
@@ -659,10 +668,12 @@ def test_webgl2_refused_shows_the_2d_section_with_every_agents_label(shell, cons
 
 
 def test_a_theme_change_keeps_the_context_and_changes_the_palette(shell, console, views, local_init_data):
-    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    # reduced motion at the high tier: the bots hold still (section 17), so a pixel's change is the palette's alone
+    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high", reducedMotion=True)
     _stop(shell, "agent", "analyst")
     box = shell.page.evaluate(BOX)
-    body = (box[0] + box[2] / 2, box[1] + box[3] / 3)                       # the agent stop puts the agent's body there
+    # the floor right of the agent: a bot keeps its role colour in every dark theme (section 17), a floor takes the theme's
+    body = (box[0] + box[2] * 2 / 3, box[1] + box[3] / 3)
     theme = shell.page.evaluate("() => document.documentElement.getAttribute('data-theme')")
     before = _pixel(shell, *body), _frames(shell)
     shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{'ledger' if theme == 'dark' else 'dark'}')")
@@ -676,8 +687,8 @@ def test_a_theme_change_keeps_the_context_and_changes_the_palette(shell, console
 
 def test_a_theme_set_while_the_scene_is_detached_keeps_the_palette_when_it_comes_back(shell, console, views, local_init_data):
     # the owner's phone (2026-11-25): Settings re-applies the appearance while Home's stage is gone; a detached probe
-    # reads no colour, and every material went white
-    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    # reads no colour, and every material went white. Reduced motion at the high tier: the bots hold still (section 17)
+    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high", reducedMotion=True)
     _stop(shell, "agent", "analyst")
     box = shell.page.evaluate(BOX)
     body = (box[0] + box[2] / 2, box[1] + box[3] / 3)
@@ -1013,11 +1024,16 @@ def test_reduced_motion_at_a_chosen_high_tier_and_the_low_tier_each_cut_with_the
 @pytest.mark.parametrize("reduced", [False, True])
 def test_a_set_stop_to_the_stop_the_scene_is_at_draws_at_most_one_frame_and_has_no_dip(shell, console, views,
                                                                                       local_init_data, reduced):
-    """Section 7: no frame is drawn while nothing animates, and a dip marks a cut: setStop to the current stop is no cut."""
+    """Section 7: a dip marks a cut: setStop to the current stop is no cut and does not move the camera. Under reduced
+    motion no frame is drawn while nothing animates; with full motion the bots keep breathing (AGENT_STUDIO.md section 17)."""
     _scene(shell, console, views, local_init_data, [_quiet_lab()], reducedMotion=reduced)
-    _still(shell)
+    if reduced:
+        _still(shell)
+    else:
+        shell.page.wait_for_timeout(1500)
     seen = shell.page.evaluate(CAMERA_SAMPLES, ["building", None])
-    assert seen["dips"] == [] and len(seen["after"]) <= 1, seen
+    assert seen["dips"] == [] and all(x == seen["was"] for _, x in seen["after"]), seen
+    assert len(seen["after"]) <= 1 or not reduced, seen
     _clean(shell)
 
 
@@ -1194,28 +1210,26 @@ DRAWN = """async () => {
 }"""
 
 
-def test_the_x_ray_pass_shares_the_bodies_and_heads_buffers_and_draws_after_the_poche_and_floors(shell, console, views,
-                                                                                               local_init_data):
-    """Section 3.5: two InstancedMeshes over the bodies' and heads' own geometry, instanceMatrix and instanceColor, blended at
-    35 % with GreaterDepth (6) and no depth write, drawn after the poche and the floors (the slabs that hide an agent) and
-    before the cast (L-144: the bots; the coat and head are not drawn, the x-ray keeps their silhouette): an agent a slab
-    hides shows as a tinted silhouette; nothing else is tinted."""
+def test_the_x_ray_pass_shares_the_bots_bodies_buffers_and_draws_after_the_poche_and_floors(shell, console, views,
+                                                                                           local_init_data):
+    """Section 3.5 over the bots (AGENT_STUDIO.md section 17): one InstancedMesh over the bots' bodies' own geometry,
+    instanceMatrix and instanceColor, blended at 35 % with GreaterDepth (6) and no depth write, drawn after the poche and
+    the floors (the slabs that hide an agent) and before the bots: an agent a slab hides shows as a tinted silhouette;
+    nothing else is tinted."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     seen = shell.page.evaluate(f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
       const by = (n) => drawn.find((m) => m.name === n);
       const at = (n) => drawn.findIndex((m) => m.name === n);
+      const [a, b] = [by("xray-bots"), by("bot-body")];
       return {{ xrays: [...new Set(drawn.filter((m) => m.material.depthFunc === 6).map((m) => m.name))].sort(),
-        pairs: [["xray-bodies", "bodies"], ["xray-heads", "heads"]].map(([x, f]) => {{
-          const [a, b] = [by(x), drawn[0].parent.getObjectByName(f)];  // L-144: the coat and head are not drawn, the bots are
-          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.instanceColor === b.instanceColor,
-            a.count, b.count, a.material.opacity, a.material.depthWrite, a.material.blending, a.renderOrder,
-            at(x) > Math.max(at("poche"), at("floors"), at("prop_monitors")), at(x) < at("bot-0")];
-        }}) }};
+        pair: [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.instanceColor === b.instanceColor,
+          a.count, b.count, a.material.opacity, a.material.depthWrite, a.material.blending, a.renderOrder,
+          at("xray-bots") > Math.max(at("poche"), at("floors"), at("prop_monitors")), at("xray-bots") < at("bot-body")] }};
     }}""")
-    assert seen["xrays"] == ["xray-bodies", "xray-heads"], seen
+    assert seen["xrays"] == ["xray-bots"], seen
     # the analyst's bank is drawn before the x-ray too (the judge's C7: a head the bank hides shows as a silhouette)
-    assert seen["pairs"] == [[True, True, True, 7, 7, 0.35, False, 5, -2, True, True]] * 2, seen
+    assert seen["pair"] == [True, True, True, 7, 7, 0.35, False, 5, -2, True, True], seen
     _clean(shell)
 
 
@@ -1372,7 +1386,8 @@ def test_a_callout_sits_over_its_agents_pip_and_its_leader_is_the_tail(shell, co
 
 
 def test_a_waiting_owner_agents_tag_shows_a_bang_beside_its_bell(shell, console, views, local_init_data):
-    """The judge's round 2 (C6): a waiting agent showed the bell alone. Its tag's state badge is the bell and a "!"."""
+    """The judge's round 2 (C6): a waiting agent showed the bell alone. Its tag's state badge is the bell and its bubble,
+    "Needs you" (AGENT_STUDIO.md section 17)."""
     waiting = [a["agent"] for a in T2[0]["agents"] if a["state"] == "waiting_owner"]
     assert waiting
     _scene(shell, console, views, local_init_data, [T2[0]], size=(390, 844))
@@ -1381,7 +1396,7 @@ def test_a_waiting_owner_agents_tag_shows_a_bang_beside_its_bell(shell, console,
     seen = shell.page.evaluate("""(ids) => ids.map((id) => {
       const b = window.__stage.querySelector(`button[data-agent='${id}'] [data-badge]`);
       return [b.dataset.badge, b.textContent, b.checkVisibility()]; })""", waiting)
-    assert seen == [["bell", "!", True]] * len(waiting), seen
+    assert seen == [["bell", "Needs you", True]] * len(waiting), seen
     # section 7: the callout's "!" pulses three times at 1 Hz from the agent's since (a new since restarts it), and not at
     # all under reduced motion
     pulse = """async (reduced) => {
@@ -1486,12 +1501,12 @@ def test_a_phone_names_the_focused_levels_mark_at_the_floor_and_agent_stops(shel
     _clean(shell)
 
 
-def test_the_cast_is_outlined_a_rooms_pools_keep_its_hues_and_a_floor_stop_drops_its_levels_glass(shell, console, views,
-                                                                                                   local_init_data):
-    """The judge's round 2: (fix 1) the coats and heads carry an outline, two meshes over their own geometry and matrices
-    drawing back faces with the cast; (fix 3, C12) an interior pool brightens what it falls on, dst (1 + src) with src
-    premultiplied, so a rug keeps its hue instead of washing out; (fix 4) the floor and agent stops draw no front glass or
-    mullion at or above the focused level's floor: the room is not caged. The building stop draws them all."""
+def test_the_bots_x_ray_shares_their_bodies_a_rooms_pools_keep_its_hues_and_a_floor_stop_drops_its_levels_glass(
+        shell, console, views, local_init_data):
+    """The judge's round 2: (fix 1, now section 17) the outline meshes are gone: the bots' x-ray draws over the bot bodies' own
+    geometry and matrices, first (renderOrder -2); (fix 3, C12) an interior pool brightens what it falls on, dst (1 + src)
+    with src premultiplied, so a rug keeps its hue instead of washing out; (fix 4) the floor and agent stops draw no front
+    glass or mullion at or above the focused level's floor: the room is not caged. The building stop draws them all."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     probe = f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
@@ -1507,16 +1522,14 @@ def test_the_cast_is_outlined_a_rooms_pools_keep_its_hues_and_a_floor_stop_drops
         return hi;
       }};
       const get = (n) => drawn[0].parent.getObjectByName(n);
-      return {{ hulls: ["bodies", "heads"].map((f) => {{
-          const [a, b] = [get("hull-" + f), get(f)];
-          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.material.side, a.count, a.renderOrder,
-            a.visible, drawn.includes(a)];
-        }}),
+      const [x, b] = [get("xray-bots"), get("bot-body")];
+      return {{ hulls: ["hull-bodies", "hull-heads"].map((n) => Boolean(get(n))),
+        xray: [x.geometry === b.geometry, x.instanceMatrix === b.instanceMatrix, x.renderOrder, b.count],
         pools: ["blendSrc", "blendDst", "premultipliedAlpha"].map((k) => by("pools").material[k]),
         front: [front("cage"), front("glass")] }};
     }}"""
     building = shell.page.evaluate(probe)
-    assert building["hulls"] == [[True, True, 1, 7, 0, False, False]] * 2, building    # L-144: the bots are drawn, not outlined
+    assert building["hulls"] == [False, False] and building["xray"] == [True, True, -2, 7], building
     assert building["pools"] == [208, 201, True], building                    # DstColorFactor, OneFactor
     assert min(building["front"]) > BUILDING["parapet_y"] - 0.01, building     # the deck's balustrade drawn
     _stop(shell, "floor", "bench")
@@ -1635,9 +1648,10 @@ def test_a_floor_stop_keeps_other_levels_agents_as_untagged_targets_and_a_tap_ne
 
 def test_head_worn_props_are_dark_on_the_light_head_and_the_night_facade_spills_light_onto_the_plaza(shell, console, views,
                                                                                                      local_init_data):
-    """The judge's round 3: (fix 3) the intake's headset and the researcher's glasses were cream on a cream head: a head-worn
-    prop takes --eye, the outline's dark, in both lab themes. (fix 7) No light left the glass at night: lab-night lays one
-    long --lamp spill on the plaza in front of the facade, besides the bollards' and the door's; lab-day none."""
+    """The judge's round 3: (fix 3) the intake's headset and the researcher's glasses were cream on a cream head; section 17's
+    bots wear no prop (their families are hidden) and their visor is the dark --eye (x0.6 at night) in both lab themes. (fix
+    7) No light left the glass at night: lab-night lays one long --lamp spill on the plaza in front of the facade, besides the
+    bollards' and the door's; lab-day none."""
     shell.page.route("**/static/lab.css", lambda route: route.fulfill(status=200, content_type="text/css; charset=utf-8",
                                                                      body=LAB_CSS))
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
@@ -1646,15 +1660,17 @@ def test_head_worn_props_are_dark_on_the_light_head_and_the_night_facade_spills_
     probe = f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
       const by = (n) => drawn.find((m) => m.name === n);
-      const get = (n) => drawn[0].parent.getObjectByName(n);  // L-144: the bots replace them, so they are not drawn
-      const eye = get("hull-bodies").material.color;
-      const off = (m, i) => Math.max(...[[m.instanceColor.getX(i), eye.r], [m.instanceColor.getY(i), eye.g],
-        [m.instanceColor.getZ(i), eye.b]].map(([a, b]) => Math.abs(a - b)));
+      const v = by("bot-visor");
+      const probe = document.createElement("i");  // --eye as the scene reads it (a probe's computed colour)
+      probe.style.color = "var(--eye)";
+      window.__stage.append(probe);
+      const eye = new v.material.color.constructor().setStyle(getComputedStyle(probe).color);
+      probe.remove();
+      const k = Number(getComputedStyle(document.documentElement).getPropertyValue("--scene-night").trim() || 0) > 0 ? 0.6 : 1;
       const s = by("spills");
-      return {{ worn: ["prop_headset", "prop_glasses"].map((n) => {{
-          const m = get(n);
-          return m ? Array.from({{ length: m.count }}, (_, i) => off(m, i)) : [];
-        }}),
+      return {{ worn: ["prop_headset", "prop_glasses"].filter((n) => by(n)),
+        visor: Array.from({{ length: v.count }}, (_, i) => Math.max(Math.abs(v.instanceColor.getX(i) - k * eye.r),
+          Math.abs(v.instanceColor.getY(i) - k * eye.g), Math.abs(v.instanceColor.getZ(i) - k * eye.b))),
         spills: s ? Array.from({{ length: s.count }}, (_, i) => {{
           const e = s.instanceMatrix.array.subarray(16 * i, 16 * i + 16);
           return [e[14], Math.hypot(e[0], e[1], e[2])];
@@ -1666,7 +1682,7 @@ def test_head_worn_props_are_dark_on_the_light_head_and_the_night_facade_spills_
         shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
         shell.page.wait_for_function(f"() => window.__studio.info().frames > {before}")
         seen[theme] = shell.page.evaluate(probe)
-        assert all(seen[theme]["worn"]) and max(max(w) for w in seen[theme]["worn"]) < 1e-6, (theme, seen[theme])
+        assert seen[theme]["worn"] == [] and seen[theme]["visor"] and max(seen[theme]["visor"]) < 1e-3, (theme, seen[theme])
     assert seen["lab-day"]["spills"] == [], seen
     facade = [s for s in seen["lab-night"]["spills"] if s[0] > BUILDING["depth"] + 0.6 and s[1] >= BUILDING["floor_x"] / 2]
     assert len(facade) == 1, seen
@@ -1726,12 +1742,11 @@ def test_each_tier_draws_what_section_8_gives_it_within_60_calls_40k_triangles_a
         print(f"{quality}: {row['info']['drawCalls']} draw calls, {row['info']['triangles']} triangles, textures"
               f" {row['textures']}, site {row['site'][0]}/{row['site'][1]} indices")
         assert 0 < row["info"]["drawCalls"] <= 60 and 0 < row["info"]["triangles"] <= 40_000, (quality, row["info"])
-        assert {"xray-bodies", "xray-heads", "poche", "floors", "furniture", "site", "strips"} <= set(row["names"]), quality
+        assert {"xray-bots", "bot-body", "poche", "floors", "furniture", "site", "strips"} <= set(row["names"]), quality
         assert (row["tone"], row["space"]) == (0, "srgb")
     high, medium, low = seen["high"], seen["medium"], seen["low"]
-    # no shadow map and no image: the only textures are the bots' seven bone textures (data, not drawn images; L-144), which
-    # the low tier does not make (it keeps the procedural figures)
-    assert [(row["shadow"], row["textures"]) for row in seen.values()] == [(False, 7), (False, 7), (False, 0)], seen
+    # no shadow map and no texture: the procedural bots (section 17) need none
+    assert [(row["shadow"], row["textures"]) for row in seen.values()] == [(False, 0)] * 3, seen
     assert {"pools", "glass"} <= set(high["names"]) and {"pools", "glass"} <= set(medium["names"])
     assert not {"pools", "glass"} & set(low["names"]) and low["site"][0] < low["site"][1] == medium["site"][0]
     # high draws what medium draws (its pixel ratio and MSAA aside)
@@ -1801,8 +1816,8 @@ def test_in_the_2d_tier_every_label_is_inside_the_stage_and_none_covers_another(
 
 def test_each_state_with_an_icon_shows_its_badge_at_the_building_stop(shell, console, views, local_init_data):
     """CONSOLE_DESIGN.md sections 3.4 and 4.5: the state shows as pose, badge icon and label, so a status colour is never
-    alone; a flag's icon stands in when the state has none, a thinking agent shows a "…" and
-    a waiting_owner one a "!" beside its bell (the judge's round 2, C6)."""
+    alone; a flag's icon stands in when the state has none, a thinking agent shows a "…", and the bubbles of section 17
+    ("Needs you", "Stuck", "Done") sit beside the bell, the circle-x and the check."""
     snap = copy.deepcopy(BUSIEST[2])
     at = snap["at"]
     retry = [{"kind": "retrying", "label": "retry 2", "run_id": None, "step_id": None, "since": at}]
@@ -1815,8 +1830,8 @@ def test_each_state_with_an_icon_shows_its_badge_at_the_building_stop(shell, con
     _scene(shell, console, views, local_init_data, [snap, _quiet_lab(), *alert])
     badges = """() => [...window.__stage.querySelectorAll("button[data-agent] [data-badge]")].map((b) =>
       b.checkVisibility() ? [b.dataset.badge, Boolean(b.querySelector("svg")), b.textContent] : null)"""
-    assert shell.page.evaluate(badges) == [["bell", True, "!"], ["circle-x", True, ""], ["pause", True, ""],
-                                           ["brain", True, "…"], ["hourglass", True, ""], ["circle-check", True, ""],
+    assert shell.page.evaluate(badges) == [["bell", True, "Needs you"], ["circle-x", True, "Stuck"], ["pause", True, ""],
+                                           ["brain", True, "…"], ["hourglass", True, ""], ["circle-check", True, "Done"],
                                            ["rotate-ccw", True, ""]]
     # the judge's round 1 (C7): a blocked agent's icon is edged in --status-critical, a waiting one's in --status-warning
     edges = shell.page.evaluate("""() => {
@@ -1877,10 +1892,8 @@ def test_the_loop_draws_at_most_30_fps_of_looping_motion_none_while_deactivated_
     shell.page.evaluate(SHOW)
     shell.page.wait_for_function(f"() => window.__studio.info().frames > {hidden}")
     shell.page.evaluate("() => window.__studio.setSnapshot(window.__snaps[1])")
-    _still(shell)                                                        # the quiet lab: frames end
-    still = _frames(shell)
-    shell.page.wait_for_timeout(1000)
-    assert _frames(shell) == still                                       # and none follows
+    shell.page.wait_for_timeout(2500)                                    # the quiet lab: the bots breathe (section 17)
+    assert _rate(shell) <= 32                                            # at 30 fps or less
     assert sum(row["present"] for row in shell.page.evaluate("() => window.__studio.levels()")) == 7
     _clean(shell)
 
@@ -1995,10 +2008,8 @@ def test_the_quiet_lab_goes_dark_from_the_roof_down_but_the_lobby_and_draws_no_f
     dark = [next(s["t"] for s in samples if s["lights"][level] <= 1e-6) for level in range(1, 6)]
     assert dark == sorted(dark, reverse=True) and dark[0] - dark[-1] > 900, dark   # REVIEW first, DRAFTING last, ~300 ms apart
     assert all(abs(s["lights"][0] - 0.3) < 1e-6 for s in samples)       # the lobby stays lit
-    _still(shell)                                                        # the fade and the reporter's walk to the window end
-    frames = _frames(shell)
-    shell.page.wait_for_timeout(1000)
-    assert _frames(shell) == frames
+    shell.page.wait_for_timeout(2500)                                    # the fade and the reporter's walk to the window end
+    assert _rate(shell) <= 32                                            # then the bots' breathing alone (section 17)
     assert shell.page.evaluate("() => window.__read([]).lights") == pytest.approx([0.3, 0, 0, 0, 0, 0], abs=1e-6)
     _clean(shell)
 
@@ -2217,8 +2228,9 @@ BODY_TOLERANCE = 60  # L-144: the bot's rivets and bands are small features, so 
 
 def test_a_body_pixel_moves_as_v_says_and_set_stop_resets_the_zoom(shell, console, views, local_init_data):
     """V(p) = s p + o on the 3D canvas too: the colour that sat at p unzoomed sits at V(p) zoomed (the orthographic
-    projection takes the NDC transform exactly); a stop change is a camera move and resets the lens."""
-    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    projection takes the NDC transform exactly); a stop change is a camera move and resets the lens. Reduced motion at the
+    high tier: the bots hold still (section 17), so the two samples see the same pose."""
+    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high", reducedMotion=True)
     _wide(shell)
     box = shell.page.evaluate(BOX)
     dot = shell.page.evaluate(DOT, "intake")
@@ -2324,7 +2336,7 @@ def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, cons
         over = shell.page.evaluate(LABELS)
         assert _overlaps(over["boxes"]) == [] and not [b for b in over["boxes"] if b["kind"] == "run"], over
         marks = [b for b in over["boxes"] if b["kind"] == "level"]
-        assert len(marks) == 6 and all(b["r"] - b["l"] <= 40 for b in marks), marks
+        assert len(marks) == 6 and all((b["r"] - b["l"] <= 40) == (size[0] < 980) for b in marks), marks
         shell.page.evaluate("(a) => window.__studio.setZoom(1.5, a[0], a[1])", shell.page.evaluate(ANCHOR_AT, ["runs", 0]))
         _settle(shell)
     seen = shell.page.evaluate(LABELS)
@@ -2555,7 +2567,8 @@ def test_the_building_shows_the_bots_then_names_then_icons_and_a_floor_its_label
     assert set(over["pips"]) == {"planner", "data_engineer"} and over["names"] == over["words"] == [], over
     assert over["buttons"] == 7 and over["chips"] == [] and over["runs"] == 0 and over["datum"] is False, over
     assert sorted(over["callouts"]) == ["T-data_engineer", "T-planner"], over
-    assert len(over["marks"]) == 6 and all(m[1:] == [False, False, False] for m in over["marks"]), over
+    # the phone's marks their badge alone; a wide stage's named and counted (section 17's floor chips)
+    assert len(over["marks"]) == 6 and all(m[1:] == [size[0] >= 980] * 3 for m in over["marks"]), over
     box = shell.page.evaluate(BOX)
     shell.page.evaluate("([x, y]) => window.__studio.setZoom(1.5, x, y)", [box[2] / 2, box[3] / 2])
     _settle(shell)
@@ -2601,6 +2614,9 @@ def test_the_same_stop_and_scale_label_alike_whatever_led_there(shell, console, 
     """The labels are the view's, not the gesture's: BENCH's floor stop at 2x reached straight, or after a zoom at the
     building (setStop resets the lens), or zoomed past 2x and back, shows the same parts."""
     _scene(shell, console, views, local_init_data, [_tiered()], size=size)
+    # the waiting planner walks to the owner's slot for about 3.5 s: the cast stands still (two samples 0.5 s apart alike)
+    shell.page.wait_for_function("""() => { const b = JSON.stringify(window.__read(["bodies"]).fam.bodies);
+      const same = b === window.__castWas; window.__castWas = b; return same; }""", polling=500)
     if size[0] >= 980:
         _wide(shell)
     box = shell.page.evaluate(BOX)
@@ -2753,10 +2769,7 @@ def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console
         shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
         shell.page.evaluate("() => window.__studio.setOcclusion(0)")       # a fresh frame in every case
         shell.page.wait_for_function(f"() => window.__studio.info().frames > {before}")
-        if wait is None:
-            _still(shell, 300, timeout=20000)
-        else:
-            shell.page.wait_for_timeout(wait)                             # looping motion: never still
+        shell.page.wait_for_timeout(wait or 1200)                        # the bots breathe: never still (section 17)
         path = folder / f"{name}-{theme}.png"
         png = shell.page.locator("#view [data-stage]").screenshot(path=str(path))   # the stage alone
         box = shell.page.evaluate(BOX)
@@ -2810,90 +2823,118 @@ def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console
 
 
 
-# --- the bots (L-144: scene/bots.js, the asset under vendor/bot@*) ---------------------------------------------------------
+# --- the bots (AGENT_STUDIO.md section 17: scene/bots.js, procedural) -----------------------------------------------------
 
-BOT_FILES = "**/static/studio/vendor/bot@*/bot.bin"
+BOT_PARTS = ["bot-arm", "bot-body", "bot-bulb", "bot-eye", "bot-glow", "bot-visor"]
 
 
-def test_each_agent_is_a_skinned_bot_at_its_body_and_the_procedural_figure_is_not_drawn(shell, console, views,
-                                                                                      local_init_data):
-    """Seven SkinnedMeshes (one per agent, the agent's colour on its Main parts) stand at the engine's body positions; the
-    coat, head, goggles, arms and head-worn props and the coat's outline are not drawn; the x-ray keeps the silhouette; the
-    clip follows the state; every frame stays inside the pins (60 calls, 40k triangles); the opening reaches their material."""
+def test_each_agent_is_a_procedural_bot_at_its_body_and_the_engines_figure_is_not_drawn(shell, console, views,
+                                                                                       local_init_data):
+    """Six InstancedMeshes draw the cast (body, visor, eyes, arms, antenna light, the eyes' halo), each body at the engine's body
+    position in the agent's own colour; the engine's coat, head, goggles, arms and head-worn props are not drawn; the props in
+    hand and the badges stay; every frame stays inside the pins (60 calls, 40k triangles); the opening reaches their
+    materials; no asset is fetched."""
+    fetched = []
+    shell.page.on("request", lambda r: fetched.append(r.url) if "/vendor/bot@" in r.url else None)
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     seen = shell.page.evaluate(f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
       const scene = drawn[0].parent;
-      const bots = [...new Set(drawn.filter((m) => m.isSkinnedMesh))].sort((p, q) => p.name.localeCompare(q.name));  // by depth
+      const parts = [...new Set(drawn.filter((m) => m.name.startsWith("bot-")).map((m) => m.name))].sort();
+      const body = scene.getObjectByName("bot-body");
       const read = window.__read(["bodies"]).fam.bodies;
-      const main = (m) => Array.from(m.geometry.attributes.color.array.subarray(0, 3)).concat(
-        Array.from(m.geometry.attributes.color.array.subarray(3 * 1000, 3 * 1000 + 3)));
-      return {{ names: bots.map((m) => m.name), degraded: window.__studio.degraded,
+      const at = (i) => Array.from(body.instanceMatrix.array.subarray(16 * i + 12, 16 * i + 15));
+      return {{ parts, count: body.count, degraded: window.__studio.degraded,
         flat: ["bodies", "heads", "visors", "arms", "prop_headset", "prop_glasses", "prop_hardhat"]
-          .map((n) => [drawn.includes(scene.getObjectByName(n)), scene.getObjectByName(n).visible]),
-        outlines: ["hull-bodies", "hull-heads"].map((n) => drawn.includes(scene.getObjectByName(n))),
-        xrays: ["xray-bodies", "xray-heads"].map((n) => drawn.includes(scene.getObjectByName(n))),
+          .map((n) => drawn.includes(scene.getObjectByName(n))),
         keptProps: ["prop_stylus", "prop_pages", "prop_magnifier", "badges"].map((n) => !!drawn.find((m) => m.name === n)),
-        places: bots.map((m, a) => [m.parent.position.x - read[a][0], m.parent.position.z - read[a][2]]),
-        shared: bots.every((m) => m.geometry.attributes.position === bots[0].geometry.attributes.position
-          && m.geometry.attributes.color !== bots[0].geometry.attributes.color || m === bots[0]),
-        colours: new Set(bots.map((m) => m.geometry.attributes.color.array.slice(0, 12).join())).size,
-        opening: bots.every((m) => m.material.onBeforeCompile.toString().includes("dsaOpen")),
-        bones: bots.map((m) => m.skeleton.bones.length), info: window.__studio.info() }};
+        places: read.map((p, i) => [at(i)[0] - p[0], at(i)[2] - p[2]]),
+        colours: new Set(Array.from({{ length: 7 }}, (_, i) => body.instanceColor.array.slice(3 * i, 3 * i + 3).join())).size,
+        opening: scene.children.filter((m) => m.name.startsWith("bot-")).every((m) =>
+          m.material.onBeforeCompile.toString().includes("dsaOpen")),
+        info: window.__studio.info() }};
     }}""")
-    assert seen["names"] == [f"bot-{a}" for a in range(7)] and seen["degraded"] is None, seen
-    assert seen["flat"] == [[False, False]] * 7 and seen["outlines"] == [False, False], seen
-    assert seen["xrays"] == [True, True] and all(seen["keptProps"][1:]) and seen["keptProps"][3], seen
+    assert seen["parts"] == BOT_PARTS and seen["count"] == 7 and seen["degraded"] is None, seen
+    assert seen["flat"] == [False] * 7 and all(seen["keptProps"][1:]), seen
     assert all(abs(dx) < 1e-3 and abs(dz) < 1e-3 for dx, dz in seen["places"]), seen["places"]
-    assert seen["bones"] == [44] * 7 and seen["shared"], seen
-    assert seen["opening"] and 0 < seen["info"]["drawCalls"] <= 60 and 0 < seen["info"]["triangles"] <= 40_000, seen["info"]
+    assert seen["colours"] == 7 and seen["opening"], seen
+    assert 0 < seen["info"]["drawCalls"] <= 60 and 0 < seen["info"]["triangles"] <= 40_000, seen["info"]
+    assert fetched == [], fetched
     _clean(shell)
 
 
-def test_a_bot_asset_that_does_not_verify_is_a_named_degradation_and_the_procedural_figures_stay(shell, console, views,
-                                                                                               local_init_data):
-    """The asset's bytes are checked against bot.json (length and SHA-256): a wrong file keeps the 3D tier with the coats,
-    heads and arms drawn, `.degraded` is studio_bots_unavailable and the notice names it."""
-    shell.page.route(BOT_FILES, lambda route: route.fulfill(status=200, body=b"DSAB not the asset"))
-    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
-    seen = shell.page.evaluate(f"""async () => {{
-      const {{ drawn }} = await ({DRAWN})();
-      return {{ tier: window.__studio.tier, degraded: window.__studio.degraded,
-        banner: window.__stage.querySelector('[data-degraded]').textContent,
-        shown: window.getComputedStyle(window.__stage.querySelector('[data-degraded]')).display,
-        bots: drawn.filter((m) => m.isSkinnedMesh).length, names: [...new Set(drawn.map((m) => m.name))] }};
-    }}""")
-    assert seen["tier"] in ("high", "medium") and seen["degraded"] == "studio_bots_unavailable" and seen["bots"] == 0, seen
-    assert "studio_bots_unavailable" in seen["banner"] and "procedural figures" in seen["banner"] and seen["shown"] != "none"
-    assert {"bodies", "heads", "arms", "hull-bodies"} <= set(seen["names"]), seen
-    _clean(shell)
-
-
-def test_the_low_tier_keeps_the_procedural_figures_and_reduced_motion_holds_the_bots_still(shell, console, views,
-                                                                                         local_init_data):
-    """The low tier neither fetches the asset nor draws a bot; at a chosen high tier under reduced motion the bots are drawn
-    in their poses and no frame follows a quiet second (nothing advances: a held first frame)."""
-    fetched = []
-    shell.page.on("request", lambda r: fetched.append(r.url) if "/vendor/bot@" in r.url else None)
+def test_the_low_tier_draws_the_bots_too(shell, console, views, local_init_data):
+    """The low tier drops lights and dressing, not the cast: the bots are drawn and the engine's figure is not."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], quality="low")
     low = shell.page.evaluate(f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
-      return {{ bots: drawn.filter((m) => m.isSkinnedMesh).length, bodies: drawn.some((m) => m.name === "bodies") }};
+      return {{ bots: drawn.filter((m) => m.name === "bot-body").length, bodies: drawn.some((m) => m.name === "bodies"),
+        tier: window.__studio.tier }};
     }}""")
-    assert low == {"bots": 0, "bodies": True} and fetched == [], (low, fetched)
+    assert low == {"bots": 1, "bodies": False, "tier": "low"}, low
     _clean(shell)
 
 
-def test_reduced_motion_at_a_chosen_high_tier_draws_the_bots_and_no_frame_when_nothing_changes(shell, console, views,
-                                                                                             local_init_data):
-    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high", reducedMotion=True)
+def test_the_bots_breathe_at_30_fps_and_reduced_motion_holds_them_still_with_no_frame(shell, console, views,
+                                                                                    local_init_data):
+    """Section 17: with full motion the quiet lab's bots keep the loop at 30 fps or less and their bodies move (breathing);
+    under reduced motion they are drawn in their still poses and a quiet second draws no frame."""
+    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high")
+    shell.page.wait_for_timeout(2000)
+    rate = _rate(shell)
+    assert 5 <= rate <= 32, rate
+    moved = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const b = drawn[0].parent.getObjectByName("bot-body");
+      const first = Array.from(b.instanceMatrix.array.slice(0, 16));
+      await new Promise((r) => setTimeout(r, 400));
+      return first.some((v, i) => Math.abs(v - b.instanceMatrix.array[i]) > 1e-5);
+    }}""")
+    assert moved
+    shell.page.evaluate("""async () => {
+      window.__studio.dispose();
+      const s = await window.__make(window.__stage, { quality: "high", reducedMotion: true });
+      await new Promise((r) => { const w = () => (s.info().firstFrameMs !== null ? r() : requestAnimationFrame(w)); w(); });
+    }""")
     seen = shell.page.evaluate(f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
-      return {{ bots: drawn.filter((m) => m.isSkinnedMesh).length, tier: window.__studio.tier }};
+      return {{ bots: drawn.filter((m) => m.name === "bot-body").length, tier: window.__studio.tier }};
     }}""")
-    assert seen == {"bots": 7, "tier": "high"}, seen
+    assert seen == {"bots": 1, "tier": "high"}, seen
     _still(shell)
     frames = _frames(shell)
     shell.page.wait_for_timeout(1000)
     assert _frames(shell) == frames
+    _clean(shell)
+
+
+def test_hovering_a_level_lifts_the_levels_above_it_and_their_labels_with_them(shell, console, views, local_init_data):
+    """Section 17's hover: hoverLevel (and a level mark's focus) lifts every level above it by lift.js's gap; the marks
+    above move up by that gap on screen and the hovered level's own stays; the arrows move along the marks; reduced motion
+    cuts to the end; another stop drops the lift; null lowers them back."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(1280, 800), reducedMotion=True)
+    _wide(shell)
+    marks = """() => Object.fromEntries([...window.__stage.querySelectorAll("button[data-level]")].map((b) =>
+      [b.dataset.level, b.getBoundingClientRect().top]))"""
+    flat = shell.page.evaluate(marks)
+    shell.page.evaluate("() => window.__studio.hoverLevel('stacks')")
+    _settle(shell)
+    up = shell.page.evaluate(marks)
+    lift = [flat[level] - up[level] for level in LEVELS]
+    assert lift[:3] == [0, 0, 0] and min(lift[3:]) > 20 and max(lift[3:]) - min(lift[3:]) < 1, lift   # all above, together
+    shell.page.evaluate("() => window.__stage.querySelector(\"button[data-level='press']\").focus()")
+    _settle(shell)
+    focused = shell.page.evaluate(marks)
+    assert focused["review"] < flat["review"] - 20 and abs(focused["press"] - up["press"] - lift[3]) < 1, focused
+    shell.page.keyboard.press("ArrowDown")                                # the arrows move along the marks
+    assert shell.page.evaluate("() => document.activeElement.dataset.level") == "bench"
+    shell.page.evaluate("() => document.activeElement.blur()")
+    shell.page.evaluate("() => window.__studio.hoverLevel(null)")
+    _settle(shell)
+    assert shell.page.evaluate(marks) == flat
+    shell.page.evaluate("() => window.__studio.hoverLevel('lobby')")
+    _stop(shell, "floor", "bench")
+    _stop(shell, "building", None)
+    _settle(shell)
+    assert shell.page.evaluate(marks) == flat                              # the stop dropped the hover
     _clean(shell)
