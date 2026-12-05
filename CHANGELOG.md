@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **License:** the project is licensed under [PolyForm Noncommercial 1.0.0](LICENSE) from 2026-12-05,
+  replacing MIT; commercial use needs a separate license from the author.
+
 ## 0.1.0 — 2026-12-04
 
 The state of the project at checkpoint C1 ([ADR-0019](docs/adr/0019-checkpoint-c1-portfolio-pause.md)), published under
