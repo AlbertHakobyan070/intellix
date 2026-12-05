@@ -1,4 +1,8 @@
+<img align="right" src="assets/brand/novus-opus.jpg" width="150" alt="Novus Opus">
+
 # Intellix
+
+*Released under the Novus Opus brand.*
 
 **A personal data-science team of role-based agents that compiles each request into a checked plan, runs the code
 in a sandbox, and traces every number it reports.**

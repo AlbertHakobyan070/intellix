@@ -1,4 +1,8 @@
+<img align="right" src="docs/assets/brand/novus-opus.jpg" width="150" alt="Novus Opus">
+
 # Intellix
+
+*Released under the Novus Opus brand.*
 
 **A personal data-science team of role-based agents that compiles each request into a checked plan, runs the code in a
 sandbox, and traces every number it reports.**
@@ -170,4 +174,4 @@ mkdocs serve
 
 [PolyForm Noncommercial 1.0.0](LICENSE): free to read, run, modify and share for personal, research, educational and
 other noncommercial purposes. Any commercial use needs a separate license from the author; open an issue to ask.
-Third-party code vendored in this repository keeps its own license.
+Third-party code vendored in this repository keeps its own license. Intellix is released under the Novus Opus brand.

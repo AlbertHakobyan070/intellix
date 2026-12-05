@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Brand:** Intellix is released under the Novus Opus brand: the README, the docs site and both videos carry its name and logo.
+
 ## 0.1.1 — 2026-12-05
 
 - **License:** the project is licensed under [PolyForm Noncommercial 1.0.0](LICENSE) from 2026-12-05,
