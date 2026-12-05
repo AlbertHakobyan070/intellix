@@ -166,4 +166,6 @@ mkdocs serve
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[PolyForm Noncommercial 1.0.0](LICENSE): free to read, run, modify and share for personal, research, educational and
+other noncommercial purposes. Any commercial use needs a separate license from the author; open an issue to ask.
+Third-party code vendored in this repository keeps its own license.
