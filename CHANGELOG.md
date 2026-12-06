@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 — 2026-12-06
 
-- **Brand:** Intellix is released under the Novus Opus brand: the README, the docs site and both videos carry its name and logo.
+- **Brand:** Intellix has its own logo (the wordmark with the agents on its letters) on the README and the docs site,
+  and the docs use its agent mark as their icon. Intellix is released under the Novus Opus brand: its name is on
+  the README, the docs footer and both videos, which close on the animated Novus Opus logo.
+- **Studio:** the agents' bots are 20 % smaller, so the desks and floors read clearly around them; a seated bot sits
+  a little higher and the You counter is 20 % lower, so faces still show over desks and the counter. The ad was
+  re-recorded with them.
 
 ## 0.1.1 — 2026-12-05
 

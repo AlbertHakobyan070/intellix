@@ -743,8 +743,8 @@ reads that asset any more. Its folder stays committed only because `tests/api/te
 (the binary-file rule of `docs/contracts/M7.md`, also `scripts/studio/build_bot.py` and `tests/studio/test_bot_asset.py`),
 and it goes with that check in a change of its own.
 
-- **Shape:** a soft lathed blob in the agent's identity colour (1.6 u tall, 1.55 u wide scale: about 1.4 times the first
-  bots, read at the whole-tower view; a seated bot sinks into its chair), a dark visor with two emissive eyes, two arm nubs,
+- **Shape:** a soft lathed blob in the agent's identity colour (1.28 u tall, 1.24 u wide scale: 0.8 of the first night
+  bots, which read bulky at the desks; a seated bot sinks into its chair), a dark visor with two emissive eyes, two arm nubs,
   and an antenna whose light carries the status tone (warning for `waiting_owner`, critical for `blocked`, good for `done`,
   the screen colour while working). A contact shadow sits under each bot.
 - **Material:** the role colour 20 % more saturated; Lambert with a rim of its own colour ((1 − |n_z|)² in view space) and a

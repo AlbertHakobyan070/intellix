@@ -1,8 +1,11 @@
-<img align="right" src="docs/assets/brand/novus-opus.jpg" width="150" alt="Novus Opus">
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/intellix-logo-dark.svg">
+    <img src="docs/assets/brand/intellix-logo.svg" width="560" alt="Intellix">
+  </picture>
+</h1>
 
-# Intellix
-
-*Released under the Novus Opus brand.*
+<p align="center"><em>Released under the Novus Opus brand.</em></p>
 
 **A personal data-science team of role-based agents that compiles each request into a checked plan, runs the code in a
 sandbox, and traces every number it reports.**
@@ -17,10 +20,10 @@ compared byte for byte.
 The Python package is `ds_agents`; the CLI is `dsa`.
 
 <p align="center">
-  <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.1/intellix-ad.mp4"><img
+  <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.2/intellix-ad.mp4"><img
      src="docs/assets/video/intellix-ad-preview.webp" width="760"
      alt="The Intellix studio at night: a tower of agent floors, the floors above lifting as the pointer moves over them"></a>
-  <br><sub>Animated preview. <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.1/intellix-ad.mp4">Watch
+  <br><sub>Animated preview. <a href="https://github.com/AlbertHakobyan070/intellix/releases/download/v0.1.2/intellix-ad.mp4">Watch
   the short ad (MP4, with sound)</a> or <a href="docs/assets/video/intellix-explainer.mp4">the 90-second explainer (MP4)</a>.
   Real runs on synthetic data.</sub>
 </p>

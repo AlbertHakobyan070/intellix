@@ -1238,7 +1238,7 @@ impl Engine {
         }
         for k in 0..3 {
             let who = (0..AGENTS).find(|&a| self.agents[a].node == N_COUNTER + k);
-            let lamp = add(NODE_POS[N_COUNTER + k], [0.0, 1.02, 0.6]); //   on the counter top in front of the slot
+            let lamp = add(NODE_POS[N_COUNTER + k], [0.0, 0.82, 0.6]); //   on the counter top (0.8 u) in front of the slot
             self.put(f, F_SLOT_LAMPS, &trs(lamp, [0.22, 0.12, 0.22]), who.map_or(P_INK_FAINT, |a| P_C1 + a));
         }
         for (x, w, lit) in [(LIFT_X, LIFT_W, f.shaft), (CHUTE_X, CHUTE_W, f.chute)] {

@@ -3,10 +3,12 @@
 // body matrix, pose(t, bill) by lift.js's botPose.
 import { botPose } from "./lift.js";
 
-const H = 1.6;  // u: a standing bot's height
-const W = 1.55;  // u: its width scale (a desk's knee space)
-const SEAT_Y = 0.15;  // u: a seated bot's base, sunk in the chair
+const K = 0.8;  // the bots' size: 0.8 of the first night bots (owner 2026-12-06: they read bulky at the desks)
+const H = 1.6 * K;  // u: a standing bot's height
+const W = 1.55 * K;  // u: its width scale (a desk's knee space)
 const SEATED = 0.05;  // the engine's seat drop
+const SEAT_Y = 0.15 + 1.6 * (1 - K) * 0.64;  // u: a seated bot's base, sunk in the chair; raised by what K took off
+// its eye line (VISOR[1]), so the eyes still clear a desk's screen
 const MOVED = 0.004;  // u between two placements: a step
 const HOLD_MS = 160;  // a step holds the walk
 const SHOULDER = [0.43, 0.58, 0.02];
@@ -131,7 +133,7 @@ export function createBots(T, { lit, glow, halo, fan, scene, count, reduced = fa
         bulb.setMatrixAt(n, part.premultiply(base));
         // the halo: over the eyes, 0.5 u towards the camera (its +z), facing it
         const [e, b2] = [part.makeTranslation(0, EYE[1], EYE[2]).premultiply(face).elements, bill.elements];
-        const g = 0.5 * Math.max(0.3, p.eye);
+        const g = 0.5 * K * Math.max(0.3, p.eye);
         ring.setMatrixAt(n, r.copy(bill).scale(sc.set(g, g, g)).setPosition(e[12] + 0.5 * b2[8], e[13] + 0.5 * b2[9],
           e[14] + 0.5 * b2[10]));
         const c = colours.main[a];

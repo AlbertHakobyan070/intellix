@@ -490,9 +490,9 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
       .box([0.02, 0, DOOR[1] - 0.02, 0.1, DOOR[2] + 0.06, DOOR[1] + 0.06], "--mullion")
       .box([0.02, DOOR[2], DOOR[0], 0.1, DOOR[2] + 0.06, DOOR[1]], "--mullion")
       .put(G.box, M(0.5, DOOR[2] / 2, DOOR[1] - 0.45, 1.0, DOOR[2], 0.05, 0, 0.75), "--prop", 0.8);
-    const [, oy, oz] = at("owner");  // the You counter
-    furn.box([9.4, oy, oz - 0.25, 12.6, oy + 0.95, oz + 0.35], "--paper", 0.8)
-      .box([9.35, oy + 0.95, oz - 0.3, 12.65, oy + 1.0, oz + 0.4], "--mullion");
+    const [, oy, oz] = at("owner");  // the You counter, 0.8 u high: scaled with the bots (bots.js K) so their faces show over it
+    furn.box([9.4, oy, oz - 0.25, 12.6, oy + 0.76, oz + 0.35], "--paper", 0.8)
+      .box([9.35, oy + 0.76, oz - 0.3, 12.65, oy + 0.8, oz + 0.4], "--mullion");
     const [ox, ooy, ooz] = at("outbox");  // the outbox's hopper
     furn.box([ox - 0.4, ooy, ooz - 0.4, ox + 0.4, ooy + 0.9, ooz + 0.4], "--poche", 1.5)
       .box([ox - 0.5, ooy + 0.9, ooz - 0.5, ox + 0.5, ooy + 1.1, ooz + 0.5], "--mullion");
@@ -637,7 +637,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
   let out = null;
   let lights = new Float32Array(NL).fill(0.3);
   let [poolsFixed, slotKey] = [0, ""];  // drawProps' pools, then the slot lamps'
-  const COUNTER_TOP = at("owner")[1] + 1.012;
+  const COUNTER_TOP = at("owner")[1] + 0.812;
   const lit = new Float32Array(NL).fill(-1);  // the lights the floors were last drawn with
   let size = [1, 1];
   let tierNow = tier;
@@ -687,7 +687,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
     put([wx - 1, wy + 1, 0.06, wx + 1, wy + 2.4, 0.09], ...sign);
     put([wx - 0.72, wy + 0.98, 8.01, wx + 0.72, wy + 1.82, 8.055], ...sign);
     const [, oy, oz] = at("owner");
-    put([10.3, oy + 1.0, oz + 0.3, 11.7, oy + 1.32, oz + 0.36], C(state("owner") === "attention" ? "--lamp" : "--panel-2"));
+    put([10.3, oy + 0.8, oz + 0.3, 11.7, oy + 1.056, oz + 0.36], C(state("owner") === "attention" ? "--lamp" : "--panel-2"));
     const [ox, ooy, ooz] = at("outbox");
     const flag = state("outbox") === "attention" ? 1 : 0;
     put([ox + 0.38, ooy + 1.1, ooz - 0.02, ox + 0.42, ooy + 1.1 + 0.9 * flag + 0.01, ooz + 0.02], C("--ink-dim"));
@@ -798,7 +798,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
       const o = body.matrices + 16 * i;
       const [x, y, z] = [out[o + 12], out[o + 13], out[o + 14]];
       const floor = Math.max(0, Math.round((y - 0.47) / LH)) * LH + 0.03;
-      shadows.setMatrixAt(1 + i, M(x, floor, z, 0.66, 0.56, 1, -Math.PI / 2));
+      shadows.setMatrixAt(1 + i, M(x, floor, z, 0.53, 0.45, 1, -Math.PI / 2));  // the bots' 0.8 (bots.js K)
       if (Math.abs(x - B.lift.x) < 0.05) cabs.setMatrixAt(riding++, M(B.lift.x, y - 0.47, B.aisle_z));
     }
     if (!riding) cabs.setMatrixAt(riding++, M(B.lift.x, 0, B.aisle_z));
