@@ -5,9 +5,12 @@ repo_url: https://github.com/AlbertHakobyan070/intellix
 repo_name: intellix
 edit_uri: edit/main/docs/
 docs_dir: docs
+copyright: Intellix, released under the Novus Opus brand
 
 theme:
   name: material
+  logo: assets/brand/intellix-mark.svg
+  favicon: assets/brand/intellix-mark.svg
   font: false              # Plex is loaded by assets/intellix.css from Google Fonts
   palette:
     - media: "(prefers-color-scheme: light)"
