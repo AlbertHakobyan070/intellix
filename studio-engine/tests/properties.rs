@@ -706,10 +706,10 @@ fn decor_stands_clear_of_every_place_an_agent_stands_and_no_tree_is_on_a_path() 
     // the agents whose home is on its level: an idle agent goes to its own level's window), the side slots
     let mut spots: Vec<(u8, f32, f32)> = (0..NODES).map(|i| (NODE_LEVEL[i], node_pos(i)[0], node_pos(i)[2])).collect();
     for i in (N_STATION..N_STATION + STATIONS).chain(N_WINDOW..N_WINDOW + LEVELS) {
-        let f = if i < N_COUNTER { STATION_FACE[i - N_STATION] } else { [0.0, 1.0] };
         let homed = HOME_LEVEL.iter().filter(|&&l| l == NODE_LEVEL[i]).count();
-        for &[dx, dz] in SHARE.iter().take(if i < N_COUNTER { AGENTS } else { homed }) {
-            spots.push((NODE_LEVEL[i], node_pos(i)[0] + dx * f[1] - dz * f[0], node_pos(i)[2] - dx * f[0] - dz * f[1]));
+        for k in 0..if i < N_COUNTER { AGENTS } else { homed } {
+            let [x, z] = share_at(i, k);
+            spots.push((NODE_LEVEL[i], x, z));
         }
     }
     for a in 0..AGENTS {
@@ -777,7 +777,7 @@ fn no_walk_crosses_a_desk_top_or_a_freestanding_prop() {
             [HOME_LEVEL[a] as f32, DESK[a][0] - w, 6.525, DESK[a][0] + w, 7.425]
         })
         .collect();
-    boxes.extend([[1.0, 0.0, 6.975, 6.0, 7.125], [3.0, 6.5, 6.45, 9.1, 7.05], [0.0, 9.4, 7.275, 12.6, 8.175]]);
+    boxes.extend([[1.0, 0.0, 6.975, 6.0, 7.125], [3.0, 6.2, 6.45, 8.8, 7.05], [0.0, 9.4, 7.275, 12.6, 8.175]]);
     // each agent alone, from each of its places to each other one
     for a in 0..AGENTS {
         let (from, to) = (places(a, 0, NEVER), places(a, 1000, 1000));
@@ -910,4 +910,211 @@ fn walks_go_by_the_aisle_and_keep_clear_of_a_seat_and_a_side_slot() {
         assert!((p[1] - seat[1]).abs() > 0.1 || d >= 1.2, "the analyst at {p:?} at t {t} passes {d} u from the critic");
     }
     assert!(aisle, "it reaches the aisle");
+}
+
+/// A seeded random place for agent `a` at `at`: its desk (thinking or blocked), its level's window (idle), the You counter
+/// or its queue (waiting_owner), a station agents work at (working), or, for the critic, the side slot of another's desk.
+fn random_presence(seed: &mut u64, a: usize, at: i32, since: i32, users: &mut [usize; STATIONS]) -> R {
+    loop {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let k = (*seed >> 33) as usize % 7;
+        let pick = (*seed >> 45) as usize;
+        return match k {
+            0 => presence(at, a, S_THINKING, since, -1, -1),
+            1 => presence(at, a, S_BLOCKED, since, -1, -1),
+            2 => presence(at, a, S_IDLE, since, -1, -1),
+            3 => presence(at, a, S_WAITING_OWNER, since, -1, TARGET_STATION + ST_OWNER as i32),
+            4 if a == 6 => presence(at, a, S_REVIEWING, since, -1, (pick % 6) as i32),
+            _ => {
+                // a station but the ledger (the riser outside the glass), the owner's (the counter's slots), the door and the
+                // outbox (no tool sends an agent to either: the door's sharers stand in one row through the doorway, the
+                // outbox's spot is under the hopper's lid 0.9 u off the aisle); three users at most: a fourth stands in the aisle
+                let s = pick % STATIONS;
+                if [ST_DOOR, ST_LEDGER, ST_OWNER, ST_OUTBOX].contains(&(s as u8)) || users[s] == 3 {
+                    continue;
+                }
+                users[s] += 1;
+                presence(at, a, S_WORKING, since, s as i32, -1)
+            }
+        };
+    }
+}
+
+/// The furniture a bot's body never enters, as [level, x0, z0, x1, z1], from gl.js's recipes (extents copied: update them
+/// with gl.js): the desk tops and their side panels (DESK_AHEAD 0.3 ahead of the spot), the critic's lectern, each desk's
+/// chair parked 1.2 u right of it (PARK, CHAIR), the station props (pegboard, kernel rack, the You counter, the outbox's
+/// hopper, the vault's bookcases, the ARGUS sign and its front stand, the clock), the decor (layout.rs DECOR and gl.js's
+/// own: benches, plan chests, bookcases, the lab bench, the fume hood, the page presses, BENCH's gas cylinders, REVIEW's
+/// umbrella tables) and the plants (their crowns, 0.35 u a unit of scale).
+fn footprints() -> Vec<[f32; 5]> {
+    let mut boxes: Vec<[f32; 5]> = Vec::new();
+    for a in 0..AGENTS {
+        let (l, [x, z]) = (HOME_LEVEL[a] as f32, DESK[a]);
+        if a == 6 {
+            boxes.push([l, x - 0.3, z + 1.0, x + 0.3, z + 1.3]);
+        } else {
+            let w = if a == 0 { 0.94 } else { 0.74 };
+            boxes.push([l, x - w, z + 0.75, x + w, z + 1.35]);
+        }
+        boxes.push([l, x + 0.9, z - 0.18, x + 1.5, z + 0.7]);
+    }
+    let at = |s: u8| STATION_POS[s as usize];
+    let (dag, rack, owner, hopper) = (at(ST_DAG_BOARD), at(ST_KERNELS), at(ST_OWNER), at(ST_OUTBOX));
+    let (vault, sign, clock) = (at(ST_VAULT), at(ST_WINDOW), at(ST_CLOCK));
+    boxes.extend([[1.0, dag[0] - 3.05, dag[1] - 0.25, dag[0] + 3.05, dag[1] + 0.05],
+        [3.0, rack[0] - 1.34, rack[1] - 0.22, rack[0] + 1.34, rack[1] + 0.22], [0.0, 9.1, owner[1] - 0.3, 12.9, owner[1] + 0.4],
+        [4.0, hopper[0] - 0.5, hopper[1] - 0.5, hopper[0] + 0.5, hopper[1] + 0.5],
+        [2.0, vault[0] - 1.9, 0.0, vault[0] + 1.9, 0.5], [2.0, sign[0] - 1.1, 0.0, sign[0] + 1.1, 0.06],
+        [2.0, sign[0] - 0.8, 7.9, sign[0] + 0.8, 8.01], [5.0, clock[0] - 0.35, clock[1] - 0.05, clock[0] + 0.35, clock[1] + 0.15]]);
+    // gl.js's own decor beside layout.rs DECOR, then BENCH's gas cylinders and REVIEW's two umbrella tables
+    let extra: [(u8, u8, f32, f32); 8] = [(0, 2, 2.1, 7.725), (0, 1, 7.3, 7.8), (1, 1, 11.8, 7.575), (5, 4, 11.0, 7.5),
+        (2, 4, 11.0, 0.0), (2, 1, 9.0, 0.0), (1, 3, 5.0, 2.7), (1, 3, 10.2, 2.7)];
+    for (kind, l, x, z) in DECOR.iter().copied().chain(extra) {
+        let l = l as f32;
+        boxes.push(match kind {
+            0 | 6 => [l, x - 0.9, z - 0.27, x + 0.9, z + 0.25],
+            1 => [l, x - 0.8, z - 0.45, x + 0.8, z + 0.47],
+            2 => [l, x - 2.0, 0.0, x + 2.0, 0.5],
+            3 => [l, 0.95, 0.02, 15.05, 0.8],
+            4 => [l, x - 0.9, z - 0.45, x + 0.9, z + 0.47],
+            _ => [l, x - 1.55, z - 0.45, x + 1.55, z + 0.45],
+        });
+    }
+    boxes.extend([[3.0, 5.17, 8.045, 5.75, 8.305], [5.0, 4.67, 7.35, 6.53, 8.25], [5.0, 12.67, 1.65, 14.53, 2.55]]);
+    let more: [[f32; 4]; 11] = [[0.0, 8.3, 8.25, 0.75], [0.0, 8.75, 7.725, 0.55], [0.0, 13.4, 8.25, 0.8], [1.0, 15.3, 8.1, 0.9],
+        [1.0, 5.4, 8.325, 0.7], [3.0, 10.0, 8.25, 0.85], [4.0, 5.0, 8.25, 0.85], [4.0, 13.0, 8.4, 0.7], [5.0, 3.2, 8.4, 0.7],
+        [5.0, 7.8, 8.4, 0.7], [5.0, 11.4, 8.4, 0.7]];
+    for [l, x, z, k] in PLANTS.iter().copied().chain(more) {
+        let r = 0.35 * k;
+        boxes.push([l, x - r, z - r, x + r, z + r]);
+    }
+    boxes
+}
+
+/// How far a body (centre) at x, between z0 and z1, comes to the box b across the floor.
+fn to_box(x: f32, z0: f32, z1: f32, b: &[f32; 5]) -> f32 {
+    let dx = (b[1] - x).max(x - b[3]).max(0.0);
+    let dz = (b[2] - z0.max(z1)).max(z0.min(z1) - b[4]).max(0.0);
+    (dx * dx + dz * dz).sqrt()
+}
+
+#[test]
+fn every_place_and_its_way_in_from_the_aisle_keep_a_body_off_the_furniture() {
+    // every place an agent stands (desks, station spots and their first three sharers, the counter, the queue, each level's
+    // window and the idle agents homed there beside it, the side slots), and the way it is reached: straight in from the
+    // aisle at its x (the engine's by_aisle); a body (BODY_R) clears every footprint but the agent's own parked chair
+    let mut spots: Vec<(u8, f32, f32, Option<usize>)> = Vec::new();
+    for a in 0..AGENTS {
+        spots.push((HOME_LEVEL[a], DESK[a][0], DESK[a][1], Some(a)));
+        spots.push((HOME_LEVEL[a], DESK[a][0] + SIDE_SLOT[0], DESK[a][1] + SIDE_SLOT[1], None));
+    }
+    for s in (0..STATIONS).filter(|&s| s != ST_LEDGER as usize) {
+        for k in 0..3 {
+            let [x, z] = share_at(N_STATION + s, k);
+            spots.push((STATION_LEVEL[s], x, z, None));
+        }
+    }
+    for l in 0..LEVELS {
+        for k in 0..HOME_LEVEL.iter().filter(|&&h| h as usize == l).count() {
+            let [x, z] = share_at(N_WINDOW + l, k);
+            spots.push((l as u8, x, z, None));
+        }
+    }
+    for p in COUNTER.iter().chain(QUEUE.iter()) {
+        spots.push((0, p[0], p[1], None));
+    }
+    let boxes = footprints();
+    let mut bad = Vec::new();
+    for (l, x, z, own) in spots {
+        for (i, b) in boxes.iter().enumerate() {
+            let d = to_box(x, AISLE_Z, z, b);
+            let own_chair = i < 2 * AGENTS && i % 2 == 1 && own == Some(i / 2);
+            if b[0] == l as f32 && !own_chair && d < BODY_R {
+                bad.push(format!("level {l}: the place [{x}, {z}] or its way in is {d} u from {b:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("
+"));
+}
+
+/// The spot of the `k`th agent sharing node `i` (a station's or a window's), as the engine places it.
+fn share_at(i: usize, k: usize) -> [f32; 2] {
+    let ([side, back], f, p) = (share(i, k), node_face(i), node_pos(i));
+    [p[0] + side * f[1] - back * f[0], p[2] - side * f[0] - back * f[1]]
+}
+
+/// The closest two bots whose bodies overlap in height come across the floor over [from, to) (5 ms samples), with the
+/// instant, the pair and whether each is moving there; and it asserts no bot's body enters `footprints` (but its own parked
+/// chair, which it never reaches).
+fn closest(e: &Engine, from: i32, to: i32) -> (f32, f64, usize, usize, bool, bool) {
+    let boxes = footprints();
+    let mut out = (f32::INFINITY, 0.0, 0, 0, false, false);
+    for t in (from..to).step_by(5) {
+        let t = t as f64;
+        let p: Vec<[f32; 3]> = (0..AGENTS).map(|a| e.position(a, t)).collect();
+        for (a, q) in p.iter().enumerate() {
+            let level = (q[1] / LEVEL_H).round();
+            for (i, b) in boxes.iter().enumerate() {
+                let d = to_box(q[0], q[2], q[2], b);
+                assert!(b[0] != level || (q[1] / LEVEL_H - level).abs() > 1e-3 || i == 2 * a + 1 || d >= BODY_R,
+                        "agent {a} at {q:?} at t {t}: its body is {d} u from {b:?}");
+            }
+        }
+        for a in 0..AGENTS {
+            for b in a + 1..AGENTS {
+                let d = ((p[a][0] - p[b][0]).powi(2) + (p[a][2] - p[b][2]).powi(2)).sqrt();
+                if (p[a][1] - p[b][1]).abs() < BOT_H && d < out.0 {
+                    let moving = |c: usize| e.position(c, t - 5.0) != p[c] || e.position(c, t + 5.0) != p[c];
+                    out = (d, t, a, b, moving(a), moving(b));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn walking_bots_keep_clear_of_each_other() {
+    // seeded cases: seven agents placed at random, then a wave of moves together at 1000 (agents 0 and 1 and a seeded
+    // few), then a second at a seeded instant that re-routes some mid-walk: the same floor both ways, down and up the
+    // shaft together, to the counter and its queue, past agents standing at their places
+    let mut seed = 0x5eed_u64;
+    let mut bad = Vec::new();
+    for case in 0..400 {
+        let mut e = engine();
+        let mut records = vec![reset(0)];
+        let mut users = [0usize; STATIONS]; //               counted over every wave: a station never has a fourth user
+        for a in 0..AGENTS {
+            records.push(random_presence(&mut seed, a, 0, NEVER, &mut users));
+        }
+        assert_eq!(feed(&mut e, &records), 0);
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let second = 1000 + ((seed >> 40) % 3000) as i32;
+        let waves = [(1000, (seed >> 20) as u32 | 0b11, second), (second, (seed >> 50) as u32, 20000)];
+        let mut now: Vec<R> = records[1..].to_vec();
+        for (at, mask, until) in waves {
+            // an agent that stays in its state keeps its since (the instant it entered it), as the projector sends it
+            let wave: Vec<R> = (0..AGENTS)
+                .filter(|a| mask & (1 << a) != 0)
+                .map(|a| {
+                    let mut x = random_presence(&mut seed, a, at, at, &mut users);
+                    if x[3] == now[a][3] && x[6] == now[a][6] && x[7] == now[a][7] {
+                        x[4] = now[a][4];
+                    }
+                    now[a] = x;
+                    x
+                })
+                .collect();
+            assert_eq!(feed(&mut e, &wave), 0, "case {case}: {wave:?}");
+            let c = closest(&e, at, until);
+            if c.0 < WALK_CLEAR {
+                bad.push((case, c, e.position(c.2, c.1), e.position(c.3, c.1)));
+            }
+        }
+    }
+    for x in &bad {
+        println!("{x:?}");
+    }
+    assert!(bad.is_empty(), "{} waves of 800 bring two bots closer than {WALK_CLEAR} u", bad.len());
 }

@@ -47,6 +47,12 @@ const POSES: [[f32; 5]; 11] = [
 const WAVE_MS: f64 = 3000.0; //                       a waiting_owner agent waves while its ring pulses, then stands still
 const STEP_MS: f64 = 625.0; //                        a walking step: the bob, the roll and the arm swing
 const GAIT_S: f32 = 0.15; //                          the step eases in and out over it at each end of a walk on a floor
+const HOLD_STEP: f64 = 200.0; //                     ms: a walk is held where it is in these steps (Engine::stagger),
+const HOLD_MAX: f64 = 12000.0; //                    up to this
+const CLEAR_CHECK: f32 = WALK_CLEAR + 0.005; //      the gaps are exact (`gap`); a hair over for f32 rounding
+const H_CHECK: f32 = BOT_H + 0.005;
+const LEADS: usize = 8; //                            Engine::stagger's longer holds of a plan's first walk
+const ASIDE: f32 = 1.3; //                           u off the aisle a walk steps aside to let another pass: CLEAR_CHECK and more
 const FRONT_Z: f32 = 6.675; //                       past every use spot and counter slot (z <= 6.6): a window, the door,
 //                                                    the street, the riser, in front of the desk tops and the props
 
@@ -140,7 +146,10 @@ fn at(m: &M4, local: V3) -> M4 {
 
 #[derive(Clone, Copy)]
 struct Route {
-    start: f64,     // ms: the walk leaves pts[0] then
+    start: f64,     // ms: the walk leaves pts[0] then (the seat's rise counts from it)
+    lag: f64,       // ms held before the latest hold (Engine::stagger): walking time is t - start - lag ...
+    pause: f64,     // ... up to this many ms of walking, where it is held ...
+    resume: f64,    // ... until then; start + lag + pause: no hold
     created: f64,   // ms: the instant of the record that made it
     settled: bool,  // made settled (a reset's placement, a since of NEVER): a same-instant re-target settles as well
     silent: bool,   // an agent's first route after a reset: no floor-move event
@@ -151,13 +160,15 @@ struct Route {
 
 impl Route {
     const ZERO: Route =
-        Route { start: 0.0, created: 0.0, settled: false, silent: false, n: 0, pts: [ZERO3; PTS], cum: [0.0; PTS] };
+        Route { start: 0.0, lag: 0.0, pause: 0.0, resume: 0.0, created: 0.0, settled: false, silent: false, n: 0,
+        pts: [ZERO3; PTS], cum: [0.0; PTS] };
 
     fn settled(p: V3, s: f64) -> Route {
         let mut r = Route::ZERO;
         r.pts[0] = p;
         r.n = 1;
         r.start = s;
+        r.resume = s;
         r.created = s;
         r.settled = true;
         r
@@ -195,34 +206,35 @@ impl Route {
         }
     }
 
-    /// (position, moving, direction of travel) at `t`, with full motion.
+    /// (position, moving, direction of travel) at `t`, with full motion; held mid-way, the way it walks on.
     fn eval(&self, t: f64) -> (V3, bool, [f32; 2]) {
         if self.n <= 1 {
             return (self.end(), false, [0.0, 1.0]);
         }
-        let e = ((t - self.start) / 1000.0) as f32;
+        let (w, held) = self.walked(t);
+        let e = (w / 1000.0) as f32;
         if e >= self.cum[self.n - 1] {
             return (self.end(), false, [0.0, 1.0]);
-        }
-        if e <= 0.0 {
-            return (self.pts[0], false, [0.0, 1.0]);
         }
         let mut i = 0;
         while i + 2 < self.n && self.cum[i + 1] <= e {
             i += 1;
         }
         let seg = self.cum[i + 1] - self.cum[i];
-        let f = if seg > 0.0 { (e - self.cum[i]) / seg } else { 1.0 };
+        let f = if seg > 0.0 { clamp01((e - self.cum[i]) / seg) } else { 1.0 };
         let (a, b) = (self.pts[i], self.pts[i + 1]);
+        if e <= 0.0 {
+            return (lerp(a, b, f), false, [0.0, 1.0]);
+        }
         let d = flat(a, b);
         let dir = if d > EPS { [(b[0] - a[0]) / d, (b[2] - a[2]) / d] } else { [0.0, 1.0] };
-        (lerp(a, b, f), true, dir)
+        (lerp(a, b, f), !held, dir) //                       held: still, the way it goes on (from a step aside, the aisle)
     }
 
     /// The step's weight at `t` (0..1): 0 riding the lift; on a floor it eases in over GAIT_S from where that walk starts
     /// (the route's start or the lift's door) and out over GAIT_S before it stops, so no step pops in or out.
     fn gait(&self, t: f64) -> f32 {
-        let e = ((t - self.start) / 1000.0) as f32;
+        let e = (self.walked(t).0 / 1000.0) as f32;
         let level = |i: usize| abs(self.pts[i + 1][1] - self.pts[i][1]) <= EPS; // segment i stays on its floor
         let mut i = 0;
         while i + 2 < self.n && self.cum[i + 1] <= e {
@@ -238,8 +250,233 @@ impl Route {
         while b + 1 < self.n && level(b) {
             b += 1;
         }
-        clamp01(min(e - self.cum[a], self.cum[b] - e) / GAIT_S)
+        // and out and in again about a hold
+        let mut w = min(e - self.cum[a], self.cum[b] - e);
+        if self.held() {
+            let stop = (self.pause / 1000.0) as f32;
+            w = min(w, if e < stop { stop - e } else { ((t - self.resume) / 1000.0) as f32 });
+        }
+        clamp01(w / GAIT_S)
     }
+
+    /// Whether the walk has a hold: it stands still for a while after `pause` ms of walking.
+    fn held(&self) -> bool {
+        self.resume > self.start + self.lag + self.pause
+    }
+
+    /// (ms walked at `t`, held there).
+    fn walked(&self, t: f64) -> (f64, bool) {
+        let raw = t - self.start - self.lag;
+        if raw <= self.pause {
+            (raw, false)
+        } else if t < self.resume {
+            (self.pause, true)
+        } else {
+            (self.pause + (t - self.resume), false)
+        }
+    }
+
+    /// The instants after `s` where the walk's velocity changes (its points, its hold, its end), unsorted; how many.
+    fn knots(&self, s: f64, out: &mut [f64]) -> usize {
+        let at = |w: f64| if self.held() && w > self.pause { self.resume + (w - self.pause) } else { self.start + self.lag + w };
+        let mut k = 0;
+        for q in 0..self.n {
+            out[k] = at(self.cum[q] as f64 * 1000.0);
+            k += 1;
+        }
+        if self.held() {
+            out[k] = self.start + self.lag + self.pause;
+            out[k + 1] = self.resume;
+            k += 2;
+        }
+        let mut m = 0;
+        for q in 0..k {
+            if out[q] > s {
+                out[m] = out[q];
+                m += 1;
+            }
+        }
+        m
+    }
+
+    /// When the walk ends, its hold included.
+    fn end_ms(&self) -> f64 {
+        let c = self.cum[if self.n == 0 { 0 } else { self.n - 1 }] as f64 * 1000.0;
+        if self.held() && self.pause < c { self.resume + (c - self.pause) } else { self.start + self.lag + c }
+    }
+
+    /// This walk from instant `s` on, held `w` ms where it is then (a walk already held there walks on after `w`).
+    fn hold(&self, s: f64, w: f64) -> Route {
+        let (at, held) = self.walked(s);
+        let mut r = *self;
+        if w > 0.0 || held {
+            r.lag = s - self.start - at;
+            r.pause = at;
+            r.resume = s + w;
+        }
+        r
+    }
+
+    /// This walk from instant `s` on, stepping ASIDE u off the aisle to the back (`side` -1) or the front (+1) and held
+    /// there `w` ms before it steps back and walks on: where it reaches the aisle next on its floor (from a lift's landing,
+    /// back at the hatch; riding, off at the next landing; off the aisle on that side but nearer than ASIDE, straight out
+    /// to ASIDE). None when the aside would not fit the route.
+    fn aside(&self, s: f64, side: f32, w: f64) -> Option<Route> {
+        let (at, _) = self.walked(s);
+        let e = (at / 1000.0) as f32;
+        if self.n < 2 || e >= self.cum[self.n - 1] {
+            return None;
+        }
+        let mut i = 0;
+        while i + 2 < self.n && self.cum[i + 1] <= e {
+            i += 1;
+        }
+        let p = self.eval_walked(at);
+        let on_floor = |q: V3| abs(q[1] / LEVEL_H - floor(q[1] / LEVEL_H + 0.5)) <= EPS;
+        let on_aisle = |q: V3| on_floor(q) && abs(q[2] - AISLE_Z) <= EPS;
+        let out = |q: V3| [min(max(q[0], BODY_R), FLOOR_X - BODY_R), q[1], AISLE_Z + side * ASIDE];
+        // the points it goes by, inserted after p (on segment i) or after a later aisle point j, and the one it waits at
+        let mut add = [ZERO3; 5];
+        let (after, k, wait) = if !on_floor(p) {
+            // riding: off at the next landing, aside by its hatch, and on again
+            let j = (i + 1..self.n - 1).find(|&j| abs(self.pts[j][0] - LIFT_X) <= EPS && on_floor(self.pts[j]))?;
+            let hatch = [HATCH_X, self.pts[j][1], AISLE_Z];
+            add[..4].copy_from_slice(&[hatch, out(hatch), hatch, self.pts[j]]);
+            (j, 4, 1)
+        } else if on_aisle(p) && p[0] <= HATCH_X + EPS {
+            add[..3].copy_from_slice(&[p, out(p), p]);
+            (i, 3, 1)
+        } else if on_aisle(p) && p[0] < LIFT_X - EPS {
+            let hatch = [HATCH_X, p[1], AISLE_Z];
+            add.copy_from_slice(&[p, hatch, out(hatch), hatch, p]);
+            (i, 5, 2)
+        } else if (p[2] - AISLE_Z) * side > 0.0 && abs(p[2] - AISLE_Z) < ASIDE {
+            add[..3].copy_from_slice(&[p, out(p), p]); //        off the aisle on that side but near it: back out to ASIDE
+            (i, 3, 1)
+        } else if let Some(j) = (i + 1..self.n - 1).find(|&j| {
+            let q = self.pts[j];
+            abs(q[1] - p[1]) <= EPS && on_aisle(q) && q[0] <= HATCH_X + EPS
+        }) {
+            add[..2].copy_from_slice(&[out(self.pts[j]), self.pts[j]]);
+            (j, 2, 0)
+        } else {
+            return None;
+        };
+        if self.n + k > PTS || blocked(add[wait], side) {
+            return None;
+        }
+        // the route's own pace (it may be time-scaled to PATH_MAX)
+        let mut total = 0.0;
+        for q in 1..self.n {
+            total += seg_time(self.pts[q - 1], self.pts[q]);
+        }
+        let pace = if total > 0.0 { self.cum[self.n - 1] / total } else { 1.0 };
+        let mut r = *self;
+        r.n = self.n + k;
+        let (mut last, mut c) = if after == i { (p, e) } else { (self.pts[after], self.cum[after]) };
+        for (q, &pt) in add[..k].iter().enumerate() {
+            c += seg_time(last, pt) * pace; //                 p itself: no time from where the walk is
+            r.pts[after + 1 + q] = pt;
+            r.cum[after + 1 + q] = c;
+            last = pt;
+        }
+        let stop = r.cum[after + 1 + wait];
+        let shift = c - self.cum[after] - if after == i { e - self.cum[i] } else { 0.0 };
+        for q in after + 1..self.n {
+            r.pts[q + k] = self.pts[q];
+            r.cum[q + k] = self.cum[q] + shift;
+        }
+        r.lag = s - self.start - at;
+        r.pause = stop as f64 * 1000.0;
+        r.resume = s + (r.pause - at) + w;
+        Some(r)
+    }
+
+    /// The position after `w` ms of walking.
+    fn eval_walked(&self, w: f64) -> V3 {
+        let e = (w / 1000.0) as f32;
+        if self.n <= 1 || e >= self.cum[self.n - 1] {
+            return self.end();
+        }
+        let mut i = 0;
+        while i + 2 < self.n && self.cum[i + 1] <= e {
+            i += 1;
+        }
+        let seg = self.cum[i + 1] - self.cum[i];
+        let f = if seg > 0.0 { clamp01((e - self.cum[i]) / seg) } else { 1.0 };
+        lerp(self.pts[i], self.pts[i + 1], f)
+    }
+}
+
+/// Whether a body standing at `q`, ASIDE off the aisle to the back (`side` -1) or the front (+1), would stand in the
+/// renderer's furniture: ASIDE_KEEP_OUT, and in front each desk's parked chair and the intake's return (gl.js PARK, CHAIR).
+fn blocked(q: V3, side: f32) -> bool {
+    let (l, x) = (level_of(q[1]), q[0]);
+    ASIDE_KEEP_OUT.iter().any(|k| k[0] as u8 == l && k[1] == side && k[2] <= x && x <= k[3])
+        || side > 0.0 && (0..AGENTS).any(|a| HOME_LEVEL[a] == l && DESK[a][0] - 0.9 <= x && x <= DESK[a][0] + 2.1)
+}
+
+/// Whether two routes' points, each walk's box grown by the clearance and a body's height, can come near at all.
+fn near(r: &Route, o: &Route) -> bool {
+    let bounds = |r: &Route| {
+        let (mut lo, mut hi) = (r.pts[0], r.pts[0]);
+        for p in &r.pts[1..r.n.max(1)] {
+            for k in 0..3 {
+                lo[k] = min(lo[k], p[k]);
+                hi[k] = max(hi[k], p[k]);
+            }
+        }
+        (lo, hi)
+    };
+    let ((lo, hi), (olo, ohi)) = (bounds(r), bounds(o));
+    let pad = [CLEAR_CHECK + ASIDE, H_CHECK, CLEAR_CHECK + ASIDE]; //  a step aside included
+    (0..3).all(|k| lo[k] - pad[k] < ohi[k] && olo[k] < hi[k] + pad[k])
+}
+
+/// The least distance across the floor between `r` and the `others` from instant `s` on while their bodies overlap in
+/// height (within H_CHECK), exactly: each motion is piecewise linear in time, so between the two routes' knots the distance
+/// is that of two straight moves. It returns as soon as it falls under `under`.
+fn gap(r: &Route, others: &[Route], s: f64, under: f32) -> f32 {
+    let mut least = INF;
+    for o in others {
+        let mut ts = [0.0f64; 2 * PTS + 6];
+        let mut n = r.knots(s, &mut ts);
+        n += o.knots(s, &mut ts[n..]);
+        ts[n] = s;
+        n += 1;
+        for k in 1..n {
+            let mut j = k; //                                 insertion sort: a few dozen instants (core's sort is large)
+            while j > 0 && ts[j - 1] > ts[j] {
+                ts.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        let (mut p0, mut q0) = (r.eval(s).0, o.eval(s).0);
+        if abs(p0[1] - q0[1]) < H_CHECK {
+            least = min(least, flat(p0, q0)); //               where they are at s (two standing bots have no knots)
+        }
+        for k in 1..n {
+            if ts[k] <= ts[k - 1] {
+                continue;
+            }
+            let (p1, q1) = (r.eval(ts[k]).0, o.eval(ts[k]).0);
+            let (dy0, dy1) = (p0[1] - q0[1], p1[1] - q1[1]);
+            if dy0 * dy1 <= 0.0 || min(abs(dy0), abs(dy1)) < H_CHECK {
+                // the least of |d0 + u (d1 - d0)| over u in 0..1, across the floor
+                let d0 = [p0[0] - q0[0], p0[2] - q0[2]];
+                let dd = [p1[0] - q1[0] - d0[0], p1[2] - q1[2] - d0[1]];
+                let a = dd[0] * dd[0] + dd[1] * dd[1];
+                let u = if a > 0.0 { clamp01(-(d0[0] * dd[0] + d0[1] * dd[1]) / a) } else { 0.0 };
+                let (x, z) = (d0[0] + u * dd[0], d0[1] + u * dd[1]);
+                least = min(least, sqrt(x * x + z * z));
+                if least < under {
+                    return least;
+                }
+            }
+            (p0, q0) = (p1, q1);
+        }
+    }
+    least
 }
 
 fn seg_time(a: V3, b: V3) -> f32 {
@@ -349,6 +586,9 @@ pub struct Engine {
     dist: [[f32; NAV_CAP]; NAV_CAP],
     next: [[u8; NAV_CAP]; NAV_CAP],
     agents: [Agent; AGENTS],
+    kept: [Route; AGENTS], //                         each walk as it was before the stagger at instant kept_at
+    kept_at: [f64; AGENTS],
+    kept_ok: [bool; AGENTS], //                       false once replan replaces the walk
     stations: [Station; STATIONS],
     kernels: [Kernel; KERNEL_SLOTS],
     runs: [Run; RUN_SLOTS],
@@ -369,7 +609,8 @@ impl Engine {
         ready: false, input: [0; IN_CAP * RECORD], out: [0.0; OUT_LEN], prev: [0.0; OUT_LEN], ev: [0; EV_CAP * EV_SIZE],
         ev_len: 0,
         pending: [0; EV_CAP * EV_SIZE], pending_at: [0.0; EV_CAP], pending_len: 0, dist: [[0.0; NAV_CAP]; NAV_CAP],
-        next: [[0; NAV_CAP]; NAV_CAP], agents: [Agent::ZERO; AGENTS], stations: [Station { set: false, n: [0; 4] }; STATIONS],
+        next: [[0; NAV_CAP]; NAV_CAP], agents: [Agent::ZERO; AGENTS], kept: [Route::ZERO; AGENTS],
+        kept_at: [0.0; AGENTS], kept_ok: [false; AGENTS], stations: [Station { set: false, n: [0; 4] }; STATIONS],
         kernels: [Kernel { set: false, state: 0, egress: false, since: 0.0, pulse: false }; KERNEL_SLOTS],
         runs: [Run { used: false, count: 0, steps: [0; BOARD_STEPS] }; RUN_SLOTS],
         transients: [Transient { used: false, kind: 0, source: 0, target: 0, at: 0.0, dur: 0.0, families: 0, seq: 0 };
@@ -563,6 +804,7 @@ impl Engine {
             self.agents[a].node = node[a];
             self.agents[a].dest = dest[a];
             self.agents[a].route = Route::settled(dest[a], at);
+            self.kept_ok[a] = false;
         }
         for l in 0..LEVELS {
             let (to, _) = self.light_target(l);
@@ -663,7 +905,7 @@ impl Engine {
         for a in 0..AGENTS {
             if share[a] {
                 let k = (0..a).filter(|&b| share[b] && node[b] == node[a]).count();
-                let ([side, back], f) = (SHARE[k], node_face(node[a]));
+                let ([side, back], f) = (crate::layout::share(node[a], k), node_face(node[a]));
                 point[a] = add(NODE_POS[node[a]], [side * f[1] - back * f[0], 0.0, -side * f[0] - back * f[1]]);
             }
         }
@@ -722,7 +964,129 @@ impl Engine {
             self.agents[a].dest = dest[a];
             self.agents[a].route = route;
             self.agents[a].seat_from = seat_from;
+            self.agents[a].route.resume = self.agents[a].route.start;
+            self.kept_ok[a] = false;
         }
+        self.stagger(s);
+    }
+
+    /// Keeps the bots apart (docs/AGENT_STUDIO.md section 17.4): no two come within WALK_CLEAR across the floor while their
+    /// bodies overlap in height, walking, riding or standing, from instant `s` on. Every walk still under way at `s` is
+    /// planned again from the way it had before `s`, in turn: each against the walks before it and every bot that stands
+    /// from `s` on. A walk waits where it is (seated, standing, or stopped mid-way) for the earliest hold in HOLD_STEP steps
+    /// up to HOLD_MAX that keeps clear; failing that it steps ASIDE off the aisle, to the back then the front, and waits
+    /// there while the other passes. The turns go by agent index; a walk that none of these keeps clear goes first instead
+    /// and the turns are taken again, at most AGENTS times; if no such order keeps every walk clear, each is taken again with
+    /// its first walk held longer, LEADS times in steps of two HOLD_STEPs (so a walk after it has time to step aside). The
+    /// plan kept has the fewest walks nothing keeps clear, then the widest gap; such a walk (a bot standing on its way for
+    /// good, a walk too fast to step aside from) waits for the widest gap, earliest first. The records of one instant give
+    /// one plan whatever their order.
+    fn stagger(&mut self, s: f64) {
+        let mut moving = [false; AGENTS];
+        let mut order = [0usize; AGENTS];
+        let mut m = 0;
+        for a in 0..AGENTS {
+            if self.kept_ok[a] && self.kept_at[a] == s {
+                self.agents[a].route = self.kept[a];
+            } else {
+                self.kept[a] = self.agents[a].route;
+                self.kept_at[a] = s;
+                self.kept_ok[a] = true;
+            }
+            let r = &self.agents[a].route;
+            moving[a] = !r.settled && r.n > 1 && r.end_ms() > s;
+            if moving[a] {
+                order[m] = a;
+                m += 1;
+            }
+        }
+        let mut best: Option<([Route; AGENTS], usize, f32)> = None;
+        let mut tried = [[0usize; AGENTS]; AGENTS];
+        let mut t = 0;
+        'plans: for lead in 0..=LEADS {
+            for o in 0..AGENTS {
+                if lead == 0 {
+                    tried[o] = order;
+                    t = o + 1;
+                } else if o >= t {
+                    break;
+                }
+                let (plan, failed, fails, worst) = self.turns(&tried[o][..m], &moving, s, lead as f64 * HOLD_STEP * 2.0);
+                if best.as_ref().is_none_or(|b| fails < b.1 || (fails == b.1 && worst > b.2)) {
+                    best = Some((plan, fails, worst));
+                }
+                if fails == 0 {
+                    break 'plans;
+                }
+                if lead == 0 {
+                    match failed {
+                        Some(k) if k > 0 => order[..=k].rotate_right(1),
+                        _ => break,
+                    }
+                }
+            }
+        }
+        if let Some((plan, _, _)) = best {
+            for a in 0..AGENTS {
+                self.agents[a].route = plan[a];
+            }
+        }
+    }
+
+    /// One plan of `stagger`'s, its first walk held `lead` ms at least: the routes with their holds, the turn of the first
+    /// walk that nothing keeps clear, how many there are, and the narrowest gap.
+    fn turns(&self, order: &[usize], moving: &[bool; AGENTS], s: f64, lead: f64) -> ([Route; AGENTS], Option<usize>, usize, f32) {
+        let mut plan = [Route::ZERO; AGENTS];
+        for a in 0..AGENTS {
+            plan[a] = self.agents[a].route;
+        }
+        let (mut failed, mut fails, mut worst) = (None, 0, INF);
+        for (k, &a) in order.iter().enumerate() {
+            let route = plan[a];
+            let mut others = [Route::ZERO; AGENTS];
+            let mut n = 0;
+            for b in (0..AGENTS).filter(|&b| b != a && (!moving[b] || order[..k].contains(&b))) {
+                if near(&route, &plan[b]) {
+                    others[n] = plan[b];
+                    n += 1;
+                }
+            }
+            let way = |c: usize, w: f64| match c {
+                0 => Some(route.hold(s, w)),
+                _ => route.aside(s, if c == 1 { -1.0 } else { 1.0 }, w),
+            };
+            let mut pick = None;
+            'ways: for c in 0..3 {
+                let mut w = if k == 0 && c == 0 { lead } else { 0.0 };
+                while w <= HOLD_MAX {
+                    match way(c, w) {
+                        Some(r) if gap(&r, &others[..n], s, CLEAR_CHECK) >= CLEAR_CHECK => {
+                            pick = Some(r);
+                            break 'ways;
+                        }
+                        Some(_) => w += HOLD_STEP,
+                        None => break,
+                    }
+                }
+            }
+            if pick.is_none() {
+                let mut widest = (-1.0f32, 0.0);
+                let mut w = 0.0;
+                while w <= HOLD_MAX {
+                    let g = gap(&route.hold(s, w), &others[..n], s, -1.0);
+                    if g > widest.0 {
+                        widest = (g, w);
+                    }
+                    w += HOLD_STEP;
+                }
+                failed = failed.or(Some(k));
+                fails += 1;
+                worst = min(worst, widest.0);
+                pick = Some(route.hold(s, widest.1));
+            }
+            plan[a] = pick.unwrap_or(route);
+        }
+        (plan, failed, fails, worst)
     }
 
     /// Queues a floor-move event at instant `s`, or updates the one this agent already has at `s`.
@@ -794,14 +1158,13 @@ impl Engine {
         out
     }
 
-    /// The route from `origin` to `dest` beside `node`: into the graph by the cheapest node of the origin's level (or, inside
-    /// the shaft, by the lift node below or above), then the shortest path, then the last step to the point. Not timed from
-    /// a start: the caller sets `start` and `created`.
+    /// The route from `origin` to `dest` beside `node`: into the graph by the cheapest node of the origin's level, the
+    /// destination on a tie (or, inside the shaft, by the lift node below or above), then the shortest path, then the last
+    /// step to the point. Not timed from a start: the caller sets `start` and `created`.
     fn plan(&self, origin: V3, node: usize, dest: V3) -> Route {
         let level = origin[1] / LEVEL_H;
         let in_shaft = abs(origin[0] - LIFT_X) < 1.0e-3 && abs(level - floor(level + 0.5)) > EPS;
-        let mut best = node;
-        let mut cost = INF * 2.0;
+        let (mut best, mut cost) = (node, INF * 2.0);
         for c in 0..NODES {
             let enter = if in_shaft {
                 if !is_lift(c) || abs(NODE_POS[c][1] - origin[1]) > LEVEL_H {
@@ -814,9 +1177,11 @@ impl Engine {
                 }
                 flat(origin, NODE_POS[c]) / WALK
             };
-            if enter + self.dist[c][node] < cost {
-                cost = enter + self.dist[c][node];
-                best = c;
+            // a tie goes straight to the destination: a tie means the nodes between lie on the way, and another agent may
+            // stand at one (a counter slot to the next but one, a station's sharer past the station to the next)
+            let total = enter + self.dist[c][node];
+            if total < cost - EPS || (total <= cost + EPS && c == node) {
+                (best, cost) = (c, total);
             }
         }
         let mut r = Route::ZERO;
@@ -877,7 +1242,7 @@ impl Engine {
         let leaving = ag.seat_from != 0.0 && u < 1.0;
         let mut seat = if leaving { ag.seat_from * (1.0 - smoothstep(u)) } else { 0.0 };
         let mut blending = leaving;
-        let arrive = r.start + r.cum[if r.n == 0 { 0 } else { r.n - 1 }] as f64 * 1000.0;
+        let arrive = r.end_ms();
         if home && t >= arrive {
             let v = ((t - arrive) / BLEND_MS) as f32;
             seat = max(seat, drop * smoothstep(v));
@@ -1021,7 +1386,7 @@ impl Engine {
         if moving {
             f.anim = true; //                                    a step: bob, roll, and the arms swing in opposite phase,
             let r = &ag.route; //                                stepping from the route's start, eased by the gait
-            let w = r.gait(t) * sin(TAU * phase(t - r.start, STEP_MS));
+            let w = r.gait(t) * sin(TAU * phase(r.walked(t).0, STEP_MS));
             p[1] += 0.06 * abs(w);
             roll = 0.07 * w;
             pose[2] += 0.4 * w;
@@ -1057,7 +1422,8 @@ impl Engine {
             pose[3] += 0.25 * sin(TAU * phase(e, 1000.0)); //    it waves with the ring's three beats
             f.anim = true;
         }
-        let mut base = mul(&translate(p), &face(if moving { dir } else { rest }));
+        let held = !cut && ag.route.walked(t).1 && ag.route.pause > 0.0; //  stopped mid-way: still facing its way
+        let mut base = mul(&translate(p), &face(if moving || held { dir } else { rest }));
         if moving {
             base = mul(&base, &rot_z(roll));
         }

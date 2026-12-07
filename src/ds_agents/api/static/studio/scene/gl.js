@@ -295,8 +295,10 @@ export function createGl(T, renderer, tier, { reduced = false } = {}) {
   // by k^2 as a screen-door (opaque: nothing to sort), and nothing over `to` is drawn; [from, to, rise, dissolve], inert
   // while from is 1e4. Every material carries it: one uniform, no new program variant, no draw call
   const open = { value: [1e4, 1e4, 0, 0] };
-  // the hover's lift: each level's rise (section 17)
+  // the hover's lift: each level's rise (section 17), only inside the building's footprint so the city and the trees
+  // around it never stretch with the levels (c40)
   const lifts = { value: new Float32Array(NL) };
+  const FOOT = ["-1.0", (B.chute.x + 2).toFixed(1), "-1.0", (D + 1.5).toFixed(1)];
   // the hovered level's glass and mullions [level, share dissolved]; a material's userData.fade, else none. The bots'
   // userData.rim: a rim (1 - |n.z|)^2 of their own colour and a highlight (Lambert has no specular)
   const fade = { value: [-1, 0] };
@@ -313,7 +315,8 @@ vec4 dsaW = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
 vec4 dsaW = modelMatrix * vec4(transformed, 1.0);
 #endif
 vDsaY = dsaW.y;
-float dsaRise = dsaLift[clamp(int(floor((dsaW.y + 0.3) / ${LH.toFixed(4)})), 0, ${NL - 1})];
+float dsaRise = dsaW.x > ${FOOT[0]} && dsaW.x < ${FOOT[1]} && dsaW.z > ${FOOT[2]} && dsaW.z < ${FOOT[3]}
+  ? dsaLift[clamp(int(floor((dsaW.y + 0.3) / ${LH.toFixed(4)})), 0, ${NL - 1})] : 0.0;
 if (dsaW.y > dsaOpen.x) dsaRise += dsaOpen.z * (1.0 + 0.5 * floor((dsaW.y - dsaOpen.x) / ${LH.toFixed(4)}));
 if (dsaRise != 0.0) {
   vec4 dsaUp = viewMatrix * vec4(0.0, dsaRise, 0.0, 0.0);

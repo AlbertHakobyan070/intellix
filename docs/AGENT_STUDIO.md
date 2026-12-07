@@ -761,6 +761,25 @@ and it goes with that check in a change of its own.
   the aisle, along it and straight in (the engine's `plan`; a step between the door and the street stays straight). So no
   walk cuts across a desk, a chair, a prop or an agent at its place, and a sharer's spot or a side slot is reached without
   passing through the node another agent holds.
+- **Walking clear** (2026-12-07, the owner: bots "walk through each other"): two bots whose bodies overlap in height keep
+  1.2 u between their centres (`layout.rs` `WALK_CLEAR`: a body is 1.13 u across; the counter's 1.25 u slots are the
+  tightest places), walking, riding or standing. At each record's instant the engine plans every walk still under way
+  again (`Engine::stagger`), in turn against the walks before it and every bot that stands: a walk waits where it is (at
+  its place, or stopped mid-way still facing its way), or steps 1.3 u off the aisle (the back, else the front; from a lift
+  landing, back by the hatch; riding, off at the next landing), waits while the other passes, and walks on. A walk that
+  nothing keeps clear goes first and the turns are taken again, then with the first walk held longer. Gaps are computed
+  exactly (each motion is piecewise linear in time); the plan is a function of the records alone, the same whatever the
+  order of one instant's records, and a walk that needs no hold is unchanged. So walks stay clear of standing bots, the
+  spots of the stations agents work at (dag board, vault, window, kernels) stand 1.25 u or more off the aisle, the
+  kernel rack 0.3 u left (a third user clears desk 4's side slot), the You queue's rest a row across the aisle; a tie in
+  a route goes straight to its end, not through a node where another stands; a step aside keeps off the furniture
+  (`ASIDE_KEEP_OUT`, the parked chairs). A walk time-scaled to PATH_MAX can still come too fast for another to step
+  aside: the engine then takes the hold with the widest gap.
+  Every place an agent stands, and its way in from the aisle, keeps a body (0.565 u) off every desk, chair, prop, piece of
+  decor and plant on its level (a crate test over gl.js's extents). BENCH homes two agents and desk 4's end and chair leave
+  no room for two side by side at its glass: its window spot is at x 15.35 and the second idle agent stands 1.46 u behind
+  and to the left (`BENCH_SECOND`), not 1.5 u to the left where its walk in went 0.4 u into desk 4. The lobby's plant by
+  the door moved to x 3.5, clear of the door's third sharer.
 - **Material:** the role colour 20 % more saturated; Lambert with a rim of its own colour ((1 − |n_z|)² in view space) and a
   fixed highlight, in the shader (`userData.rim`; the bundle has no Phong material). The eyes are unlit and carry an
   additive halo facing the camera (no full-screen bloom), faint by day.
