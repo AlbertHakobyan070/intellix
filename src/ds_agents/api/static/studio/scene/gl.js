@@ -50,6 +50,12 @@ const [LX0, LX1, LZ0, LZ1] = [B.lift.x - B.lift.w / 2, B.lift.x + B.lift.w / 2, 
 const [CX0, CX1] = [B.chute.x - B.chute.w / 2, B.chute.x + B.chute.w / 2];
 const SX = LX0;  // the slabs' right end, at the shaft
 const DOOR = [6.6, 8.4, 2.2];  // the lobby door: z0, z1, head
+const DESK_AHEAD = 0.3;  // u: a desk stands this far ahead of its agent's spot (layout.rs DESK), so a bot clears its edge
+// an agent's chair from its spot (section 17.4): seat, backrest behind a seated bot, post; parked out to +x while the agent
+// is away or stands, and slid in as it sits (bots.js seated), so a walk to the desk never passes through it
+const CHAIR = [[-0.3, 0.41, -0.62, 0.3, 0.49, 0.2, 1], [-0.3, 0.49, -0.68, 0.3, 1.12, -0.62, 1], [-0.04, 0, -0.25, 0.04, 0.41,
+  -0.17, 0.45]];
+const PARK = [1.2, 0.5];  // u: the parked chair's offset, clear of the walk in, the aisle, a standing bot and a reviewer
 const AXES = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
 const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const PX = 1, PY = 2, PZ = 4, NX = 8;  // box faces: +x, +y, +z, -x
@@ -241,6 +247,7 @@ export function createGl(T, renderer, tier, { reduced = false } = {}) {
     booklet: unit((b) => b.box([-0.37, -0.5, -0.12, 0.37, 0.5, 0.12], "", 1, 63)),
     folio: unit((b) => b.box([-0.4, -0.5, -0.04, 0.4, 0.5, 0.04], "", 1, 63)),
     fan: own(new T.CircleGeometry(1, 24)),
+    chair: unit((b) => CHAIR.forEach(([x0, y0, z0, x1, y1, z1, k]) => b.box([x0, y0, z0, x1, y1, z1], "", k, 63))),
     cab: unit((b) => {
       const [w, h, t] = [0.6, 2.2, 0.03];
       for (const x of [-w, w]) for (const z of [-w, w]) b.box([x - t, 0, z - t, x + t, h, z + t], "");
@@ -362,7 +369,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
       site.put(G.ball, M(x, floorY(l) + 1.78, z, 0.26, 0.2, 0.26), "--lamp", 1.1);
     }
   }
-  const [rx, ry, rz] = DESKS[2].pos;
+  const [rx, ry] = DESKS[2].pos;
+  const rz = DESKS[2].pos[2] + DESK_AHEAD;
   site.put(G.shade, M(rx + 0.5, ry + 1.08, rz + 0.75, 0.3, 0.14, 0.3), "--mullion");
   site.put(G.ball, M(rx + 0.5, ry + 1.0, rz + 0.75, 0.12, 0.08, 0.12), "--lamp", 1.1);
   const lowEnd = site.n;  // the low tier draws the site up to here
@@ -424,31 +432,29 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
   furn.box([-0.05, B.parapet_y - 0.06, D - 0.02, SX + 0.08, B.parapet_y + 0.04, D + 0.1], "--mullion");
   furn.box([SX - 0.02, B.parapet_y - 0.06, 0, SX + 0.1, B.parapet_y + 0.04, D + 0.1], "--mullion");
   for (const [x, z] of [[LX0, LZ0], [LX0, LZ1], [LX1, LZ0]]) furn.box([x - 0.04, -0.04, z - 0.04, x + 0.04, TOP, z + 0.04], "--mullion");
-  // every desk: its top, side panels, a chair, a monitor (drawProps) but the analyst's (the engine's bank); the critic's
-  // a dais with a lectern (section 4.2)
-  DESKS.forEach(({ agent, level: l, pos: [x, y, z] }, a) => {
-    const w = a === 0 ? 0.9 : 0.7;
+  // every desk, DESK_AHEAD ahead of its agent's spot: its top, side panels, a monitor (drawProps) but the analyst's (the
+  // engine's bank); the critic's a low dais (a standing bot's foot stays on it) with a lectern (section 4.2). The chairs move
+  // (drawChairs). The drafting table and the lectern stand 0.1 further out: a slumped bot's visor clears their low edge
+  DESKS.forEach(({ agent, pos: [x, y, zs] }, a) => {
+    const [w, z] = [a === 0 ? 0.9 : 0.7, zs + DESK_AHEAD];
     if (a === 6) {
-      furn.box([x - 1.0, y, z - 1.3, x + 1.0, y + 0.14, z + 0.3], "--poche", 1.25)
-        .box([x - 0.92, y + 0.14, z - 1.22, x + 0.92, y + 0.145, z + 0.22], "--rug-5", 1.5, PY)
-        .box([x - 0.1, y, z + 0.66, x + 0.1, y + 0.98, z + 0.84], "--mullion", 1.3)
-        .box([x - 0.3, y, z + 0.6, x + 0.3, y + 0.05, z + 0.9], "--mullion", 1.3)
-        .put(G.box, M(x, y + 1.02, z + 0.72, 0.8, 0.06, 0.52, -0.35), "--paper", 0.86)
-        .put(G.box, M(x - 0.08, y + 1.06, z + 0.7, 0.42, 0.01, 0.3, -0.35), "--paper");
+      furn.box([x - 1.0, y, z - 1.3, x + 1.0, y + 0.025, z + 0.3], "--poche", 1.25)
+        .box([x - 0.92, y + 0.025, z - 1.22, x + 0.92, y + 0.03, z + 0.22], "--rug-5", 1.5, PY)
+        .box([x - 0.1, y, z + 0.76, x + 0.1, y + 0.98, z + 0.94], "--mullion", 1.3)
+        .box([x - 0.3, y, z + 0.7, x + 0.3, y + 0.05, z + 1.0], "--mullion", 1.3)
+        .put(G.box, M(x, y + 1.02, z + 0.82, 0.8, 0.06, 0.52, -0.35), "--paper", 0.86)
+        .put(G.box, M(x - 0.08, y + 1.06, z + 0.8, 0.42, 0.01, 0.3, -0.35), "--paper");
     } else if (a === 1) {  // the drafting table
-      furn.put(G.box, M(x, y + 0.86, z + 0.7, 1.4, 0.05, 0.62, -0.26), "--paper", 0.86);
+      furn.put(G.box, M(x, y + 0.86, z + 0.8, 1.4, 0.05, 0.62, -0.26), "--paper", 0.86);
     } else {
       furn.box([x - w, y + 0.72, z + 0.45, x + w, y + 0.78, z + 1.05], "--paper", 0.86);
     }
     if (a !== 6) for (const s of [-1, 1]) furn.box([x + s * w - 0.04, y, z + 0.5, x + s * w + 0.04, y + 0.72, z + 1.0], "--mullion");
-    if (a === 0) furn.box([x + 0.5, y + 0.72, z - 0.25, x + 0.9, y + 0.78, z + 0.45], "--paper", 0.86)
+    if (a === 0) furn.box([x + 0.66, y + 0.72, z + 0.15, x + 1.0, y + 0.78, z + 0.45], "--paper", 0.86)  // a return
       .box([x - 0.7, y + 0.78, z + 0.6, x - 0.3, y + 0.86, z + 0.9], "--paper");  // the inbox tray
     if (a === 3) furn.box([x + 0.05, y + 0.78, z + 0.55, x + 0.55, y + 0.8, z + 0.85], "--mullion")
       .put(G.box, M(x + 0.3, y + 0.94, z + 0.86, 0.5, 0.3, 0.02, 0.25), "--eye");  // the laptop
     if (a === 5) furn.box([x + 0.1, y + 0.78, z + 0.55, x + 0.5, y + 0.9, z + 0.85], "--paper");
-    furn.box([x - 0.25, y + 0.41, z - 0.35, x + 0.25, y + 0.49, z + 0.15], `--rug-${l}`, 1.5)  // the chair, in its rug's hue
-      .box([x - 0.25, y + 0.49, z - 0.35, x + 0.25, y + 1.1, z - 0.29], `--rug-${l}`, 1.5)
-      .box([x - 0.03, y, z - 0.13, x + 0.03, y + 0.41, z - 0.07], "--mullion");
     if (agent !== "analyst" && a !== 6) furn.box([x - 0.37, y + 0.78, z + 0.86, x - 0.33, y + 0.92, z + 0.9], "--mullion");
   });
   const at = (id) => STATIONS.find((s) => s.id === id).prop;
@@ -491,8 +497,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
       .box([0.02, DOOR[2], DOOR[0], 0.1, DOOR[2] + 0.06, DOOR[1]], "--mullion")
       .put(G.box, M(0.5, DOOR[2] / 2, DOOR[1] - 0.45, 1.0, DOOR[2], 0.05, 0, 0.75), "--prop", 0.8);
     const [, oy, oz] = at("owner");  // the You counter, 0.8 u high: scaled with the bots (bots.js K) so their faces show over it
-    furn.box([9.4, oy, oz - 0.25, 12.6, oy + 0.76, oz + 0.35], "--paper", 0.8)
-      .box([9.35, oy + 0.76, oz - 0.3, 12.65, oy + 0.8, oz + 0.4], "--mullion");
+    furn.box([9.15, oy, oz - 0.25, 12.85, oy + 0.76, oz + 0.35], "--paper", 0.8)  // its slots 1.25 apart (layout.rs COUNTER)
+      .box([9.1, oy + 0.76, oz - 0.3, 12.9, oy + 0.8, oz + 0.4], "--mullion");
     const [ox, ooy, ooz] = at("outbox");  // the outbox's hopper
     furn.box([ox - 0.4, ooy, ooz - 0.4, ox + 0.4, ooy + 0.9, ooz + 0.4], "--poche", 1.5)
       .box([ox - 0.5, ooy + 0.9, ooz - 0.5, ox + 0.5, ooy + 1.1, ooz + 0.5], "--mullion");
@@ -591,9 +597,10 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
   const washes = instanced(U.wash, mat.pool, 2 * NL - 1, "washes", 2);  // levels 0 to 4, then the shaft per level
   const shadows = instanced(U.fan, mat.shade, 1 + FAMILY[0].cap, "shadows", 1);
   const props = instanced(U.box, mat.glow, 12, "props");
+  const chairs = instanced(U.chair, mat.lit, DESKS.length, "chairs");
   // a halo at each lamp, facing the camera, additive (section 17)
   const HALOS = [...PENDANTS.map(([l, x, z]) => [x, l < NL - 1 ? CEIL(l) - 0.86 : floorY(l) + 1.78, z, l, 0.55]),
-    [DESKS[2].pos[0] + 0.5, DESKS[2].pos[1] + 1.0, DESKS[2].pos[2] + 0.75, 2, 0.35],
+    [DESKS[2].pos[0] + 0.5, DESKS[2].pos[1] + 1.0, DESKS[2].pos[2] + DESK_AHEAD + 0.75, 2, 0.35],
     ...BOLLARDS.map(([x, z]) => [x, 0.69, z, -1, 0.6])];
   const halos = instanced(U.fan, mat.pool, HALOS.length, "halos", 2);
   const cabs = instanced(U.cab, mat.lit, FAMILY[0].cap, "cabs");
@@ -625,6 +632,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
     liftX: B.lift.x });
   const bill = new T.Matrix4();  // the camera's rotation: the eyes' halos face it
   for (const mesh of figures.meshes) meshes.push(mesh);
+  drawChairs();  // parked until the first frame seats anyone
   // the x-ray over the bots' bodies
   const botXray = add(new T.InstancedMesh(figures.meshes[0].geometry, mat.xray, AGENT.length), "xray-bots", -2);
   Object.assign(botXray, { instanceMatrix: figures.meshes[0].instanceMatrix, instanceColor: figures.meshes[0].instanceColor,
@@ -674,9 +682,10 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
       tint(props, i, c, k);
       i += 1;
     };
-    DESKS.forEach(({ agent, pos: [x, y, z] }) => {
+    DESKS.forEach(({ agent, pos: [x, y, zs] }) => {
       if (agent === "analyst" || agent === "critic") return;  // the bank is the engine's; the lectern
       const on = WORKING.has((agents.get(agent) || {}).state);
+      const z = zs + DESK_AHEAD;
       put([x - 0.6, y + 0.92, z + 0.82, x - 0.1, y + 1.26, z + 0.86], C(on || night ? "--screen" : "--eye"), on ? 1 : night ? 0.3 : 1);
     });
     const [vx, vy] = at("vault");
@@ -704,9 +713,9 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
     let n = 0;
     const lamp = C("--lamp");
     for (const [l, x, z] of PENDANTS) fan(n++, x, floorY(l) + 0.035, z, 2.0, 2.0, lamp, pendant(l));
-    DESKS.forEach(({ agent, pos: [x, y, z] }) => {  // a working desk's screen light
+    DESKS.forEach(({ agent, pos: [x, y, zs] }) => {  // a working desk's screen light
       if (agent !== "critic" && WORKING.has((agents.get(agent) || {}).state)) {
-        const dx = x - (agent === "analyst" ? 0 : 0.35);
+        const [dx, z] = [x - (agent === "analyst" ? 0 : 0.35), zs + DESK_AHEAD];
         fan(n++, dx, y + 0.035, z + 0.55, 1.0, 0.8, C("--screen"), night ? 0.5 : 0.14);
         fan(n++, dx, y + 0.79, z + 0.7, 0.55, 0.32, C("--screen"), night ? 0.6 : 0.15);  // on the desk
       }
@@ -769,6 +778,17 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
     figures.show(true, out[OUT.counts]);
     figures.pose(clock ? clock.t : 0, bill);
     Object.assign(botXray, { count: figures.meshes[0].count, visible: figures.meshes[0].count > 0 });
+    drawChairs();
+  }
+  /** Each chair parked, or slid in under its agent over the second half of the seat blend; out over the first half of the
+   *  rise, before the bot walks back through where its backrest stood. */
+  function drawChairs() {
+    DESKS.forEach(({ pos: [x, y, z] }, a) => {
+      const u = Math.min(1, Math.max(0, 2 * figures.seated(a) - 1));
+      const k = 1 - u * u * (3 - 2 * u);
+      chairs.setMatrixAt(a, M(x + PARK[0] * k, y, z + PARK[1] * k));
+    });
+    chairs.instanceMatrix.needsUpdate = true;
   }
   function drawFamilies() {
     FAMILY.forEach((f, k) => {
@@ -851,7 +871,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y || dsaN < dsaOpen.w)
     mat.floor.emissive.copy(lamp).multiplyScalar(night ? 0.05 : 0);
     mat.lit.emissive.copy(lamp).multiplyScalar(night ? 0.03 : 0);
     for (let i = 0; i < FAMILY[0].cap; i += 1) tint(cabs, i, C("--mullion"));
-    cabs.instanceColor.needsUpdate = true;
+    DESKS.forEach(({ level }, a) => tint(chairs, a, C(`--rug-${level}`), 1.5));
+    cabs.instanceColor.needsUpdate = chairs.instanceColor.needsUpdate = true;
     fam = FAMILY.map((f) => {
       const [map, prop] = [REMAP[f.name] || {}, f.name.startsWith("prop_")];
       return PALETTE.map((t) => C(map[t] || (prop && PROP[t]) || t));

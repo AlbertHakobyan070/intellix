@@ -747,6 +747,20 @@ and it goes with that check in a change of its own.
   bots, which read bulky at the desks; a seated bot sinks into its chair), a dark visor with two emissive eyes, two arm nubs,
   and an antenna whose light carries the status tone (warning for `waiting_owner`, critical for `blocked`, good for `done`,
   the screen colour while working). A contact shadow sits under each bot.
+- **Clearance** (2026-12-07, the owner: bots "feel into objects or blend with their desks/chairs"): a bot is about 1.13 u
+  across, so the places it stands are spaced for that. An agent's desk spot (`layout.rs` `DESK`) is 0.3 u behind the desk
+  that gl.js draws (`DESK_AHEAD`), so a seated or standing body clears the desk's front edge and the slump keeps its visor
+  above the desk top. The slump leans 0.14 rad, squashed and tipped; paused leans 0.14 rad too. Each chair is its own
+  instance. It stays parked 1.2 u to the desk's right while the agent is away or standing, so the walk in from the aisle
+  never passes through it. It slides in over the second half of the seat blend, and out over the first half of the rise,
+  before the bot walks back through where the backrest stood. The intake's side return, the drafting table and the critic's
+  lectern stand clear of a seated bot, and the critic's dais is a low 0.025 u platform.
+  Sharers at a station or window stand 1.5 u apart (`SHARE`), the first of them to the -x side, so arms never touch. The
+  reviewer's side slot is 1.7 u out (`SIDE_SLOT`), clear of the desk's end and of its owner. The You counter's slots are
+  1.25 u apart. A new state's pose eases in from the last one over 300 ms. Every walk across a floor goes straight back to
+  the aisle, along it and straight in (the engine's `plan`; a step between the door and the street stays straight). So no
+  walk cuts across a desk, a chair, a prop or an agent at its place, and a sharer's spot or a side slot is reached without
+  passing through the node another agent holds.
 - **Material:** the role colour 20 % more saturated; Lambert with a rim of its own colour ((1 − |n_z|)² in view space) and a
   fixed highlight, in the shader (`userData.rim`; the bundle has no Phong material). The eyes are unlit and carry an
   additive halo facing the camera (no full-screen bloom), faint by day.

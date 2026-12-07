@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 — 2026-12-07
+
+- **Studio:** the bots keep clear of the furniture and of each other. Desks stand a little forward of the seats; each
+  chair waits beside its desk and slides in as its agent sits down; walks on a floor go by the aisle instead of through
+  desks, chairs and seated agents; agents sharing a station or a window stand 1.5 u apart, the reviewer stands clear of
+  the desk under review, and the You counter's slots are wider apart. A new pose eases in from the last one, and a stuck
+  agent slumps without touching its desk (studio engine rebuilt).
+- **Media:** the ad was re-recorded with the new studio; it now shows a real model card from a demo run with every
+  number traced to its source, and closes on the animated Intellix logo. The videos and the social card say
+  source-available, matching the license.
+
 ## 0.1.2 — 2026-12-06
 
 - **Brand:** Intellix has its own logo (the wordmark with the agents on its letters) on the README and the docs site,

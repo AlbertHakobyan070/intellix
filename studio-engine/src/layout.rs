@@ -27,7 +27,8 @@ pub const STREET: [f32; 2] = [-2.5, 7.2]; //          outside the lobby door: wh
 
 /// The level of each agent's home desk: catalogue order rises floor by floor (section 2).
 pub const HOME_LEVEL: [u8; AGENTS] = [0, 1, 2, 3, 3, 4, 5];
-/// [x, z] of each agent's home desk on its level: where it sits, facing +z over the desk top in front of it.
+/// [x, z] of each agent's home desk on its level: where it sits, facing +z over the desk top in front of it. The renderer
+/// draws the desk 0.3 u further forward than this spot (gl.js DESK_AHEAD), so a bot's body clears the desk's front edge.
 pub const DESK: [[f32; 2]; AGENTS] = [[4.5, 5.85], [9.0, 5.85], [7.5, 5.85], [3.5, 5.85], [12.0, 5.85], [7.0, 5.85], [9.5, 5.85]];
 /// Each station's level: door, dag_board, vault, window, kernels, ledger (the riser, drawn up the right face), clock (the
 /// roof deck's balustrade), outbox (the chute's hopper), owner (the You counter).
@@ -40,18 +41,20 @@ pub const STATION_POS: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 7.05], [2.5, 1.
 pub const STATION_ANCHOR: [[f32; 3]; STATIONS] = [[1.0, 2.6, 7.5], [3.0, LEVEL_H + 2.5, 7.05], [2.5, 2.0 * LEVEL_H + 2.7, 1.5],
     [12.5, 2.0 * LEVEL_H + 2.7, 1.5], [7.8, 3.0 * LEVEL_H + 2.3, 6.75], [RISER_X, ROOF_Y + 0.4, DEPTH],
     [2.0, 5.0 * LEVEL_H + 1.9, 7.8], [14.6, 4.0 * LEVEL_H + 2.3, 6.6], [11.0, 2.4, 7.65]];
-/// The You counter's three lamp slots (an agent stands behind the counter, facing out), then the queue behind them ("+n").
-pub const COUNTER: [[f32; 2]; 3] = [[10.0, 6.6], [11.0, 6.6], [12.0, 6.6]];
-pub const QUEUE: [[f32; 2]; 4] = [[13.3, 6.0], [13.9, 4.8], [13.3, 3.6], [13.9, 2.4]];
+/// The You counter's three lamp slots (an agent stands behind the counter, facing out), then the queue behind them ("+n");
+/// 1.25 u apart, so two bots (1.13 u wide, an arm raised) never touch.
+pub const COUNTER: [[f32; 2]; 3] = [[9.75, 6.6], [11.0, 6.6], [12.25, 6.6]];
+pub const QUEUE: [[f32; 2]; 4] = [[13.5, 6.0], [13.9, 4.8], [13.3, 3.6], [13.9, 2.4]];
 /// Each level's window spot at the glass, where an idle agent leans (section 4.5).
 pub const WINDOW: [[f32; 2]; LEVELS] = [[7.2, 7.95], [13.8, 7.95], [4.6, 7.95], [14.4, 7.95], [2.4, 7.95], [13.6, 7.95]];
 /// When several agents share one station or spot, each takes the next spot around it by agent index (section 4.5), as
 /// [side, back] in the frame of the way the spot faces (STATION_FACE, else +z; side is +x when it faces +z, back is away
 /// from what it faces): the later ones stand beside and behind the first, the seventh a second row back, never in a prop or
-/// outside the glass.
-pub const SHARE: [[f32; 2]; AGENTS] = [[0.0, 0.0], [0.8, 0.0], [-0.8, 0.0], [0.0, 0.8], [0.8, 0.8], [-0.8, 0.8], [0.0, 1.6]];
-/// A reviewer leans over the side slot of the desk under review.
-pub const SIDE_SLOT: [f32; 2] = [-0.9, 0.0];
+/// outside the glass. 1.5 u apart: a bot is 1.13 u wide and its arms swing out past that; the second takes the -x side,
+/// away from the right wall at BENCH's window.
+pub const SHARE: [[f32; 2]; AGENTS] = [[0.0, 0.0], [-1.5, 0.0], [1.5, 0.0], [0.0, 1.5], [-1.5, 1.5], [1.5, 1.5], [0.0, 3.0]];
+/// A reviewer leans over the side slot of the desk under review: clear of the desk's end and of its seated owner.
+pub const SIDE_SLOT: [f32; 2] = [-1.7, 0.0];
 /// Where an agent working at or reviewing a station stands, and the way it faces there ([x, z], a unit vector), so it never
 /// stands inside the station's prop (STATION_POS); the station's navigation node is built at its use spot.
 pub const STATION_USE: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 5.55], [2.5, 3.3], [12.5, 3.3], [7.8, 5.25], [RISER_X, DEPTH],

@@ -1,14 +1,16 @@
 // studio/scene/bots.js: the agents' procedural bots (AGENT_STUDIO.md section 17): six InstancedMeshes for the cast (the
 // sixth: the eyes' additive halo, facing the camera) and the first five's layer-1 tile twins; place() from the engine's
-// body matrix, pose(t, bill) by lift.js's botPose.
+// body matrix, pose(t, bill) by lift.js's botPose, blended from the last state's pose over BLEND_MS; seated(a) for gl.js's
+// chairs.
 import { botPose } from "./lift.js";
 
 const K = 0.8;  // the bots' size: 0.8 of the first night bots (owner 2026-12-06: they read bulky at the desks)
 const H = 1.6 * K;  // u: a standing bot's height
 const W = 1.55 * K;  // u: its width scale (a desk's knee space)
-const SEATED = 0.05;  // the engine's seat drop
+const SEATED = 0.25;  // the engine's seat drop: seated(a) is the engine's seat over it, 0..1
 const SEAT_Y = 0.15 + 1.6 * (1 - K) * 0.64;  // u: a seated bot's base, sunk in the chair; raised by what K took off
 // its eye line (VISOR[1]), so the eyes still clear a desk's screen
+const BLEND_MS = 300;  // a new state's pose eases in from the last one's (layout.rs BLEND_MS), no pop
 const MOVED = 0.004;  // u between two placements: a step
 const HOLD_MS = 160;  // a step holds the walk
 const SHOULDER = [0.43, 0.58, 0.02];
@@ -74,7 +76,13 @@ export function createBots(T, { lit, glow, halo, fan, scene, count, reduced = fa
   }
   const [body, visor, eye, arm, bulb, ring] = meshes;
   const bots = Array.from({ length: count }, (_, a) => ({ at: null, x: 0, y: 0, z: 0, yaw: 0, state: "idle", since: 0,
-    seat: 0, movedAt: -1e9, phase: (a * 1.37) % (Math.PI * 2) }));
+    from: null, fromSince: 0, seat: 0, movedAt: -1e9, phase: (a * 1.37) % (Math.PI * 2) }));
+  const seated = (b) => Math.min(1, Math.max(0, b.seat / SEATED));
+  const mix = (p, q, u) => {  // pose q eased in over pose p by u (0..1); q's tone
+    const out = { ...q, arms: q.arms.map((arm, k) => arm.map((v, i) => p.arms[k][i] + (v - p.arms[k][i]) * u)) };
+    for (const f of ["bob", "sy", "lean", "roll", "look", "lookY", "eye", "glow"]) out[f] = p[f] + (q[f] - p[f]) * u;
+    return out;
+  };
   let colours = null;
   let shown = 0;
   let visible = false;
@@ -99,8 +107,9 @@ export function createBots(T, { lit, glow, halo, fan, scene, count, reduced = fa
       const floor = y - 0.47 + seat / 2;
       const riding = Math.abs(x - liftX) < 0.05;
       if (stepped && b.at !== null && !riding && Math.hypot(x - b.x, z - b.z, floor - b.y) > MOVED) b.movedAt = lastT;
-      Object.assign(b, { at: true, x, y: floor, z, yaw: Math.atan2(-out[o + 2], out[o]), state: state || "idle",
-        since, seat });
+      const next = state || "idle";
+      if (next !== b.state) Object.assign(b, { from: b.at === null ? null : b.state, fromSince: b.since });
+      Object.assign(b, { at: true, x, y: floor, z, yaw: Math.atan2(-out[o + 2], out[o]), state: next, since, seat });
     },
     /** Every placed bot posed at scene time t (ms). */
     pose(t, bill) {
@@ -109,11 +118,14 @@ export function createBots(T, { lit, glow, halo, fan, scene, count, reduced = fa
       let n = 0;
       bots.forEach((b, a) => {
         if (b.at === null || a >= shown) return;
-        const p = botPose(b.state, t, { since: b.since, phase: b.phase, moving: t - b.movedAt < HOLD_MS || b.movedAt > t,
-          reduced });
+        const how = { since: b.since, phase: b.phase, moving: t - b.movedAt < HOLD_MS || b.movedAt > t, reduced };
+        const u = (t - b.since) / BLEND_MS;
+        let p = botPose(b.state, t, how);
+        if (b.from && !reduced && u >= 0 && u < 1) {
+          p = mix(botPose(b.from, t, { ...how, since: b.fromSince }), p, u * u * (3 - 2 * u));
+        }
         const sx = 1 / Math.sqrt(p.sy);
-        trs(base, b.x, b.y + (b.seat > SEATED ? SEAT_Y * Math.min(1, b.seat / 0.25) : 0) + p.bob, b.z, b.yaw, p.lean, p.roll,
-          W * sx, H * p.sy, W * sx);
+        trs(base, b.x, b.y + SEAT_Y * seated(b) + p.bob, b.z, b.yaw, p.lean, p.roll, W * sx, H * p.sy, W * sx);
         body.setMatrixAt(n, base);
         face.makeRotationY(p.look).premultiply(base);
         part.makeScale(2 * VISOR[3], 2 * VISOR[4], 2 * VISOR[5]).setPosition(VISOR[0], VISOR[1], VISOR[2]);
@@ -165,6 +177,10 @@ export function createBots(T, { lit, glow, halo, fan, scene, count, reduced = fa
     },
     paint(next) {
       colours = next;
+    },
+    /** How far agent a is down in its chair, 0..1 (the engine's seat blend). */
+    seated(a) {
+      return bots[a] ? seated(bots[a]) : 0;
     },
     solo(a) {
       const n = bots.slice(0, a).filter((b, i) => b.at !== null && i < shown).length;

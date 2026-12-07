@@ -59,7 +59,7 @@ THREE = re.compile(r"studio/vendor/three@[^/]+/")         # the three bundle's d
 THREE_BUNDLE = re.compile(r"studio/vendor/three@[^/]+/three\.min\.js")
 THREE_ORIGINS = ("http://www.w3.org", "https://jcgt.org")  # in the bundle: the XHTML namespace and a citation (section 30.6)
 VENDORED = ("vendor/", "studio/vendor/")                   # server._VENDOR's two roots
-STUDIO_BUDGET = 92_000  # section 33.4 (90_000 in 30.13, 80_000 in 30.12): studio/** but vendor/, gzip
+STUDIO_BUDGET = 94_000  # section 33.4 + c39 (92_000 in 33.4, 90_000 in 30.13, 80_000 in 30.12): studio/** but vendor/, gzip
 UNSAFE = re.compile(rb"'unsafe-(?:eval|inline)'")          # with its quotes: the bare word is inside 'wasm-unsafe-eval'
 
 
