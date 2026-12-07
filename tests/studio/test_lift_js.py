@@ -110,7 +110,9 @@ def test_each_presence_state_has_its_own_motion_and_reduced_motion_holds_it_stil
     assert all(s["arms"][0][0] < -0.9 for s in poses["working"])          # forearms over the keys
     assert all(s["arms"][1][1] > 1.9 for s in poses["waiting_owner"])     # a raised, waving arm
     assert spread(poses["waiting_owner"], "arms", 1, 1) > 0.5 and spread(poses["waiting_owner"], "bob") > 0.02
-    assert all(s["lean"] > 0.3 and s["eye"] < 0.5 and s["tone"] == "stuck" for s in poses["blocked"])   # slumped
+    # slumped: squashed, tipped and leaning, but no further than the desk allows (AGENT_STUDIO.md 17.4)
+    assert all(0.12 < s["lean"] <= 0.14 and s["sy"] < 0.9 and s["roll"] < 0 and s["eye"] < 0.5 and s["tone"] == "stuck"
+               for s in poses["blocked"])
     assert spread(poses["blocked"], "glow") > 0.3                         # the red pulse
     hop = [s["bob"] for s in poses["done"]]
     assert max(hop[:28]) > 0.25 and max(hop[40:]) < 0.01                  # a hop in the first 0.7 s, then still

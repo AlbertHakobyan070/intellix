@@ -702,11 +702,13 @@ fn many_small_steps_equal_one_through_walks_seats_and_waves() {
 
 #[test]
 fn decor_stands_clear_of_every_place_an_agent_stands_and_no_tree_is_on_a_path() {
-    // the places an agent stands: every navigation node, the shared spots around stations and windows, the side slots
+    // the places an agent stands: every navigation node, the shared spots around stations and windows (a window's only for
+    // the agents whose home is on its level: an idle agent goes to its own level's window), the side slots
     let mut spots: Vec<(u8, f32, f32)> = (0..NODES).map(|i| (NODE_LEVEL[i], node_pos(i)[0], node_pos(i)[2])).collect();
     for i in (N_STATION..N_STATION + STATIONS).chain(N_WINDOW..N_WINDOW + LEVELS) {
         let f = if i < N_COUNTER { STATION_FACE[i - N_STATION] } else { [0.0, 1.0] };
-        for [dx, dz] in SHARE {
+        let homed = HOME_LEVEL.iter().filter(|&&l| l == NODE_LEVEL[i]).count();
+        for &[dx, dz] in SHARE.iter().take(if i < N_COUNTER { AGENTS } else { homed }) {
             spots.push((NODE_LEVEL[i], node_pos(i)[0] + dx * f[1] - dz * f[0], node_pos(i)[2] - dx * f[0] - dz * f[1]));
         }
     }
@@ -878,4 +880,34 @@ fn every_desk_station_spot_rug_and_plant_is_inside_the_floor_plate() {
     for p in PLANTS {
         assert!(inside(p[1], p[2]), "a plant at {p:?}");
     }
+}
+
+#[test]
+fn walks_go_by_the_aisle_and_keep_clear_of_a_seat_and_a_side_slot() {
+    // the analyst seated at its desk, the critic comes down to its side slot; then the analyst leaves for the kernels,
+    // past the critic
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_THINKING, NEVER, -1, -1), presence(0, 6, S_IDLE, NEVER, -1, -1),
+        presence(1000, 6, S_REVIEWING, 1000, -1, 4)]);
+    let seat = node_pos(N_DESK + 4);
+    let side = [seat[0] + SIDE_SLOT[0], seat[1], seat[2] + SIDE_SLOT[1]];
+    for t in (1000..6000).step_by(10) {
+        let p = e.position(6, t as f64);
+        let d = ((p[0] - seat[0]).powi(2) + (p[2] - seat[2]).powi(2)).sqrt();
+        assert!((p[1] - seat[1]).abs() > 0.1 || d >= 1.2, "the critic at {p:?} at t {t}, {d} u from the analyst's seat");
+        if (p[1] - seat[1]).abs() < 0.1 && p[2] > AISLE_Z + 0.01 {
+            assert!((p[0] - side[0]).abs() < 1e-4, "the critic at {p:?} at t {t}: not straight from the aisle");
+        }
+    }
+    assert_eq!(e.position(6, 6000.0), side);
+    feed(&mut e, &[presence(7000, 4, S_WORKING, 7000, ST_KERNELS as i32, -1)]);
+    let mut aisle = false;
+    for t in (7000..12000).step_by(10) {
+        let p = e.position(4, t as f64);
+        aisle |= p[2] <= AISLE_Z + 0.01;
+        assert!(aisle || (p[0] - seat[0]).abs() < 1e-4, "the analyst at {p:?} at t {t}: not straight back to the aisle");
+        let d = ((p[0] - side[0]).powi(2) + (p[2] - side[2]).powi(2)).sqrt();
+        assert!((p[1] - seat[1]).abs() > 0.1 || d >= 1.2, "the analyst at {p:?} at t {t} passes {d} u from the critic");
+    }
+    assert!(aisle, "it reaches the aisle");
 }

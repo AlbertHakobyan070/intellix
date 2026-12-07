@@ -1,6 +1,6 @@
 {
-  "sha256": "36b4e6b4eef9cf50de4d2dff31439deae7e3f3821491ee1379c7c92a4afbad07",
-  "bytes": 33218,
+  "sha256": "5890fc5a26aa8bd6eed479140cbd719007115e763820c26726a52c4ab9a6535f",
+  "bytes": 33432,
   "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
   "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
   "flags": {
@@ -41,11 +41,11 @@
     ],
     [
       "studio-engine/src/engine.rs",
-      "69cc3d527edc60c1d6cc1b8007ea14d7d2be169c5986f28e19fd532fa74e5a54"
+      "86853fab888cf9dc0fabaeb98a4857efbb771dee518f9021982e2c256b36f3ea"
     ],
     [
       "studio-engine/src/layout.rs",
-      "0a56a5e17a92f310f34a454622545167f7e74affcc08b3e72576735dc27355e3"
+      "bf6bd2e7e784d9fe74e5c7e0cb10cea78aafdb88486aff4a62b4a5128a94d0d3"
     ],
     [
       "studio-engine/src/lib.rs",
@@ -65,8 +65,8 @@
     ],
     [
       "studio-engine/tests/properties.rs",
-      "831776e23f1109eda9454f8a40db9d76c1c31b82af1af2cdf4e59b694494aa56"
+      "f584d05861141cb94b9cc207706ac8a031e3ae2b4f00bf5c5e1cb1d0049124ab"
     ]
   ],
-  "source_sha256": "3ff015db0120c4114944beee96afbf11c38206736782ba21ad303cea7d23d243"
+  "source_sha256": "585ed8baf58ca69ab0120da18bfedf236f6753196d2c2907296fcb37c54f77c2"
 }

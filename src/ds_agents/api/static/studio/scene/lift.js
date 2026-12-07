@@ -80,10 +80,10 @@ export function botPose(state, t, { since = 0, phase = 0, moving = false, reduce
     p.arms = [[0, 0.12], [-0.2, 2.7 + 0.35 * s(1.6)]];
     p.tone = "warn";
     p.glow = 0.7 + 0.3 * Math.max(0, s(0.8));
-  } else if (state === "blocked") {
-    p.lean = 0.38;
-    p.sy = 0.9 + 0.01 * s(0.25);
-    p.roll = -0.08;
+  } else if (state === "blocked") {  // slumped in its chair: squashed and tipped, its visor clear of the desk (0.14 rad)
+    p.lean = 0.14;
+    p.sy = 0.88 + 0.01 * s(0.25);
+    p.roll = -0.1;
     p.lookY = -0.03;
     p.arms = [[0.25, 0.05], [0.25, 0.05]];
     p.eye = 0.35;
@@ -99,8 +99,8 @@ export function botPose(state, t, { since = 0, phase = 0, moving = false, reduce
       p.sy = k < 0.12 ? 0.86 : k > 0.82 ? 0.9 : 1.08;
       p.arms = [[-0.4, 0.9], [-0.4, 0.9]];
     } else p.arms = [[0, 0.3], [0, 0.3]];
-  } else if (state === "paused") {
-    p.lean = 0.25;
+  } else if (state === "paused") {  // standing at its desk: a lean that keeps clear of its edge
+    p.lean = 0.14;
     p.eye = 0.08;
     p.arms = [[-0.9, 0.05], [-0.9, 0.05]];
     p.glow = 0.2;

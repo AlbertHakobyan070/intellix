@@ -50,6 +50,17 @@ const GAIT_S: f32 = 0.15; //                          the step eases in and out 
 const FRONT_Z: f32 = 6.675; //                       past every use spot and counter slot (z <= 6.6): a window, the door,
 //                                                    the street, the riser, in front of the desk tops and the props
 
+/// The aisle points a step from `p` to `q` across a floor goes by: straight back to the aisle, along it, straight in, so no
+/// walk cuts across a desk, a chair, a prop or an agent at its place. A step between two front points (past FRONT_Z: the
+/// door and the street) stays straight.
+fn by_aisle(out: &mut Route, p: V3, q: V3) {
+    if abs(p[1] - q[1]) > EPS || abs(p[0] - q[0]) <= EPS || (p[2] > FRONT_Z && q[2] > FRONT_Z) {
+        return;
+    }
+    out.push([p[0], p[1], AISLE_Z]);
+    out.push([q[0], q[1], AISLE_Z]);
+}
+
 // --- vectors and matrices (three's column-major Matrix4) ------------------------------------------------------------------
 
 fn add(a: V3, b: V3) -> V3 {
@@ -818,21 +829,20 @@ impl Engine {
             r.push(NODE_POS[k]);
             hops += 1;
         }
-        // a front point (FRONT_Z) is entered and left straight from the aisle behind it, so no walk on a floor cuts across
-        // the desk tops and the freestanding props; the last step, from the node to the spot beside it, is short and kept
+        // a spot beside the node (a sharer's, a reviewer's side slot) is reached from the aisle, not through the node, where
+        // another agent stands or sits
+        if dest != NODE_POS[node] && r.n > 1 && r.end() == NODE_POS[node] {
+            r.n -= 1;
+        }
+        r.push(dest);
+        // every step across a floor by the aisle (by_aisle)
         let mut out = Route::ZERO;
         for i in 0..r.n {
-            let p = r.pts[i];
             if i > 0 {
-                let q = r.pts[i - 1];
-                if (p[2] > FRONT_Z) != (q[2] > FRONT_Z) && abs(p[1] - q[1]) <= EPS && abs(p[0] - q[0]) > EPS {
-                    let f = if p[2] > FRONT_Z { p } else { q };
-                    out.push([f[0], f[1], AISLE_Z]);
-                }
+                by_aisle(&mut out, r.pts[i - 1], r.pts[i]);
             }
-            out.push(p);
+            out.push(r.pts[i]);
         }
-        out.push(dest);
         out.time();
         out
     }
@@ -1071,7 +1081,7 @@ impl Engine {
             1 => (mul(&mul(&at(&neck, [0.2, 0.45, 0.0]), &rot_z(-0.45)), &trs(ZERO3, [0.05, 0.42, 0.05])), P_INK), // pencil
             2 => (mul(&neck, &trs([0.0, 0.26, 0.25], [0.44, 0.17, 0.04])), P_INK),            // glasses over the goggles
             3 => (mul(&neck, &trs([0.0, 0.42, 0.0], [0.56, 0.2, 0.56])), P_INK),              // hard hat
-            4 => (trs(add(desk, [0.0, 1.0, 0.8]), [1.3, 0.42, 0.06]),                          // the monitor bank on its desk
+            4 => (trs(add(desk, [0.0, 1.0, 1.1]), [1.3, 0.42, 0.06]),                          // the monitor bank on its desk
                   if state == S_WORKING { P_SCREEN } else { P_INK_FAINT }),
             5 => (mul(&left, &trs([0.0, -0.5, 0.14], [0.26, 0.08, 0.34])), P_INK),            // page stack
             _ => (mul(&right, &trs([0.0, -0.58, 0.1], [0.2, 0.2, 0.03])), P_INK),             // magnifier
