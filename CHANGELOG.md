@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4 — 2026-12-07
+
+- **Studio:** walking agents keep clear of each other: a walk that would cross another agent's path waits or steps
+  aside, the kernels and You-counter spots were spaced out, and the second agent at a shared window no longer stands
+  in a desk. Hovering a floor lifts only the tower's floors, not the city around it (studio engine rebuilt).
+- **Media:** a new ad built around charts rather than text: the data engineer sealing a test set, the decision table
+  picking Welch, Brunner–Munzel or quasi-Poisson, the power curve and the locked pre-registration, an A/B answer and a
+  churn model with their intervals, the evidence trail, and a clearly labelled roadmap of what comes next. Insets
+  show the live Mini App at each step, and the soundtrack is new.
+
 ## 0.1.3 — 2026-12-07
 
 - **Studio:** the bots keep clear of the furniture and of each other. Desks stand a little forward of the seats; each

@@ -35,18 +35,19 @@ pub const DESK: [[f32; 2]; AGENTS] = [[4.5, 5.85], [9.0, 5.85], [7.5, 5.85], [3.
 pub const STATION_LEVEL: [u8; STATIONS] = [0, 1, 2, 2, 3, 0, 5, 4, 0];
 /// Each station's prop [x, z]: the freestanding pegboard and kernel rack face the glass; the engine draws the pegs, the
 /// kernel columns and the counter's lamps from it.
-pub const STATION_POS: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 7.05], [2.5, 1.5], [12.5, 1.5], [7.8, 6.75], [RISER_X, DEPTH],
+pub const STATION_POS: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 7.05], [2.5, 1.5], [12.5, 1.5], [7.5, 6.75], [RISER_X, DEPTH],
     [2.0, 7.8], [14.6, 6.6], [11.0, 7.65]];
 /// Where each station's label sits: above its prop, the ledger's at the top of the riser.
 pub const STATION_ANCHOR: [[f32; 3]; STATIONS] = [[1.0, 2.6, 7.5], [3.0, LEVEL_H + 2.5, 7.05], [2.5, 2.0 * LEVEL_H + 2.7, 1.5],
-    [12.5, 2.0 * LEVEL_H + 2.7, 1.5], [7.8, 3.0 * LEVEL_H + 2.3, 6.75], [RISER_X, ROOF_Y + 0.4, DEPTH],
+    [12.5, 2.0 * LEVEL_H + 2.7, 1.5], [7.5, 3.0 * LEVEL_H + 2.3, 6.75], [RISER_X, ROOF_Y + 0.4, DEPTH],
     [2.0, 5.0 * LEVEL_H + 1.9, 7.8], [14.6, 4.0 * LEVEL_H + 2.3, 6.6], [11.0, 2.4, 7.65]];
 /// The You counter's three lamp slots (an agent stands behind the counter, facing out), then the queue behind them ("+n");
-/// 1.25 u apart, so two bots (1.13 u wide, an arm raised) never touch.
+/// 1.25 u apart, so two bots (1.13 u wide, an arm raised) never touch; the queue's first beside the counter, the rest in a
+/// row across the aisle, 1.3 u apart and 1.3 u off it, so a bot walking to the lift or the counter keeps WALK_CLEAR of them.
 pub const COUNTER: [[f32; 2]; 3] = [[9.75, 6.6], [11.0, 6.6], [12.25, 6.6]];
-pub const QUEUE: [[f32; 2]; 4] = [[13.5, 6.0], [13.9, 4.8], [13.3, 3.6], [13.9, 2.4]];
+pub const QUEUE: [[f32; 2]; 4] = [[13.5, 6.0], [13.5, 3.2], [12.2, 3.2], [10.9, 3.2]];
 /// Each level's window spot at the glass, where an idle agent leans (section 4.5).
-pub const WINDOW: [[f32; 2]; LEVELS] = [[7.2, 7.95], [13.8, 7.95], [4.6, 7.95], [14.4, 7.95], [2.4, 7.95], [13.6, 7.95]];
+pub const WINDOW: [[f32; 2]; LEVELS] = [[7.2, 7.95], [13.8, 7.95], [4.6, 7.95], [15.35, 7.95], [2.4, 7.95], [13.6, 7.95]];
 /// When several agents share one station or spot, each takes the next spot around it by agent index (section 4.5), as
 /// [side, back] in the frame of the way the spot faces (STATION_FACE, else +z; side is +x when it faces +z, back is away
 /// from what it faces): the later ones stand beside and behind the first, the seventh a second row back, never in a prop or
@@ -56,8 +57,10 @@ pub const SHARE: [[f32; 2]; AGENTS] = [[0.0, 0.0], [-1.5, 0.0], [1.5, 0.0], [0.0
 /// A reviewer leans over the side slot of the desk under review: clear of the desk's end and of its seated owner.
 pub const SIDE_SLOT: [f32; 2] = [-1.7, 0.0];
 /// Where an agent working at or reviewing a station stands, and the way it faces there ([x, z], a unit vector), so it never
-/// stands inside the station's prop (STATION_POS); the station's navigation node is built at its use spot.
-pub const STATION_USE: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 5.55], [2.5, 3.3], [12.5, 3.3], [7.8, 5.25], [RISER_X, DEPTH],
+/// stands inside the station's prop (STATION_POS); the station's navigation node is built at its use spot. The spots of the
+/// stations agents work at (the dag board, the vault, the window, the kernels) and their sharers' row stand 1.25 u or more
+/// off the aisle (AISLE_Z) and 1.3 u from a side slot (SIDE_SLOT), so a bot walking by keeps WALK_CLEAR of them.
+pub const STATION_USE: [[f32; 2]; STATIONS] = [[1.0, 7.5], [3.0, 5.85], [2.5, 3.2], [12.5, 3.2], [7.5, 5.75], [RISER_X, DEPTH],
     [2.0, 6.6], [14.6, 5.4], [11.0, 6.6]];
 pub const STATION_FACE: [[f32; 2]; STATIONS] = [[0.0, 1.0], [0.0, 1.0], [0.0, -1.0], [0.0, -1.0], [0.0, 1.0], [0.0, 1.0],
     [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]];
@@ -68,7 +71,7 @@ pub const STATION_FACE: [[f32; 2]; STATIONS] = [[0.0, 1.0], [0.0, 1.0], [0.0, -1
 pub const RUGS: [[f32; 5]; 7] = [[0.0, 2.8, 3.9, 8.2, 8.1], [1.0, 6.6, 3.9, 11.4, 8.1], [2.0, 5.2, 3.9, 9.8, 8.1],
     [3.0, 2.3, 4.5, 4.7, 7.8], [3.0, 10.8, 4.5, 13.2, 7.8], [4.0, 4.6, 3.9, 9.4, 8.1], [5.0, 7.6, 3.0, 11.4, 7.5]];
 /// Potted plants as [level, x, z, scale]: two per level near the glass corners, REVIEW's four planters at the deck corners.
-pub const PLANTS: [[f32; 4]; 14] = [[0.0, 2.6, 8.25, 1.0], [0.0, 15.3, 8.1, 1.0], [1.0, 0.7, 8.1, 1.0], [1.0, 15.3, 1.2, 1.0],
+pub const PLANTS: [[f32; 4]; 14] = [[0.0, 3.5, 8.25, 1.0], [0.0, 15.3, 8.1, 1.0], [1.0, 0.7, 8.1, 1.0], [1.0, 15.3, 1.2, 1.0],
     [2.0, 15.3, 8.1, 1.0], [2.0, 10.6, 8.1, 1.0], [3.0, 0.7, 8.1, 1.0], [3.0, 15.3, 1.2, 1.0], [4.0, 0.7, 8.1, 1.0],
     [4.0, 15.3, 8.1, 1.0], [5.0, 0.7, 1.05, 1.3], [5.0, 15.3, 1.05, 1.3], [5.0, 0.7, 7.95, 1.3], [5.0, 15.3, 7.95, 1.3]];
 /// Lamps as [level, x, z]: a pendant under each level's ceiling; REVIEW is open to the sky, its two are deck lamps.
@@ -93,6 +96,17 @@ pub const PLAZA: [f32; 4] = [-8.0, 9.9, 26.0, 15.6];
 pub const WALK: f32 = 1.2; //                         u/s
 pub const LIFT_PER_LEVEL: f32 = 0.6; //               s
 pub const PATH_MAX: f32 = 4.0; //                     s: a longer path, rides included, is time-scaled to this
+/// The bots' clearance (docs/AGENT_STUDIO.md section 17.4): a bot is 1.13 u across (bots.js: the body's lathe radius 0.455
+/// times its width scale 1.24) and 1.28 u tall, so two whose bodies overlap in height keep 1.2 u between their centres,
+/// walking, riding or standing (the engine holds a walk at its origin until its way is clear). The tightest places stand
+/// 1.25 u apart (COUNTER).
+pub const WALK_CLEAR: f32 = 1.2;
+pub const BOT_H: f32 = 1.28;
+pub const BODY_R: f32 = 0.565;
+/// Where a walk may not step aside off the aisle to let another pass (the engine's `aside`), as [level, side (-1 the back,
+/// +1 the front), x0, x1]: the renderer's furniture within BODY_R of the spot (gl.js): BENCH's two lab cabinets, the
+/// outbox's hopper. The engine keeps a front step aside off each desk's parked chair as well.
+pub const ASIDE_KEEP_OUT: [[f32; 4]; 3] = [[3.0, -1.0, 3.6, 6.4], [3.0, -1.0, 8.8, 11.6], [4.0, 1.0, 13.5, 15.7]];
 pub const BLEND_MS: f64 = 300.0;
 pub const CAPSULE_STAGGER_MS: f64 = 250.0;
 pub const ARC_H: f32 = 1.2;
@@ -186,4 +200,14 @@ pub const fn is_lift(i: usize) -> bool {
 /// The way an agent at node `i` faces when it stands there: a station's STATION_FACE, else +z (out through the glass).
 pub const fn node_face(i: usize) -> [f32; 2] {
     if i >= N_STATION && i < N_STATION + STATIONS { STATION_FACE[i - N_STATION] } else { [0.0, 1.0] }
+}
+
+/// BENCH's window has room for its second idle agent (BENCH homes two) only behind and to the left of the first: desk 4's
+/// end and its parked chair (gl.js PARK, CHAIR) leave no x for a second walk in from the aisle beside the first, so it stands
+/// 1.46 u from the first, its way in 0.6 u clear of the chair and 1.25 u from the first's.
+pub const BENCH_SECOND: [f32; 2] = [-1.25, 0.75];
+
+/// [side, back] of the kth agent sharing node i: SHARE, but BENCH_SECOND for BENCH's window's second.
+pub const fn share(i: usize, k: usize) -> [f32; 2] {
+    if i == N_WINDOW + 3 && k == 1 { BENCH_SECOND } else { SHARE[k] }
 }
